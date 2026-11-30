@@ -56,14 +56,14 @@ end
 ns.COLORS = {
     accent = "ffc8a44d",
     good   = "ff4fd18b",
-    -- Theme's muted (#8B919B), so grey text in chat and on the windows is
+    -- Theme's muted (#9B927C), so grey text in chat and on the windows is
     -- the same grey.
-    muted  = "ff8b919b",
-    -- Theme's dim (#6B707B), for the " / " between a zone and its landmark:
+    muted  = "ff9b927c",
+    -- Theme's dim (#7A715E), for the " / " between a zone and its landmark:
     -- missing here, it came out in the bright text colour.
-    dim    = "ff6b707b",
+    dim    = "ff7a715e",
     warn   = "ffe8c15a",
-    text   = "ffe6e8ec",
+    text   = "ffffffff",
 }
 
 local PREFIX = "|c" .. ns.COLORS.accent .. "Farmer|r "
@@ -399,8 +399,9 @@ local DEFAULTS = {
     x = 0,
     y = 40,
     lastSearch = "",
-    -- The main window's tab when it was last closed: "search", "rankings"
-    -- or "grind".
+    -- The main window's tab when it was last closed: "search", "rankings",
+    -- "grind", "farms" or "stats". A save left on "home" (the Home tab,
+    -- taken out 2026-11-27) opens on Search.
     lastTab = "search",
     debug = false,
 
@@ -437,6 +438,9 @@ local DEFAULTS = {
     rankUpSeeThrough = 0,
     recapSeeThrough = 0,
     xpBarSeeThrough = 0,
+    routeWindowSeeThrough = 0,
+    zoneBoardSeeThrough = 0,
+    zoneHuntSeeThrough = 0,
     -- No longer read: the milestone emote went (2026-10-13). Kept so a
     -- saved value is never dropped.
     trackerAnnounce = true,
@@ -453,7 +457,8 @@ local DEFAULTS = {
     -- A glow on the maps where you kill the most (Logic/Heat.lua, a test
     -- feature, 2026-10-17). Off unless ticked. heatLevel is 1 to 3 (Some,
     -- More, Most), heatMob "" for every mob. Never rename them, or killHeat,
-    -- the cells kept.
+    -- the cells kept, or heatMobs (the Zone Board eyes' picks, [name] = true,
+    -- nil until one is picked, so no default here).
     heatWorld = false,
     heatMinimap = false,
     heatLevel = 2,
@@ -562,6 +567,9 @@ local DEFAULTS = {
     -- The same with guildmates who use Farmer (Logic/GuildShare.lua, asked
     -- 2026-10-13): off until ticked. Their ledgers are in shareIn too.
     shareGuild = false,
+    -- Say in chat when drops come in from the guild (the owner,
+    -- 2026-11-18). Off unless ticked; never rename it. GuildShare:NoteHeard.
+    sharedChatNotice = false,
     -- Drop records sent to the addon's maker for the shipped data
     -- (Logic/Contribute.lua, asked 2026-10-15): off until ticked.
     shareDrops = false,

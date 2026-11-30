@@ -131,6 +131,10 @@ local TABS = {
     { key = "search", text = L["Search"] },
     { key = "rankings", text = L["Rankings"] },
     { key = "grind", text = L["Grind"] },
+    -- Saved Farms (Logic/SavedFarms.lua), only while ticked in Settings.
+    { key = "farms", text = L["Farms"], shown = function()
+        return ns.SavedFarms ~= nil and ns.SavedFarms.On()
+    end },
     { key = "stats", text = L["Stats"] },
     -- Always last, on the right (the owner, 2026-10-27: "Last tab on bottom
     -- right will always be settings"). It opens Settings in the window's
@@ -140,6 +144,18 @@ local TABS = {
 
 --- The tabs, for Settings to hang the same ones under itself.
 function UI.Tabs() return TABS end
+
+--- Saved Farms was ticked or unticked: the Farms tab comes or goes on the
+--- window's tabs and Settings' (the window leaves it if it showed).
+function UI:RefreshTabs()
+    if self.tabStrip and self.tabStrip.Relayout then self.tabStrip:Relayout() end
+    local settings = ns.SettingsUI and rawget(ns.SettingsUI, "tabStrip")
+    if settings and settings.Relayout then settings:Relayout() end
+    if self.tab == "farms" and not (ns.SavedFarms and ns.SavedFarms.On()) and self.frame then
+        self:ShowTab("search")
+    end
+    if ns.SavedFarmsUI then pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI) end
+end
 UI.TAB_INSET = TAB_INSET
 
 -- Column widths, left to right, at their narrowest. The source, where and
@@ -152,6 +168,8 @@ UI.TAB_INSET = TAB_INSET
 local COLUMN_ORDER = { "kind", "name", "where", "level", "drop", "value", "badge", "map" }
 local BASE_WIDTH = { kind = 40, name = 170, where = 196, level = 46, drop = 110, value = 58, badge = 8, map = 0 }
 local MAP_BUTTON_WIDTH = 40
+-- Save Farm on an item heading (Saved Farms), as wide as its words.
+UI.SAVE_FARM_WIDTH = math.max(64, math.ceil(Theme.TextWidth("small", L["Save Farm"]) or 0) + 18)
 -- Where has room for the longest place in the data (a zone, a landmark and
 -- coordinates) in the game's font; at 400 it cut 47 of them off.
 local MAX_WIDTH = { name = 320, where = 520, drop = 220, value = 140 }
@@ -261,6 +279,7 @@ local function DropColor(chance)
     if chance >= 25 then return Theme.Unpack("accent") end
     return Theme.Unpack("muted")
 end
+UI.DropColor = DropColor
 
 --------------------------------------------------------------------------------
 -- Construction
@@ -308,14 +327,17 @@ function UI:Build()
     -- as it opens and settles.
     Theme.Halo(frame, 12, HALO_REST)
 
-    -- The fold gem beside the close gem folds the window down to its plate
-    -- (UI/FoldWindow.lua, a player asked, 2026-10-24).
+    -- The fold gem beside the close gem folds the window into a round
+    -- button (UI/FoldWindow.lua, a player asked, 2026-10-24; round 2026-11-22).
     if ns.FoldWindow then
-        ns.FoldWindow:Add(frame, { onToggle = function(folded)
+        ns.FoldWindow:Add(frame, { key = "Main", onToggle = function(folded)
             if ns.GoalsUI then ns.GoalsUI:CheckPicker() end
             if not folded then UI:Refresh() end
         end })
     end
+    -- And left of it, the swap gem: it joins every Blackthornes addon into
+    -- the one window (UI/SharedWindow.lua).
+    if ns.SharedWindow and ns.SharedWindow.AddSwap then ns.SharedWindow.AddSwap(frame, "farmer") end
 
     frame:SetScript("OnDragStart", function(self)
         -- Land an opening still running, or it would pull the window back.
@@ -377,6 +399,11 @@ function UI:Build()
     if ns.StatsUI then
         self.statsView = ns.StatsUI:Build(frame)
     end
+    if ns.SavedFarmsUI then
+        self.farmsView = ns.SavedFarmsUI:Build(frame)
+        -- The Last Farm strip over the Search results, when it shows.
+        pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI)
+    end
 
     self.tab = "search"
     self.tabStrip:Select("search")
@@ -428,6 +455,11 @@ function UI:BuildBody()
     search:SetPoint("TOPRIGHT", -PADDING, -HEAD_TOP)
     self.searchBox = search
 
+    -- Names that match show under the box as you type (UI/SearchSuggest.lua).
+    if ns.SuggestUI then
+        ns.SuggestUI:Attach(search, function(name) UI:Search(name) end)
+    end
+
     -- Filter chips sit between the box and the results, showing only the kinds
     -- the current search actually turned up. Across the whole window, below
     -- the portrait.
@@ -476,6 +508,7 @@ function UI:BuildBody()
         createRow = function(row) UI:CreateRow(row) end,
         updateRow = function(row, data, index) UI:UpdateRow(row, data, index) end,
         onClick = function(data, button) UI:OnRowClick(data, button) end,
+        itemOf = function(data) return UI.ItemOfRow(data) end,
         onEnter = function(row) UI:ShowValueTooltip(row) end,
         onLeave = function() if GameTooltip then GameTooltip:Hide() end end,
         -- The colour of the well the rows sit in.
@@ -781,7 +814,7 @@ function UI:FitColumns(rows)
     self.columns = Columns(widths)
     self:PlaceHeadings()
 
-    if self.tab ~= "rankings" and self.tab ~= "grind" and self.tab ~= "stats" then
+    if self.tab ~= "rankings" and self.tab ~= "grind" and self.tab ~= "stats" and self.tab ~= "farms" then
         self:ApplySize()
     end
 end
@@ -804,7 +837,7 @@ function UI:BuildColumnHeadings()
     self.headings = {}
 
     local function Heading(key, text, justify)
-        local label = Theme.CreateLabel(panel, "tiny", "dim", justify)
+        local label = Theme.CreateLabel(panel, "tiny", "heading", justify)
         label:SetText(text)
         self.headings[key] = label
     end
@@ -862,6 +895,12 @@ end
 -- A source with no kind is a mob, as the database reads it.
 function UI:ShowValueTooltip(row)
     local data = row and row.data
+    -- An item's band shows the game's own tooltip for it.
+    local itemID = UI.ItemOfRow(data)
+    if itemID then
+        if Widgets.ItemTooltip(row, itemID) then GameTooltip:Show() end
+        return
+    end
     if not (data and data.type == "source" and data.source.name
         and (data.source.kind or "mob") == "mob") then
         return
@@ -871,6 +910,13 @@ function UI:ShowValueTooltip(row)
     local key = data.source.name
     if ns.Tracker then key = ns.Tracker:KeyFor(key, data.source.zone) end
     self:ShowMobTooltip(row, key)
+end
+
+--- The item a row is, when it is an item's band: Shift-click links it,
+--- Ctrl-click tries it on (Widgets.ItemClick).
+function UI.ItemOfRow(data)
+    if not (type(data) == "table" and data.type == "item" and type(data.item) == "table") then return nil end
+    return tonumber(data.item.id) or Util.ItemIDOf(data.item.name)
 end
 
 --- What a kill of `mobName` is worth and what makes it up, beside `owner`.
@@ -958,6 +1004,16 @@ function UI:CreateRow(row)
     end, { width = 44, height = 15 })
     row.goal:SetPoint("RIGHT", -2, 0)
     row.goal:Hide()
+
+    -- Save Farm (UI/SavedFarms.lua), right of Goal while Saved Farms is on.
+    row.saveFarm = Widgets.CreateButton(row, L["Save Farm"], function()
+        local data = row.data
+        if data and data.type == "item" and ns.SavedFarmsUI then
+            ns.SavedFarmsUI:SaveItem(data.item.name)
+        end
+    end, { width = UI.SAVE_FARM_WIDTH, height = 15, primary = true })
+    row.saveFarm:SetPoint("RIGHT", -2, 0)
+    row.saveFarm:Hide()
 
     -- Show on Map: the kill heat map's glow for this mob or item.
     row.map = Widgets.CreateButton(row, L["Map"], function()
@@ -1080,6 +1136,7 @@ function UI:UpdateRow(row, data, index)
     self:PlaceRow(row)
     row.heading:Hide()
     row.goal:Hide()
+    if row.saveFarm then row.saveFarm:Hide() end
     row.map:Hide()
     row.band:Hide()
     row.bandGlow:Hide()
@@ -1106,9 +1163,20 @@ function UI:UpdateRow(row, data, index)
                 data.item.category, ns.Search:SpotsText(data.count, #data.item.sources)))))
         row.heading:Show()
 
-        -- Show on Map sits left of Goal, or at the end with no Goal.
+        -- Show on Map sits left of Goal, or at the end with no Goal. Save
+        -- Farm, while Saved Farms is on, is last, Goal left of it.
         local mapKind, mapName = UI.MapTarget(data)
         local hasGoal = not (data.item.worldDrops or data.item.found)
+        local saving = hasGoal and ns.SavedFarms ~= nil and ns.SavedFarms.On()
+        local saveRoom = saving and (UI.SAVE_FARM_WIDTH + 4) or 0
+        row.goal:ClearAllPoints()
+        if saving then
+            row.goal:SetPoint("RIGHT", row.saveFarm, "LEFT", -4, 0)
+            row.saveFarm:Show()
+            PlaceHeading(row, data.item.id and 38 or 18, 64 + saveRoom)
+        else
+            row.goal:SetPoint("RIGHT", -2, 0)
+        end
         if mapKind then
             row.map:ClearAllPoints()
             if hasGoal then
@@ -1118,7 +1186,7 @@ function UI:UpdateRow(row, data, index)
             end
             DressMapButton(row, mapKind, mapName)
             PlaceHeading(row, data.item.id and 38 or 18,
-                (hasGoal and 64 or 22) + MAP_BUTTON_WIDTH + 4)
+                (hasGoal and 64 or 22) + MAP_BUTTON_WIDTH + 4 + saveRoom)
         end
 
         -- "23/40" once it has a goal, so the list shows where you are.
@@ -1532,17 +1600,31 @@ end
 -- Tabs
 --------------------------------------------------------------------------------
 
---- Switch the window to a tab: "search", "rankings", "grind" or "stats".
+--- Switch the window to a tab: "search", "rankings", "grind", "farms"
+--- or "stats".
 --- Remembered for the next time the window opens. "settings" opens
 --- Settings in the window's place.
 function UI:ShowTab(key)
+    -- One switch draws a whole tab in one go: inside one pass each item is
+    -- priced once (Value:BeginPass), and the pass always ends.
+    local Value = ns.Value
+    local mine = Value and Value.BeginPass and Value:BeginPass()
+    local ok, problem = pcall(self.ShowTabNow, self, key)
+    if mine then Value:EndPass() end
+    if not ok then error(problem, 0) end
+end
+
+--- ShowTab, done now.
+function UI:ShowTabNow(key)
     self:Build()
     if key == "settings" and ns.SettingsUI then
         if self.tabStrip then self.tabStrip:Select(self.tab or "search") end
         ns.SettingsUI:Show()
         return
     end
-    local views = { rankings = self.rankingsView, grind = self.grindView, stats = self.statsView }
+    local views = { rankings = self.rankingsView, grind = self.grindView, stats = self.statsView,
+        farms = self.farmsView }
+    if key == "farms" and not (ns.SavedFarms and ns.SavedFarms.On()) then key = "search" end
     if not views[key] then key = "search" end
 
     self.tab = key
@@ -1554,6 +1636,7 @@ function UI:ShowTab(key)
     if self.rankingsView then self.rankingsView:SetShown(key == "rankings") end
     if self.grindView then self.grindView:SetShown(key == "grind") end
     if self.statsView then self.statsView:SetShown(key == "stats") end
+    if self.farmsView then self.farmsView:SetShown(key == "farms") end
 
     -- One size for every tab.
     self:ApplySize()
@@ -1568,7 +1651,11 @@ function UI:ShowTab(key)
     elseif key == "stats" then
         self.searchBox:ClearFocus()
         ns.StatsUI:Render(true)
+    elseif key == "farms" then
+        self.searchBox:ClearFocus()
+        ns.SavedFarmsUI:Render()
     else
+        if ns.SavedFarmsUI then pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI) end
         self:DrawUnsearched()
     end
 end
@@ -1636,6 +1723,8 @@ function UI:Resized()
         pcall(ns.StatsUI.Render, ns.StatsUI)
     elseif self.tab == "grind" and ns.GrindingUI then
         pcall(ns.GrindingUI.Render, ns.GrindingUI)
+    elseif self.tab == "farms" and ns.SavedFarmsUI then
+        pcall(ns.SavedFarmsUI.Render, ns.SavedFarmsUI)
     elseif self.tab == "search" and self.Render then
         pcall(self.Render, self)
     end
@@ -1690,6 +1779,12 @@ function UI:Hide()
     end
 end
 
+-- The window's key, under Options, Keybindings, AddOns (Bindings.xml).
+-- No key is set for the player. It does what /farm on its own does, so
+-- with the one window on it opens or closes this addon's tab.
+_G.BINDING_HEADER_BLACKTHORNESFARMER = L["Blackthornes Farmer"]
+_G.BINDING_NAME_BLACKTHORNESFARMER_TOGGLE = L["Open or close the window"]
+
 function UI:Toggle()
     self:Build()
 
@@ -1711,7 +1806,8 @@ function UI:Toggle()
     self:Show()
     self.searching = nil
 
-    if ns.db and (ns.db.lastTab == "rankings" or ns.db.lastTab == "grind" or ns.db.lastTab == "stats") then
+    local farms = ns.db and ns.db.lastTab == "farms" and ns.SavedFarms and ns.SavedFarms.On()
+    if ns.db and (ns.db.lastTab == "rankings" or ns.db.lastTab == "grind" or ns.db.lastTab == "stats" or farms) then
         self:ShowTab(ns.db.lastTab)
         return
     end
@@ -1806,6 +1902,8 @@ function UI:BuildMinimapButton()
     end
 
     local function UpdatePosition(angle)
+        -- A button drawer moved it (UI/SharedMinimap.lua): leave it there.
+        if ns.SharedMinimap and ns.SharedMinimap.TakenAway and ns.SharedMinimap.TakenAway(button) then return end
         local radius = GetOrbitRadius()
 
         button:ClearAllPoints()
@@ -1843,6 +1941,7 @@ function UI:BuildMinimapButton()
     end)
 
     button:SetScript("OnClick", function(_, mouseButton)
+        if mouseButton == "LeftButton" and UI.OpenZoneBoard() then return end
         if mouseButton == "RightButton" and ns.SettingsUI then
             ns.SettingsUI:Toggle()
         elseif mouseButton == "MiddleButton" then
@@ -1860,7 +1959,10 @@ function UI:BuildMinimapButton()
         GameTooltip:AddLine(ns.VersionLabel(), 0.5, 0.5, 0.5)
         GameTooltip:AddLine(L["Click to open"], 0.7, 0.7, 0.7)
         GameTooltip:AddLine(L["Right-click for settings"], 0.7, 0.7, 0.7)
-        GameTooltip:AddLine(L["Middle-click to bring back your panels"], 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(L["Middle-click for Kills & Loot."], 0.7, 0.7, 0.7)
+        if ns.ZoneBoard and ns.ZoneBoard.IsOn() then
+            GameTooltip:AddLine(L["Shift-click for the Zone Board"], 0.7, 0.7, 0.7)
+        end
         GameTooltip:AddLine(L["Drag to move it round the minimap"], 0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)
@@ -1891,7 +1993,25 @@ function UI:BringBackPanels()
         GoalsUI:Show()
         brought = true
     end
+    -- Slim Bar (UI/SlimBar.lua): with nothing to bring back, it opens the
+    -- list and keeps it open, or lets it fold again.
+    if not brought and ns.SlimBar and ns.SlimBar.On() and ns.db and not ns.db.trackerHidden then
+        ns.SlimBar:Click()
+        return
+    end
     if not brought and GoalsUI then GoalsUI:ToggleOrHint() end
+end
+
+--- Shift-click on the minimap button: the Zone Board, while it is ticked.
+--- True when it opened or closed. `shifted` says Shift is known held.
+function UI.OpenZoneBoard(shifted)
+    if not shifted then
+        local ok, held = pcall(function() return IsShiftKeyDown and IsShiftKeyDown() end)
+        shifted = ok and held
+    end
+    if not (shifted and ns.ZoneBoard and ns.ZoneBoard.IsOn() and ns.ZoneBoardUI) then return false end
+    ns.ZoneBoardUI:Toggle()
+    return true
 end
 
 --- Sign up for the shared Blackthornes button (UI/SharedMinimap.lua).
@@ -1906,6 +2026,8 @@ function UI:JoinSharedMinimap()
         open = function() UI:Toggle() end,
         settings = function() if ns.SettingsUI then ns.SettingsUI:Toggle() end end,
         middle = function() UI:BringBackPanels() end,
+        -- Shift-click opens the Zone Board while it is ticked, else Farmer.
+        shift = function() if not UI.OpenZoneBoard(true) then UI:Toggle() end end,
         db = function() return ns.db end,
     })
     -- And the one Blackthornes window (UI/SharedWindow.lua). Until this
@@ -1915,6 +2037,7 @@ function UI:JoinSharedMinimap()
             key = "farmer", order = 1, name = "Farmer", icon = [[Interface\Icons\Trade_Mining]],
             open = function() UI:Toggle() end,
             settings = function() if ns.SettingsUI then ns.SettingsUI:Show() end end,
+            allAddons = function() if ns.SettingsUI then ns.SettingsUI:ShowAllAddons() end end,
             db = function() return ns.db end,
             -- The Search, Rankings, Grind, Stats and Settings tabs show in it.
             host = FarmerTabs.host,
@@ -2144,6 +2267,11 @@ end
 FarmerTabs.host = {
     enter = function(area) FarmerTabs:Enter(area) end,
     leave = function() FarmerTabs:Leave() end,
+    -- For the swap gem (SharedWindow.AddSwap): the tab up now, open on a
+    -- tab wherever Farmer now belongs, and close its own windows.
+    tab = function() return FarmerTabs:SwapTab() end,
+    show = function(key) FarmerTabs:SwapShow(key) end,
+    hide = function() FarmerTabs:SwapHide() end,
 }
 
 --- A Farmer tab is asked to open. With "One Window:" ticked and Farmer not
@@ -2169,4 +2297,30 @@ function FarmerTabs:Closed(frame)
     if frame and frame.GetParent and frame:GetParent() ~= self.area then return end
     local One = FarmerTabs.One()
     if One and One.Close then pcall(One.Close) end
+end
+
+--- The tab up now, Settings included, or nil when no window shows.
+function FarmerTabs:SwapTab()
+    if Shown(FrameOf(ns.SettingsUI)) then return "settings" end
+    if Shown(FrameOf(UI)) then return rawget(UI, "tab") end
+    return nil
+end
+
+--- Open on `key` (nil: the tab it would open on anyway), in the one window
+--- when it is on, else in Farmer's own window.
+function FarmerTabs:SwapShow(key)
+    if FarmerTabs:Route(key) then return end
+    FarmerTabs:Open(key)
+end
+
+--- Close Farmer's own windows.
+function FarmerTabs:SwapHide()
+    if self.area then return end
+    UI:Hide()
+    if ns.SettingsUI then ns.SettingsUI:Hide() end
+end
+
+-- Kept folded through a /reload, its round button opens it (UI/FoldWindow.lua).
+if ns.FoldWindow and ns.FoldWindow.Opener then
+    ns.FoldWindow:Opener("Main", { open = function() UI:Show() end })
 end

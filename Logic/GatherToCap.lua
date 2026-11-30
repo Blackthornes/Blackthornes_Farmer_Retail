@@ -113,9 +113,12 @@ function GatherToCap.ReadSkill(english)
     end
 
     if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
-        local ok, first, second = pcall(GetProfessions)
+        -- Two main professions, then Archaeology, Fishing and Cooking:
+        -- Fishing comes fourth, so every slot is read.
+        local ok, first, second, third, fourth, fifth = pcall(GetProfessions)
         if ok then
-            for _, index in ipairs({ Number(first) or false, Number(second) or false }) do
+            for _, index in ipairs({ Number(first) or false, Number(second) or false,
+                Number(third) or false, Number(fourth) or false, Number(fifth) or false }) do
                 if index then
                     local got, name, _, rank, most = pcall(GetProfessionInfo, index)
                     if got and Match(name) then
@@ -127,17 +130,22 @@ function GatherToCap.ReadSkill(english)
         end
     end
 
+    -- A skill can show on two lines (its old and new skill line); an empty
+    -- one (0) is skipped and the highest wins.
+    local best, bestMost
     if type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
         local ok, lines = pcall(GetNumSkillLines)
         for index = 1, ok and Number(lines) or 0 do
             local got, name, header, _, rank, _, _, most = pcall(GetSkillLineInfo, index)
             if got and not header and Match(name) then
                 local skill = Number(rank)
-                if skill then return skill, Number(most) end
+                if skill and skill > 0 and (not best or skill > best) then
+                    best, bestMost = skill, Number(most)
+                end
             end
         end
     end
-    return nil
+    return best, best and bestMost or nil
 end
 
 --- The rank you train next for a cap over `most`, or nil at the top.

@@ -39,6 +39,15 @@ local L = ns.L
 
 local RoadToMax = ns.NewModule("RoadToMax")
 
+-- Retail leaves Forever's Rares and Treasures out of its TOC (their list is
+-- Forever's own mobs and chests), so the Grind tab drops their two chips.
+if ns.Grinding and type(ns.Grinding.GIVES) == "table" then
+    for index = #ns.Grinding.GIVES, 1, -1 do
+        local key = ns.Grinding.GIVES[index].key
+        if key == "rares" or key == "treasures" then table.remove(ns.Grinding.GIVES, index) end
+    end
+end
+
 -- Gathers counted before "About N more gathers" shows.
 RoadToMax.MIN_SAMPLE = 20
 -- A goal asks for at least this many.

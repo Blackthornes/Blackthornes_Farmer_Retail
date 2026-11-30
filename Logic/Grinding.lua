@@ -66,11 +66,20 @@ Grinding.GIVES = {
     { key = "ore", label = L["Ore"] },
     { key = "herbs", label = L["Herbs"] },
     { key = "fish", label = L["Fish"] },
+    -- Forever's rare mobs and treasure chests (Logic/Rares.lua), drawn by
+    -- UI/RaresView.lua over the list.
+    { key = "rares", label = L["Rares"] },
+    { key = "treasures", label = L["Treasures"] },
 }
 
 --- Does the Grind tab list nodes, not mobs, for `gives`?
 function Grinding.IsNodeView(gives)
     return gives == "ore" or gives == "herbs"
+end
+
+--- Does it list rare mobs or treasure chests?
+function Grinding.IsRareView(gives)
+    return gives == "rares" or gives == "treasures"
 end
 
 --- Does it list the spots you fished?
@@ -205,9 +214,14 @@ function Grinding.TypeOf(name)
 end
 
 --- A seed-file group ("spiders", "wolves and bears") rather than a mob the
---- client could ever name, so its type can never be learned.
+--- client could ever name, so its type can never be learned. Told by its
+--- first letter: a mob's name may start with a quote ("Squealer"
+--- Thornmantle, a CurseForge report 2026-11-25), so marks before it are
+--- skipped.
 function Grinding.IsGroup(name)
-    return type(name) == "string" and name:sub(1, 1) == name:sub(1, 1):lower()
+    if type(name) ~= "string" then return false end
+    local first = name:match("^[^%a]*(%a)")
+    return first ~= nil and first == first:lower()
 end
 
 --- The chip a type falls under: itself when it has one, else "Other".
@@ -304,6 +318,8 @@ function Grinding:Gives()
     -- Skinning left out (DB:ShowsSkinning) lets a picked Leather go too,
     -- unless you know Skinning.
     if gives == "skinning" and not Grinding.OffersLeather() then return nil end
+    -- An old "route" (the Route chip, now Route Mode on each page) is
+    -- not in GIVES, so it reads as any mob.
     for _, entry in ipairs(Grinding.GIVES) do
         if entry.key == gives then return gives end
     end
@@ -559,6 +575,23 @@ local function MiddleSpot(mobs)
     return best.coords
 end
 
+--- Every mob spot, sorted by zone, place and name, so the camps and their
+--- names come out the same each time. Kept with the Mobs list it was sorted
+--- from: switching tabs or moving a level box sorts nothing again.
+function Grinding:SortedMobs()
+    local mobs = self:Mobs()
+    if self.sorted and self.sortedFrom == mobs then return self.sorted end
+    local list = {}
+    for _, mob in pairs(mobs.all) do list[#list + 1] = mob end
+    table.sort(list, function(a, b)
+        if a.zone ~= b.zone then return a.zone < b.zone end
+        if (a.location or "") ~= (b.location or "") then return (a.location or "") < (b.location or "") end
+        return a.name < b.name
+    end)
+    self.sorted, self.sortedFrom = list, mobs
+    return list
+end
+
 --- The camps for a filter: { low, high, type, gives }, each field optional
 --- (the saved ones when nil). Returns the camps best first, and how many
 --- mobs a type filter left out because their type is not known yet.
@@ -582,7 +615,7 @@ function Grinding:Camps(filter)
     local unknownTotal = 0
 
     -- Ore and Herbs are nodes, never camps of mobs.
-    if Grinding.IsNodeView(gives) then return camps, 0, low, high end
+    if Grinding.IsNodeView(gives) or Grinding.IsRareView(gives) then return camps, 0, low, high end
     -- A spot only skinning names is the Leather view's, unless skinning shows.
     local skinOnlyShown = gives == "skinning" or ns.DB:ShowsSkinning()
 
@@ -614,14 +647,7 @@ function Grinding:Camps(filter)
         return Camp(Key(mob.zone, "*"), mob.zone, nil)
     end
 
-    -- Sorted first, so the camps and their names come out the same each time.
-    local list = {}
-    for _, mob in pairs(self:Mobs().all) do list[#list + 1] = mob end
-    table.sort(list, function(a, b)
-        if a.zone ~= b.zone then return a.zone < b.zone end
-        if (a.location or "") ~= (b.location or "") then return (a.location or "") < (b.location or "") end
-        return a.name < b.name
-    end)
+    local list = self:SortedMobs()
 
     for _, mob in ipairs(list) do
         if Grinding.InRange(mob, low, high) and Grinding.GivesWhat(mob, gives)

@@ -56,9 +56,11 @@ ignore:
   - UI/FishingBar.lua
   - UI/FishingPanel.lua
   - UI/OneKeyFishing.lua
-  # One Key Fishing's key; the game reads it by itself, and Retail leaves
-  # One Key Fishing out.
-  - Bindings.xml
+  - Data/Data_KnownDrops.lua
+  - Data/Data_Rares.lua
+  - Logic/Rares.lua
+  - UI/RaresView.lua
+  - UI/RarePins.lua
 
 license-output: LICENSE
 

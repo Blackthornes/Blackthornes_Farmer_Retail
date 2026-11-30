@@ -288,6 +288,9 @@ function GoalsUI:Build()
     header:SetHeight(HEADER)
 
     Theme.HouseHeader(header)
+    -- The box, for Panel Style's Like Quest List (UI/PanelStyle.lua): the
+    -- header's fill, stripe, glow and sheen, taken before its words go on.
+    local chrome = ns.PanelStyle and ns.PanelStyle.Chrome(header) or {}
 
     local title = Theme.CreateLabel(header, "normal", "accent")
     title:SetPoint("LEFT", PADDING + 4, 0)
@@ -297,6 +300,21 @@ function GoalsUI:Build()
     -- header) and the close gem (2026-10-29).
     local gems = Widgets.CreatePanelGems(header, {
         onFold = function(folded) GoalsUI:SetFolded(folded) end,
+        -- Folds into a round button with goals done out of goals set
+        -- (UI/FoldWindow.lua, 2026-11-22).
+        round = {
+            frame = frame, key = "Goals", title = L["Goals"],
+            pill = function()
+                local done, total = GoalsUI:DoneCount()
+                if total > 0 then return ("%d/%d"):format(done, total) end
+                return nil
+            end,
+            line = function()
+                local done, total = GoalsUI:DoneCount()
+                return L.Format("%d of %d goals done.", done, total)
+            end,
+            onToggle = function(folded) if not folded then GoalsUI:Refresh() end end,
+        },
         onClose = function()
             ns.db.goalsHidden = true
             GoalsUI:Refresh()
@@ -375,6 +393,28 @@ function GoalsUI:Build()
     SeeThrough:AddGlass("goals", header.background)
     SeeThrough:AddGlass("goals", footerBack)
     SeeThrough:Attach("goals", frame)
+
+    -- Panel Style (UI/PanelStyle.lua): Like Quest List drops the box and
+    -- shows the buttons only under the mouse.
+    local PanelStyle = ns.PanelStyle
+    if PanelStyle then
+        PanelStyle.Add(chrome, frame.borderTextures)
+        chrome[#chrome + 1] = rule
+        PanelStyle:Register("goals", {
+            frame = frame,
+            chrome = chrome,
+            title = title,
+            lineParent = header,
+            lineRight = PADDING,
+            buttons = function()
+                return { gems.fold, gems.close, GoalsUI.countChip, footer.next }
+            end,
+            refresh = function()
+                SeeThrough:Apply("goals")
+                if GoalsUI.frame and GoalsUI.frame:IsShown() then GoalsUI:Refresh() end
+            end,
+        })
+    end
 
     self:RestorePosition()
     frame:Hide()
@@ -608,14 +648,36 @@ local function SpotText(goal)
     local item = goal.item
     local Gathering, Harvest = ns.Gathering, ns.Harvest
     local player = ns.Spots:Player()
+    -- The arrow kept to one mob or zone (a saved farm's Zone and Mob): the
+    -- line names that place, the same one the arrow and the way there use.
+    local pinned, pinnedZone
+    local Arrow = ns.Arrow
+    if Arrow and (Arrow.pinned or Arrow.pinnedZone) and not Arrow.grind then
+        local okGoal, followed = pcall(Arrow.Goal, Arrow)
+        if okGoal and followed and type(followed.item) == "string" and followed.item:lower() == item:lower() then
+            pinned, pinnedZone = Arrow.pinned, Arrow.pinnedZone
+        end
+    end
     local key = table.concat({ tostring(player.zone), tostring(player.level),
-        tostring(Gathering and Gathering.spotsVersion or 0), tostring(Harvest and Harvest.changes or 0) }, "|")
+        tostring(Gathering and Gathering.spotsVersion or 0), tostring(Harvest and Harvest.changes or 0),
+        tostring(pinned and pinned.name), tostring(pinned and pinned.zone), tostring(pinnedZone) }, "|")
     local kept = spotTexts[item]
     if kept and kept.key == key then return kept.text end
 
     local text = ""
     local ok, spots = pcall(ns.Spots.For, ns.Spots, item)
-    local spot = ok and spots and spots[1]
+    local spot
+    if pinned or pinnedZone then
+        local want = ns.Spots.ZoneOf((pinned and pinned.zone) or pinnedZone)
+        for _, each in ipairs(ok and spots or {}) do
+            if ns.Spots.ZoneOf(each.zone) == want and (not pinned or each.name == pinned.name) then
+                spot = each
+                break
+            end
+        end
+        if not spot and pinned then spot = { name = pinned.name, zone = pinned.zone } end
+    end
+    spot = spot or (ok and spots and spots[1])
     if spot then
         local distance = ns.Spots.DistanceText(spot.hops, spot.zone, spot.travel)
         if distance == L["you are here"] then
@@ -889,6 +951,16 @@ end
 
 Util.OnRarity("goals", function() GoalsUI:RarityArrived() end)
 
+--- Goals done, and goals set.
+function GoalsUI:DoneCount()
+    local list = self:List()
+    local done = 0
+    for _, goal in ipairs(list) do
+        if goal.done then done = done + 1 end
+    end
+    return done, #list
+end
+
 --- Redraw, and show or hide: shown while there are goals, unless you
 --- closed it.
 function GoalsUI:Refresh()
@@ -897,6 +969,12 @@ function GoalsUI:Refresh()
     if #self:List() == 0 or ns.db.goalsHidden then
         self.frame:Hide()
         self:Forget()
+        return
+    end
+
+    -- Folded into its round button: only its count changes.
+    if ns.FoldWindow and ns.FoldWindow:IsFolded(self.frame) then
+        ns.FoldWindow:Refresh(self.frame)
         return
     end
 
@@ -984,6 +1062,10 @@ function GoalsUI:OnCardClick(card, button)
         end
         return
     end
+
+    -- Shift-click with a chat box open links the item, Ctrl-click tries
+    -- it on, as the game's bags do; Shift-click aims the arrow otherwise.
+    if button ~= "RightButton" and Widgets.ItemClick(Util.ItemIDOf(goal.item)) then return end
 
     if goal.done then
         ns.Goals:Remove(goal.item)
@@ -1395,8 +1477,13 @@ function GoalsUI:Place()
     if not frame or ns.db.goalsX then return end
 
     local tracker = ns.TrackerUI and ns.TrackerUI.frame
+    local folded = ns.TrackerUI and ns.TrackerUI.IsFoldedAway and ns.TrackerUI:IsFoldedAway()
     frame:ClearAllPoints()
-    if tracker and tracker:IsShown() then
+    if tracker and tracker:IsShown() and folded then
+        -- The kills panel folded into its button: move up under the button.
+        local FoldWindow = ns.FoldWindow
+        frame:SetPoint("TOPLEFT", tracker, "TOPLEFT", 0, -(FoldWindow.SIZE - FoldWindow.OUT + 10))
+    elseif tracker and tracker:IsShown() then
         -- Under it, unless a tall kills panel leaves too little room there:
         -- kept on screen, this one was pushed up over it.
         local side = DockSide(frame, tracker)
@@ -1409,7 +1496,8 @@ function GoalsUI:Place()
         else
             frame:SetPoint("TOPLEFT", tracker, "BOTTOMLEFT", 0, -GAP)
         end
-    else
+    elseif not (ns.PanelStyle and ns.PanelStyle:PlaceUnderQuestList(frame)) then
+        -- Like Quest List puts it under the game's quest list instead.
         frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 8, -190)
     end
 end
@@ -1497,6 +1585,10 @@ function GoalsUI:BuildSpots()
 
     local panel = CreateFrame("Frame", "BlackthornesFarmerGoalSpots", UIParent)
     panel:SetSize(SPOTS_WIDTH, SPOTS_TOP + SPOT_ROW)
+    -- A window opened on purpose (a click on Places, or /farm where), so it
+    -- sits on the layer of Farmer's own window. On the low layer it opened
+    -- behind that window, or under the goals panel when pushed back from
+    -- the screen's edge, and looked as if it never opened (2026-11-16).
     panel:SetFrameStrata("DIALOG")
     panel:SetClampedToScreen(true)
     panel:EnableMouse(true)
@@ -1513,6 +1605,8 @@ function GoalsUI:BuildSpots()
         if not rawget(self, "moving") then return end
         self.moving = nil
         self:StopMovingOrSizing()
+        -- Dragged off the world map's edge, it stays where it was dropped.
+        if ns.MapDock then ns.MapDock:Dragged() end
         if ns.PanelSnap and ns.PanelSnap:SpotsDropped(self) then
             local goals = GoalsUI.frame
             self:ClearAllPoints()
@@ -1665,6 +1759,27 @@ function GoalsUI:SpotRow(index)
     return row
 end
 
+--- Put Where to Farm in its place: on the world map's edge while the map
+--- is open and "Dock to the Map" is ticked (UI/MapDock.lua), else under
+--- the goals panel when snapped there, else beside what opened it.
+function GoalsUI:PlaceSpots()
+    local panel = self.spots
+    if not panel then return end
+    if ns.MapDock and ns.MapDock:Place(panel) then return end
+
+    local anchor = rawget(panel, "anchor")
+    panel:ClearAllPoints()
+    if anchor and anchor.IsShown and anchor:IsShown()
+        and ns.PanelSnap and ns.PanelSnap:SpotsUnder() then
+        -- Snapped under the goals panel (UI/PanelSnap.lua).
+        panel:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
+    elseif anchor and anchor.IsShown and anchor:IsShown() then
+        panel:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0)
+    else
+        panel:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
+    end
+end
+
 --- Rank the places for `item` from where you are and show them beside
 --- `anchor` (the goals panel), or on their own.
 function GoalsUI:OpenSpots(item, anchor)
@@ -1743,18 +1858,12 @@ function GoalsUI:OpenSpots(item, anchor)
     local hintTall = Theme.WrappedHeight(panel.hint, "tiny", (tonumber(panel:GetWidth()) or SPOTS_WIDTH) - 22)
     panel:SetHeight(SPOTS_TOP + math.max(1, #spots) * SPOT_ROW + math.max(44, hintTall + 8))
 
-    panel:ClearAllPoints()
-    if anchor and anchor.IsShown and anchor:IsShown()
-        and ns.PanelSnap and ns.PanelSnap:SpotsUnder() then
-        -- Snapped under the goals panel (UI/PanelSnap.lua).
-        panel:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
-    elseif anchor and anchor.IsShown and anchor:IsShown() then
-        panel:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 0)
-    else
-        panel:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
-    end
+    panel.anchor = anchor
+    self:PlaceSpots()
     local opening = not panel:IsShown()
     panel:Show()
+    -- Over anything else on its layer.
+    if type(panel.Raise) == "function" then pcall(panel.Raise, panel) end
     if opening then ns.Motion:Open(panel, 4) end
 
     -- The rows slide in one after another.

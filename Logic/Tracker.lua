@@ -88,6 +88,21 @@ function Tracker:Aging()
     return self.aging
 end
 
+--- Is `guid` a corpse this session opened or saw in an area loot?
+function Tracker:Remembers(guid)
+    return guid ~= nil and (self.corpses[guid] ~= nil or self.areaLooted[guid] ~= nil)
+end
+
+--- A mob of `guid` is alive again (Harvest:NoteUnit): its next corpse is a
+--- new kill, not the old one opened again. The aging list keeps the old
+--- time, so the new corpse is let go a little early; a looted body is gone
+--- long before then.
+function Tracker:Reborn(guid)
+    if guid == nil then return end
+    self.corpses[guid] = nil
+    self.areaLooted[guid] = nil
+end
+
 -- Also this session only: how much of each item came off corpses (your kills,
 -- the rest of an area loot, corpses you only skinned), and the order mobs
 -- were last killed in, so the panel can put the latest on top.
@@ -96,6 +111,13 @@ Tracker.sessionLoot = {}
 -- many. The panel's Loot tab lists them under the item.
 Tracker.sessionFrom = {}
 Tracker.sessionCopper = 0
+-- Pockets you picked this session, by mob: how many (sessionPockets[mob]),
+-- the coin (sessionPocketCopper[mob]) and the items
+-- (sessionPocketFrom[item][mob]). The mob's card shows them on their own
+-- line, apart from its kills and drop rates.
+Tracker.sessionPockets = {}
+Tracker.sessionPocketCopper = {}
+Tracker.sessionPocketFrom = {}
 Tracker.recent = {}
 Tracker.clock = 0
 
@@ -491,7 +513,13 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
         -- still counts toward the average: that is what "per kill" means.
         mob.copper = mob.copper + (tonumber(copper) or 0)
         mob.coinKills = mob.coinKills + 1
-        self.sessionCopper = self.sessionCopper + (tonumber(copper) or 0)
+        self:CoinYours(copper)
+
+        -- A rare you looted (Logic/Rares.lua): its Killed line.
+        if ns.Rares and guid and not skinning then
+            local ok, err = pcall(ns.Rares.NoteKill, ns.Rares, guid)
+            if not ok then ns.Debug("rares:", tostring(err)) end
+        end
 
         -- Where it was, for the heat map (Logic/Heat.lua, off unless ticked).
         if ns.Heat and not skinning then
@@ -503,7 +531,6 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
         -- own drops (skinning aside), and its coin.
         if ns.Stats then
             ns.Stats:Kill(mobName, not skinning and items or nil, quantities)
-            ns.Stats:Coin(copper)
         end
 
         -- Small cheers (Logic/Moments.lua): a lucky or long-awaited drop,
@@ -576,15 +603,16 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
             -- dropped, so the tally has it, but it is not yours unless you
             -- win it, so the session's loot leaves it out.
             local yours = quantity - (tonumber(locked[name]) or 0)
-            if yours > 0 then
-                given[name] = (given[name] or 0) + yours
-            end
             -- In a group the window shows loot that may go to someone else,
-            -- so the session waits for the game's "You receive loot" line
-            -- (Tracker:OnLootChat). That covers a roll you win too.
+            -- so the session and the kill goal wait for the game's "You
+            -- receive loot" line (Tracker:OnLootChat). That covers a roll you
+            -- win too. The game does not always mark a rolled slot locked by
+            -- the time the window is read (a player's boss loot all counted,
+            -- 2026-11-28), so nothing here trusts the window while grouped.
             if grouped then
-                self:Pend(name, mobName)
+                self:Pend(name, mobName, corpse)
             elseif yours > 0 then
+                given[name] = (given[name] or 0) + yours
                 self:GiveYou(name, mobName, yours)
             end
         end
@@ -614,9 +642,14 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
         self:Report(key)
     end
 
-    -- The kill that unlocks drop rates gets a fanfare.
-    if newKill and mob.kills == MIN_KILLS then
-        self:Celebrate(mobName)
+    -- The kill that unlocks drop rates gets a fanfare: the 20th of the line
+    -- the panel, tooltip and nameplate count, which for a mob killed in two
+    -- zones is this zone's, never the whole name's (a 9th Hillsbrad Miner
+    -- on its line played it, 2026-11-17).
+    local line = self:Tally(key)
+    local lineKills = type(line) == "table" and tonumber(line.kills) or mob.kills
+    if newKill and lineKills == MIN_KILLS then
+        self:Celebrate(key)
     elseif newKill and mob.kills == CHAMPION_KILLS then
         self:Champion(mobName)
     elseif newKill and mob.kills == BANE_KILLS then
@@ -630,11 +663,22 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
     if newKill and ns.RankUp then
         ns.RankUp:Killed(key)
     end
+    -- The Zone Board moves that mob's row, and at 20 turns its card over
+    -- (Logic/ZoneBoard.lua).
+    if newKill and ns.ZoneBoard and not skinning then
+        local ok, err = pcall(ns.ZoneBoard.Killed, ns.ZoneBoard, mobName, corpse[2])
+        if not ok then ns.Debug("zone board:", tostring(err)) end
+    end
     -- The kill goal counts it, with what it gave (Logic/KillGoal.lua). A
     -- skinning window is never a kill and its leather never a drop there.
     if ns.KillGoal and not skinning then
+        -- Grouped, the window's coin is the whole drop and its haul may be
+        -- someone else's: the goal takes your share and your items from the
+        -- game's lines instead (OnMoneyChat, OnLootChat).
+        local goalCopper, goalHaul = newKill and copper or 0, newKill and haul or nil
+        if grouped then goalCopper, goalHaul = 0, nil end
         local ok, err = pcall(ns.KillGoal.Corpse, ns.KillGoal, mobName, corpse, newKill, given,
-            newKill and copper or 0, newKill and haul or nil)
+            goalCopper, goalHaul)
         if not ok then ns.Debug("kill goal:", tostring(err)) end
     end
     -- Plates of the same mob show the new count (UI/KillPlates.lua).
@@ -667,8 +711,17 @@ function Tracker:AddHaul(mobName, haul)
         end
     end
 
-    self.sessionCopper = self.sessionCopper + (tonumber(haul.copper) or 0)
-    if ns.Stats then ns.Stats:Coin(haul.copper) end
+    self:CoinYours(haul.copper)
+end
+
+--- Coin a loot window showed, into the session's gold and Stats. In a
+--- group the window shows the whole drop, which the game splits, so there
+--- the game's own money line counts instead (OnMoneyChat).
+function Tracker:CoinYours(copper)
+    copper = tonumber(copper) or 0
+    if copper <= 0 or Tracker.InGroup() then return end
+    self.sessionCopper = self.sessionCopper + copper
+    if ns.Stats then ns.Stats:Coin(copper) end
 end
 
 --------------------------------------------------------------------------------
@@ -754,6 +807,14 @@ local function Now()
     return (type(GetTime) == "function" and GetTime()) or 0
 end
 
+--- Grouped, the game said `name` is yours: the kill goal takes it now. `corpse` is the tracker's table for the corpse it came off.
+function Tracker:Received(name, mobName, count, corpse)
+    if ns.KillGoal and type(corpse) == "table" and mobName then
+        local ok, err = pcall(ns.KillGoal.Corpse, ns.KillGoal, mobName, corpse, false, { [name] = count })
+        if not ok then ns.Debug("kill goal:", tostring(err)) end
+    end
+end
+
 --- Yours: into the session's loot and Stats' gold, under `mobName`.
 function Tracker:GiveYou(name, mobName, count)
     count = tonumber(count) or 0
@@ -768,10 +829,10 @@ end
 
 --- A loot window showed `name` while grouped: it counts once a chat line
 --- says it is yours. A line that came first is taken now.
-function Tracker:Pend(name, mobName)
+function Tracker:Pend(name, mobName, corpse)
     if type(name) ~= "string" then return end
     local now = Now()
-    self.pending[name] = { mob = mobName, at = now }
+    self.pending[name] = { mob = mobName, at = now, corpse = corpse }
     for i = #self.lines, 1, -1 do
         local line = self.lines[i]
         if now - line.at > Tracker.LINE_WAIT then
@@ -779,6 +840,7 @@ function Tracker:Pend(name, mobName)
         elseif line.name == name then
             table.remove(self.lines, i)
             self:GiveYou(name, mobName, line.count)
+            self:Received(name, mobName, line.count, corpse)
         end
     end
 end
@@ -793,6 +855,7 @@ function Tracker:OnLootChat(message)
     local waiting = self.pending[name]
     if waiting and now - (tonumber(waiting.at) or 0) <= Tracker.PEND_FOR then
         self:GiveYou(name, waiting.mob, count)
+        self:Received(name, waiting.mob, count, waiting.corpse)
         if ns.TrackerUI then ns.TrackerUI:Refresh() end
         return true
     end
@@ -800,6 +863,65 @@ function Tracker:OnLootChat(message)
     self.lines[#self.lines + 1] = { name = name, count = count, at = now }
     while #self.lines > 20 do table.remove(self.lines, 1) end
     return false
+end
+
+--- The game's own money lines ("Your share of the loot is 1 Silver, 2
+--- Copper.", "You loot 5 Copper"), from the client's words. Each pattern
+--- takes the coin text as its first capture.
+local moneyPatterns, moneyWords
+function Tracker.MoneyPatterns()
+    local words = {}
+    for _, key in ipairs({ "LOOT_MONEY_SPLIT", "LOOT_MONEY_SPLIT_GUILD", "YOU_LOOT_MONEY", "YOU_LOOT_MONEY_GUILD" }) do
+        local format = rawget(_G, key)
+        if type(format) == "string" and format ~= "" then words[#words + 1] = format end
+    end
+    local joined = table.concat(words, "\n")
+    if moneyPatterns and moneyWords == joined then return moneyPatterns end
+    moneyPatterns, moneyWords = {}, joined
+    for _, format in ipairs(words) do
+        local text = format:gsub("%%%d+%$", "%%")
+        text = text:gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0")
+        local pattern = text:gsub("%%s", "(.+)"):gsub("%%d", "%%d+")
+        moneyPatterns[#moneyPatterns + 1] = "^" .. pattern .. "$"
+    end
+    return moneyPatterns
+end
+
+--- Copper in one of your money lines, or nil for any other line.
+function Tracker.ParseMoneyLine(message)
+    if not ns.Harvest.Readable(message) or type(message) ~= "string" then return nil end
+    for _, pattern in ipairs(Tracker.MoneyPatterns()) do
+        local ok, coin = pcall(string.match, message, pattern)
+        if ok and type(coin) == "string" then
+            local copper, found = 0, false
+            for amount, unit in coin:gmatch("(%d+)%s+(%a+)") do
+                local value = ns.Harvest.CoinValue(unit)
+                if value then
+                    copper = copper + tonumber(amount) * value
+                    found = true
+                end
+            end
+            if found and copper > 0 then return copper end
+        end
+    end
+    return nil
+end
+
+--- A chat money line. Solo the loot window already counted the coin; in a
+--- group this line is your share, the only coin that reached your bags.
+function Tracker:OnMoneyChat(message)
+    if not Tracker.InGroup() then return false end
+    local copper = Tracker.ParseMoneyLine(message)
+    if not copper then return false end
+    self.sessionCopper = self.sessionCopper + copper
+    if ns.Stats then ns.Stats:Coin(copper) end
+    -- The kill goal takes your share, for the corpse you looted last.
+    if ns.KillGoal and ns.KillGoal.Coin then
+        local ok, err = pcall(ns.KillGoal.Coin, ns.KillGoal, copper, self.current)
+        if not ok then ns.Debug("kill goal:", tostring(err)) end
+    end
+    if ns.TrackerUI then ns.TrackerUI:Refresh() end
+    return true
 end
 
 --- A pocket you picked: no kill and no drop rate, but its coin and items
@@ -817,10 +939,44 @@ function Tracker:PickedPocket()
     if haul.copper <= 0 and not next(haul.items) then return false end
 
     self:AddHaul(mobName, haul)
+    self:NotePocket(mobName, haul)
     if ns.TrackerUI then
         ns.TrackerUI:Refresh()
     end
     return false
+end
+
+--- Puts one picked pocket on its mob's card. A pocket is never shared, so
+--- the window's items are yours, grouped or not. A mob the client did not
+--- name keeps nothing here; the Loot tab and gold still have it.
+function Tracker:NotePocket(mobName, haul)
+    if type(mobName) ~= "string" or mobName == "" or type(haul) ~= "table" then return end
+    self.sessionPockets[mobName] = (self.sessionPockets[mobName] or 0) + 1
+    local copper = tonumber(haul.copper) or 0
+    if copper > 0 then
+        self.sessionPocketCopper[mobName] = (self.sessionPocketCopper[mobName] or 0) + copper
+    end
+    for name, count in pairs(type(haul.items) == "table" and haul.items or {}) do
+        self.sessionPocketFrom[name] = self.sessionPocketFrom[name] or {}
+        self.sessionPocketFrom[name][mobName] = (self.sessionPocketFrom[name][mobName] or 0) + count
+    end
+end
+
+--- What `mobName`'s pockets gave this session, or nil when none were picked:
+--- { picks, copper, items = { { name, n } } }, most first, then by name.
+function Tracker:PocketsOf(mobName)
+    local picks = mobName and tonumber(self.sessionPockets[mobName])
+    if not picks or picks <= 0 then return nil end
+    local items = {}
+    for name, from in pairs(self.sessionPocketFrom) do
+        local n = type(from) == "table" and tonumber(from[mobName])
+        if n and n > 0 then items[#items + 1] = { name = name, n = n } end
+    end
+    table.sort(items, function(a, b)
+        if a.n ~= b.n then return a.n > b.n end
+        return a.name < b.name
+    end)
+    return { picks = picks, copper = tonumber(self.sessionPocketCopper[mobName]) or 0, items = items }
 end
 
 --- A corpse skinned without being opened first. What it gave is yours, so
@@ -1006,20 +1162,79 @@ function Tracker:LootTable(mobName)
     return summary
 end
 
+--- What a line's summary is worked out from, read without making a table:
+--- its tally (the table itself), kills, this session's kills, and how many
+--- items and places with what counts. Drops and places only ever add up,
+--- so a new drop, kill or place changes one of these.
+local function TallyPrint(tally)
+    local items, dropped, places, placed = 0, 0, 0, 0
+    if type(tally.items) == "table" then
+        for _, count in pairs(tally.items) do
+            items = items + 1
+            dropped = dropped + (tonumber(count) or 0)
+        end
+    end
+    if type(tally.places) == "table" then
+        for _, kills in pairs(tally.places) do
+            places = places + 1
+            placed = placed + (tonumber(kills) or 0)
+        end
+    end
+    return items, dropped, places, placed
+end
+
+-- [line key] = { summary and what it was worked out from }. In memory only.
+Tracker.summaryKept = {}
+
+--- One line's summary, kept until its tally changes or something every line
+--- reads does: the hide list (with Hide Skinning), or an item's look (its ID
+--- decides what a random suffix counts as, its icon which suffix stands in).
+--- A kill then works out the one mob's line, not all of them.
+function Tracker:KeptSummary(key, hidden, looks, icons)
+    local tally = self:Tally(key)
+    if type(tally) ~= "table" then return nil end
+    local name, zone = Tracker.SplitKey(key)
+    local session = zone and (self.sessionZones[key] or 0) or (self.session[name] or 0)
+    local kills = tonumber(tally.kills) or 0
+    local items, dropped, places, placed = TallyPrint(tally)
+
+    local kept = self.summaryKept[key]
+    if kept and kept.tally == tally and kept.kills == kills and kept.session == session
+        and kept.items == items and kept.dropped == dropped and kept.places == places
+        and kept.placed == placed and kept.hidden == hidden and kept.looks == looks
+        and kept.icons == icons then
+        return kept.summary
+    end
+
+    local summary = self:Summary(key)
+    if not summary then return nil end
+    -- Filled in place: a line worked out again makes no new table for this.
+    kept = kept or {}
+    kept.summary, kept.tally, kept.kills, kept.session = summary, tally, kills, session
+    kept.items, kept.dropped, kept.places, kept.placed = items, dropped, places, placed
+    kept.hidden, kept.looks, kept.icons = hidden, looks, icons
+    self.summaryKept[key] = kept
+    return summary
+end
+
 --- Every mob killed this session, most recent first, as summaries. A name
 --- killed in more than one zone has a line for each zone killed in this
---- session.
+--- session. A line whose tally has not changed since last time is the same
+--- summary as then (Tracker:KeptSummary): read it, never change it.
 function Tracker:SessionMobs()
     local mobs = {}
+    local DB = ns.DB
+    local hidden = (DB and DB.hiddenVersion or 0) .. (ns.db and ns.db.hideSkinning == false and "s" or "")
+    local looks, icons = self.looksVersion or 0, self.iconsVersion or 0
 
     for name in pairs(self.session) do
         -- A mob on the hide list is not on the panel (DB:IsHiddenSource).
-        if not (ns.DB and ns.DB:IsHiddenSource(name)) then
+        if not (DB and DB:IsHiddenSource(name)) then
             local keys = self:Lines(name)
             local shown = 0
             for _, key in ipairs(keys) do
                 if key == name or (self.sessionZones[key] or 0) > 0 then
-                    local summary = self:Summary(key)
+                    local summary = self:KeptSummary(key, hidden, looks, icons)
                     if summary then
                         mobs[#mobs + 1] = summary
                         shown = shown + 1
@@ -1029,7 +1244,7 @@ function Tracker:SessionMobs()
             -- Killed this session only where the client named no zone:
             -- the busiest zone's line stands in.
             if shown == 0 and keys[1] then
-                local summary = self:Summary(keys[1])
+                local summary = self:KeptSummary(keys[1], hidden, looks, icons)
                 if summary then mobs[#mobs + 1] = summary end
             end
         end
@@ -1115,12 +1330,16 @@ function Tracker:Reset()
     if ns.Moments then ns.Moments.bestDrop = nil end
     self.session = {}
     self.sessionZones = {}
+    self.summaryKept = {}
     self.currentKey = nil
     self.corpses = {}
     self.areaLooted = {}
     if self.aging then self.aging:Clear() end
     self.sessionLoot = {}
     self.sessionFrom = {}
+    self.sessionPockets = {}
+    self.sessionPocketCopper = {}
+    self.sessionPocketFrom = {}
     self.pending = {}
     self.lines = {}
     self.sessionCopper = 0
@@ -1366,6 +1585,8 @@ function Tracker:FillIcon(look)
     if icon then
         look.icon = icon
         Tracker.iconAsked[look.id] = nil
+        -- Which suffix stands in for its item may change (Tracker:Summary).
+        Tracker.iconsVersion = (Tracker.iconsVersion or 0) + 1
     else
         Tracker.iconAsked[look.id] = now
     end
@@ -1985,6 +2206,10 @@ function Tracker:OnEnable()
     ns.RegisterEvent(self, "CHAT_MSG_LOOT", function(_, _, message)
         local ok, err = pcall(Tracker.OnLootChat, Tracker, message)
         if not ok then ns.Debug("loot line:", tostring(err)) end
+    end)
+    ns.RegisterEvent(self, "CHAT_MSG_MONEY", function(_, _, message)
+        local ok, err = pcall(Tracker.OnMoneyChat, Tracker, message)
+        if not ok then ns.Debug("money line:", tostring(err)) end
     end)
 end
 

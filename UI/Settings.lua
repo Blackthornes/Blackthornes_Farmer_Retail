@@ -47,22 +47,42 @@ local TITLE = "Blackthornes Farmer"
 -- tab has them. Every setting kept its saved name; only its place moved.
 local PAGES = {
     { key = "tally", text = L["KILLS"],
-      tip = L["The kills and loot panel, its sounds, your top 15 and the XP bar"] },
+      tip = L["The kills and loot panel, the session timer, your top 15 and the XP bar"] },
     { key = "loot", text = L["LOOT"],
-      tip = L["Recording what drops and its export, fishing and gathering, and skinning"] },
-    { key = "map", text = L["MAP & GOALS"],
-      tip = L["Node markers, grinding camps, goals and the goal arrow"] },
+      tip = L["Recording what drops and its export, prices, fishing, bags and skinning"] },
+    { key = "map", text = L["MAP"],
+      tip = L["Node markers, sparkles, grinding camps, kill heat and the gather route"] },
+    { key = "goals", text = L["GOALS"],
+      tip = L["Your goals and the goal arrow"] },
+    -- From here on, the pages every Blackthornes addon shares, in the same
+    -- order in all five (the owner said build it, 2026-11-17). General
+    -- joined Windows then; a saved "general" opens Windows.
+    { key = "tooltips", text = L["TOOLTIPS"],
+      tip = L["Lines Farmer adds to tooltips, and counts over mobs"] },
+    { key = "sounds", text = L["SOUNDS"],
+      tip = L["Every sound Farmer plays"] },
+    { key = "panels", text = L["WINDOWS"],
+      tip = L["Window size, Farmer's windows, and showing and putting back each small window"] },
     { key = "sharing", text = L["SHARING"],
       tip = L["Share kills, drop rates and gathering with your other account"] },
-    { key = "general", text = L["GENERAL"],
-      tip = L["Window sizes and places, effects, text size and Farmer's windows"] },
+    -- The settings every Blackthornes addon shares; the same page in each.
+    { key = "all", text = L["ALL ADDONS"] },
     { key = "about", text = L["ABOUT"],
       tip = L["How these addons are made, the version, the Discord and the other Blackthornes addons"] },
 }
 
--- Pages that were folded into General (the owner, 2026-10-29): a saved one
--- opens General.
-SettingsUI.OLD_PAGES = { windows = "general", advanced = "general" }
+-- The switch wraps to a second line rather than grow the window past this.
+SettingsUI.BAR_CAP = 724
+
+-- Room for the Show column of the Windows table, tick and word.
+SettingsUI.SHOW_ROOM = 110
+
+-- Pages that were folded into others, and where their rows went: Windows
+-- and Advanced into General (the owner, 2026-10-29), then General into
+-- Windows (2026-11-17). A saved one opens the page its rows are on now.
+-- Experimental held only Grind to 60, taken out 2026-11-27; a save that
+-- was on it opens the first page.
+SettingsUI.OLD_PAGES = { windows = "panels", advanced = "panels", general = "panels", experimental = "tally" }
 
 --------------------------------------------------------------------------------
 -- Layout helpers
@@ -102,28 +122,12 @@ local function CommandButton(row, text, command, width, x)
     return button
 end
 
---- A row whose button runs a /farm command.
---- A "Transparent:" drop-down for one panel (UI/SeeThrough.lua): Off, Some,
---- More or Most clear.
-local function SeeThroughRow(pages, page, column, id, label, description)
-    local row = pages:Row(page, column, label, description)
-    local names = ns.SeeThrough.Names()
-    local stepper = Widgets.CreateChoice(row, {
-        min = 0, max = #ns.SeeThrough.LEVELS, step = 1, value = 0,
-        format = function(index) return names[index] end,
-        onChange = function(index) ns.SeeThrough:Set(id, index) end,
-    })
-    ns.SettingsPages.FitStepper(stepper, { names[0], names[1], names[2], names[3] })
-    stepper:SetPoint("TOPLEFT", CONTROL_X, -2)
-    return stepper
-end
-
 --- An Off, Shift or Always drop-down for one tooltip line (UI/TooltipShift.lua).
 --- `isOn()` reads the line's own setting and `setOn(on)` is its old tick box.
 local function TooltipShiftStepper(row, key, isOn, setOn)
     local Shift = ns.TooltipShift
     local names = Shift.NAMES
-    local stepper = Widgets.CreateChoice(row, {
+    local stepper = Widgets.CreatePickBar(row, {
         min = 0, max = 2, step = 1, value = Shift:Mode(isOn(), key),
         format = function(index) return names[index] end,
         onChange = function(index) Shift:Apply(index, key, isOn(), setOn) end,
@@ -291,8 +295,20 @@ function SettingsUI:ResetPositions()
         if ns.TrackerUI.Refresh then ns.TrackerUI:Refresh() end
     end
 
-    -- The goals panel goes back under the kills panel.
+    -- The goals panel goes back under the kills panel, built or not.
+    db.goalsX, db.goalsY = nil, nil
     if ns.GoalsUI and ns.GoalsUI.frame then ns.GoalsUI:Dock() end
+
+    -- The rank-up pop-up, the XP bar and the Fishing Buttons go back to
+    -- their first places too, built or not.
+    db.rankUpX, db.rankUpY = nil, nil
+    if ns.RankUpUI and ns.RankUpUI.ResetPlace then pcall(ns.RankUpUI.ResetPlace, ns.RankUpUI) end
+    db.xpBarPoint, db.xpBarRelPoint, db.xpBarX, db.xpBarY = nil, nil, nil, nil
+    if ns.XPBarUI and ns.XPBarUI.ResetPlace then pcall(ns.XPBarUI.ResetPlace, ns.XPBarUI) end
+    db.fishingBarX, db.fishingBarY = nil, nil
+    if ns.FishingBar and ns.FishingBar.frame and ns.FishingBar.Place then
+        pcall(ns.FishingBar.Place, ns.FishingBar)
+    end
 
     -- The loot feed goes back to its first place and size.
     if ns.LootFeed then ns.LootFeed:ResetPlace() end
@@ -318,6 +334,126 @@ end
 
 if ns.SharedWindow and ns.SharedWindow.AddSpotReset then
     ns.SharedWindow.AddSpotReset("Farmer", function() SettingsUI:ResetPositions() end)
+end
+
+--------------------------------------------------------------------------------
+-- Farmer Settings: Set Default (the owner said build it, 2026-11-23)
+--------------------------------------------------------------------------------
+
+--- Every saved key a Settings control writes, and only those. Kills, loot,
+--- farms, goals, gathered spots, window spots and the ALL ADDONS choices the
+--- five addons share are left out on purpose. tools/test_restoredefaults.lua
+--- clicks every control and fails if one writes a key missing here.
+SettingsUI.SETTING_KEYS = {
+    "arrowRoute", "arrowShown", "arrowSize", "arrowTurnedOff", "autoOpen",
+    "bagsFullNotice", "farmHud", "farmHudSize", "farmHudTurn", "fishingBar",
+    "fishingPanel", "gatherRoute", "gatherRouteDraw", "gatherRouteZoneOnly",
+    "goalSpotsDockMap", "goalSpotsSeeThrough", "goalsSeeThrough", "grindPins",
+    "harvestPaused", "heatLevel", "heatMinimap", "heatWorld", "hideSkinning",
+    "itemTooltip", "itemTooltipCraft", "keepPanel", "killPlates",
+    "killPlatesSide", "killPlatesWorth", "killTooltip", "killTooltipDrops",
+    "lastFarmOnSearch", "lootBeacon", "lootBeaconColor", "lootBeaconHeight",
+    "lootBeaconWidth", "lootFeed", "lootFeedHold", "lootFeedHoldPicked",
+    "lootFeedSeeThrough", "lootFeedWorth", "mapButton", "markerSize",
+    "markersMinimap", "markersMyProfessions", "markersWorld", "nodeSparkle",
+    "nodeSparkleBobber", "nodeSparkleColors", "nodeSparkleCorpses",
+    "nodeSparkleHideIcon", "nodeSparkleMine", "nodeSparkleStyle",
+    "nodeSparkleStylePicked", "nodeVoice", "oneKeyFishing", "openButton",
+    "openNote", "otherPriceAddons", "panelStyle", "priceOrder",
+    "questMobCount", "questMobCountMine", "questMobCountSide",
+    "rankingsExclude", "rankingsNearLevel", "rankingsOutside",
+    "rankingsSkipUncommon", "rankingsVendorOnly", "rankUpPopup",
+    "rankUpSeeThrough", "rankUpSound", "rarePins", "rareSound",
+    "recapSeeThrough", "recapStays", "routeWindow", "routeWindowSeeThrough",
+    "runGraph", "savedFarms", "searchNames", "sessionTimer",
+    "sessionTimerAutoPause", "settingsDescriptions", "shareData",
+    "sharedChatNotice", "shareDrops", "shareGuild", "snapPanels",
+    "statsBestCheer", "tooltipShift", "topFarmAlert", "trackerAnnounce",
+    "trackerCelebrate", "trackerDodgeGroup", "trackerHidden",
+    "trackerRareSound", "trackerReport", "trackerScale", "trackerSeeThrough",
+    "trackerSeeThroughLevel", "trackerSlimBar", "trackerVoice", "trashCan",
+    "treasurePins", "tsmGearPriceSource", "tsmPriceSource", "useTomTom",
+    "windowScale", "worldDrops", "xpBar", "xpBarCheer", "xpBarChime",
+    "xpBarHideGame", "xpBarSeeThrough", "zoneBoard", "zoneBoardAlertChat",
+    "zoneBoardAlertSound", "zoneBoardBanner", "zoneBoardFaces", "zoneBoardPing", "zoneBoardSeeThrough", "zoneBoardSkull", "zoneBoardTarget",
+    "zoneHuntSeeThrough",
+}
+
+--- How long the red Confirm waits for the second click, in seconds.
+SettingsUI.CONFIRM_WAIT = 4
+
+--- Puts every Farmer setting back to how it started, then reloads the game's
+--- interface so every window and marker reads them again. Saved data stays.
+function SettingsUI:RestoreDefaults()
+    local db, defaults = ns.db, ns.DEFAULTS or {}
+    if type(db) ~= "table" then return false end
+
+    -- Two settings change things outside the save; turned off through
+    -- their own code first, so the game's own values come back.
+    if db.lootBeacon == true and ns.NodeSparkle and ns.NodeSparkle.SetLoot then
+        pcall(ns.NodeSparkle.SetLoot, ns.NodeSparkle, false)
+    end
+    if ns.Goals and ns.Goals.SetCountsBank then
+        pcall(ns.Goals.SetCountsBank, ns.Goals, false)
+    end
+
+    for _, key in ipairs(SettingsUI.SETTING_KEYS) do
+        db[key] = defaults[key]
+    end
+
+    -- Said after the reload, once.
+    db.settingsRestored = true
+    if type(ReloadUI) == "function" then
+        ReloadUI()
+    else
+        self:SayRestored()
+    end
+    return true
+end
+
+--- The chat line after Set Default, said once.
+function SettingsUI:SayRestored()
+    if not (ns.db and ns.db.settingsRestored) then return end
+    ns.db.settingsRestored = nil
+    ns.Print(L["Every Farmer setting is back to how it started."])
+end
+
+--- A button that turns red and says Confirm on the first click, and runs
+--- `onConfirm` on a second click within CONFIRM_WAIT seconds.
+function SettingsUI.ConfirmButton(parent, text, onConfirm, width)
+    local button, armedAt
+    local function Now()
+        if type(GetTime) ~= "function" then return nil end
+        local ok, now = pcall(GetTime)
+        return ok and type(now) == "number" and now or nil
+    end
+    local function Arm(on, at)
+        button.armed, armedAt = on, at
+        button:SetText(on and L["Confirm"] or text)
+        -- Red words while it waits for the second click.
+        if button.SetLabelColor then button:SetLabelColor(on and "loss" or nil) end
+    end
+    button = Widgets.CreateButton(parent, text, function()
+        local now = Now()
+        if button.armed and (not armedAt or not now
+            or now - armedAt <= SettingsUI.CONFIRM_WAIT) then
+            Arm(false, nil)
+            onConfirm()
+            return
+        end
+        Arm(true, now)
+        if now and C_Timer and type(C_Timer.After) == "function" then
+            pcall(C_Timer.After, SettingsUI.CONFIRM_WAIT, function()
+                local later = Now()
+                if button.armed and armedAt and later
+                    and later - armedAt >= SettingsUI.CONFIRM_WAIT then
+                    Arm(false, nil)
+                end
+            end)
+        end
+    end, { width = width, height = 20 })
+    button.armed = false
+    return button
 end
 
 --------------------------------------------------------------------------------
@@ -439,10 +575,12 @@ function SettingsUI:Build()
     -- The fold gem beside the close gem, as on every other tab
     -- (UI/FoldWindow.lua), so the corner never changes between tabs.
     if ns.FoldWindow then
-        ns.FoldWindow:Add(frame, { onToggle = function(folded)
+        ns.FoldWindow:Add(frame, { key = "Settings", onToggle = function(folded)
             if not folded then SettingsUI:Refresh() end
         end })
     end
+    -- And the swap gem left of it, as on every other tab (UI/SharedWindow.lua).
+    if ns.SharedWindow and ns.SharedWindow.AddSwap then ns.SharedWindow.AddSwap(frame, "farmer") end
 
     frame:SetScript("OnDragStart", function(self)
         -- Land an opening still running, or it would pull the window back.
@@ -467,6 +605,7 @@ function SettingsUI:Build()
 
     self.pages = ns.SettingsPages.New(frame, {
         pages = PAGES,
+        barCap = SettingsUI.BAR_CAP,
         top = HEADER + 4,
         bottom = 48,
         padding = PADDING,
@@ -499,6 +638,7 @@ function SettingsUI:Build()
     local built, problem = pcall(function()
         local old = ns.db and SettingsUI.OLD_PAGES[ns.db.settingsPage or ""]
         if old then ns.db.settingsPage = old end
+        self:BuildPanelsPage()
         self:BuildWindowsPage()
         self:BuildAdvancedPage()
         self:BuildTallyPage()
@@ -592,85 +732,185 @@ function SettingsUI:BuildHeader()
 end
 
 --- UI: how the addon looks and where things sit.
-function SettingsUI:BuildWindowsPage()
+--- A "Transparent" drop-down for one panel (UI/SeeThrough.lua) on a line of
+--- the Windows table.
+local function SeeThroughChoice(row, id, x)
+    local names = ns.SeeThrough.Names()
+    local stepper = Widgets.CreatePickBar(row, {
+        min = 0, max = #ns.SeeThrough.LEVELS, step = 1, value = 0,
+        format = function(index) return names[index] end,
+        onChange = function(index) ns.SeeThrough:Set(id, index) end,
+    })
+    ns.SettingsPages.FitStepper(stepper, { names[0], names[1], names[2], names[3] })
+    stepper:SetPoint("TOPLEFT", x, -2)
+    return stepper
+end
+
+--- Kills & Loot back where it started; its size stays.
+function SettingsUI:ResetTrackerSpot()
+    local db, defaults = ns.db, ns.DEFAULTS
+    if not db then return end
+    for _, key in ipairs({ "trackerPoint", "trackerX", "trackerY" }) do
+        db[key] = defaults[key]
+    end
+    -- Not in the defaults: the tally anchors to its own point when this is
+    -- absent, which is where it started.
+    db.trackerRelativePoint = nil
+    -- A spot picked for groups goes too; it goes back beside the group frames.
+    db.trackerGroupX = nil
+    db.trackerGroupY = nil
+    local TrackerUI = ns.TrackerUI
+    if TrackerUI and TrackerUI.frame and TrackerUI.RestorePosition then
+        TrackerUI:RestorePosition()
+        if TrackerUI.Place then TrackerUI:Place() end
+        if TrackerUI.Refresh then TrackerUI:Refresh() end
+    end
+end
+
+--- Where to Farm back beside the goals panel (or the map, when docked).
+function SettingsUI:ResetSpotsSpot()
+    if ns.MapDock then ns.MapDock.loose = nil end
+    if ns.GoalsUI and ns.GoalsUI.PlaceSpots then ns.GoalsUI:PlaceSpots() end
+end
+
+--- The Windows page (the owner said build it from a mockup, 2026-11-16):
+--- one line a window with its Show, its Transparent and its Reset Spot side
+--- by side, where they sat on four pages before. Every saved key is as it
+--- was; only the rows moved. The lines span both columns.
+function SettingsUI:BuildPanelsPage()
     local controls = self.controls
     local pages = self.pages
 
-    pages:Section("general", 1, L["WINDOWS"])
+    local wide = COLUMN_WIDTH * 2 + COLUMN_GAP
+    local showX = CONTROL_X
+    local clearX = showX + SettingsUI.SHOW_ROOM
+    local spotX = clearX + (COLUMN_WIDTH - CONTROL_X) + 12
+    local resetWidth = math.max(100, math.ceil(Theme.TextWidth("small", L["Reset Spot"])) + 28)
+    self.tableX = { show = showX, clear = clearX, spot = spotX, wide = wide }
 
-    -- Asked 2026-10-10: the game's own look for players who would rather
-    -- the windows matched the rest of their screen. Read at login, so it
-    -- waits for /reload as Text size does. See UI/BlizzardLook.lua.
-    local styleRow = pages:Row("general", 1, L["Window Style:"], nil)
-    controls.windowStyle = SettingsUI:WindowStyleControl(styleRow)
+    -- The heads over the columns.
+    local head = pages:Section("panels", 1, L["WINDOW"])
+    head:SetWidth(wide)
+    for _, column in ipairs({ { showX, L["SHOW"] }, { clearX, L["TRANSPARENT"] } }) do
+        local label = Theme.CreateLabel(head, "tiny", "accent")
+        label:SetPoint("TOPLEFT", column[1], 0)
+        label:SetText(column[2])
+    end
+    local rule = Theme.CreateDivider(head, "border")
+    rule:SetPoint("TOPLEFT", COLUMN_WIDTH, -14)
+    rule:SetWidth(wide - COLUMN_WIDTH)
 
-    -- Bigger letters in the same windows, as Tradeskills has. Every size
-    -- is read as text is drawn, so it waits for /reload.
-    local textRow = pages:Row("general", 1, L["Text Size:"], nil)
-    controls.textSize = ns.SettingsPages.TextSizeControl(textRow, CONTROL_X, function() return ns.db end)
+    local function Line(label, description)
+        local row = pages:Row("panels", 1, label, description)
+        row:SetWidth(wide)
+        return row
+    end
+    local function Reset(row, command)
+        return CommandButton(row, L["Reset Spot"], command, resetWidth, spotX)
+    end
+    local function With(row, text)
+        local label = Theme.CreateLabel(row, "small", "muted")
+        label:SetPoint("TOPLEFT", showX, -4)
+        label:SetText(text)
+        return label
+    end
+    self.tableLines = {}
+    local lines = self.tableLines
 
-    -- The minimap button always shows (the owner, 2026-10-15), so it has no
-    -- row here any more.
-    local windowScaleRow = pages:Row("general", 1, L["Window Size:"], nil)
-
-    -- Any percent the window's grip can drag to, one dragged to shown as it is.
-    controls.windowScale = Widgets.CreateStepper(windowScaleRow, {
-        min = Widgets.SIZE_MIN or SCALE_MIN, max = Widgets.SIZE_MAX or SCALE_MAX,
-        step = SCALE_STEP, value = 100, exact = true,
-        format = Percent,
-        onChange = function(value)
-            local previous = ns.db.windowScale or 100
-            ns.db.windowScale = value
-            SettingsUI:ApplyWindowScale(previous)
+    -- Kills & Loot. Its Transparent keeps its own saved keys.
+    lines.tracker = Line(L["Kills & Loot:"],
+        L["Lets the world show through the panel. It goes dark again while your mouse is on it."])
+    controls.tracker = Widgets.CreateSwitch(lines.tracker, nil, function(checked)
+        SettingsUI:SetTrackerShown(checked)
+    end, true)
+    controls.tracker:SetPoint("TOPLEFT", showX, -2)
+    local names = ns.SeeThrough.Names()
+    controls.seeThrough = Widgets.CreatePickBar(lines.tracker, {
+        min = 0, max = #ns.TrackerUI.SEE_THROUGH_LEVELS, step = 1, value = 0,
+        format = function(index) return names[index] end,
+        onChange = function(index)
+            if index > 0 then ns.TrackerUI:SetSeeThroughLevel(index) end
+            ns.TrackerUI:SetSeeThrough(index > 0)
         end,
     })
-    controls.windowScale:SetPoint("TOPLEFT", CONTROL_X, 0)
+    ns.SettingsPages.FitStepper(controls.seeThrough, { names[0], names[1], names[2], names[3] })
+    controls.seeThrough:SetPoint("TOPLEFT", clearX, -2)
+    controls.trackerReset = Reset(lines.tracker, function() SettingsUI:ResetTrackerSpot() end)
 
-    -- Every window and both panels follow it, so it sits with the windows
-    -- rather than under the kill tally. The saved key keeps its old name.
-    local effectsRow = pages:Row("general", 1, L["Effects:"], nil)
+    -- Goals. Reset Spot is the old Dock: back under Kills & Loot.
+    lines.goals = Line(L["Goals:"], nil)
+    controls.goals = CommandButton(lines.goals, L["Show"], "goals", 64, showX)
+    controls.goalsSeeThrough = SeeThroughChoice(lines.goals, "goals", clearX)
+    controls.goalsDock = Reset(lines.goals, "goals dock")
 
-    local FX = ns.TrackerFX
-    controls.effects = Widgets.CreateChoice(effectsRow, {
-        min = 1, max = #FX.LEVELS, step = 1, value = #FX.LEVELS,
-        format = function(index) return FX.LEVEL_NAMES[FX.LEVELS[index]] end,
-        onChange = function(index) FX:SetLevel(FX.LEVELS[index]) end,
-    })
-    controls.effects:SetPoint("TOPLEFT", CONTROL_X, 0)
+    -- Where to Farm opens from a goal, so it has no Show of its own.
+    lines.places = Line(L["Where to Farm:"], nil)
+    With(lines.places, L["With Goals"])
+    controls.goalSpotsSeeThrough = SeeThroughChoice(lines.places, "places", clearX)
+    controls.goalSpotsReset = Reset(lines.places, function() SettingsUI:ResetSpotsSpot() end)
 
-    -- Mute All Sounds (a player asked, the owner said build it, 2026-11-12):
-    -- one box quiets every sound every Blackthornes addon plays. Ticked here
-    -- is ticked in all of them (UI/SharedChoices.lua).
-    local muteRow = pages:Row("general", 1, L["Mute All Sounds:"], nil)
-    controls.muteSounds = Widgets.CreateCheckbox(muteRow, L["On"], function(checked)
-        SettingsUI:SetMuteSounds(checked)
-    end, false)
-    controls.muteSounds:SetPoint("TOPLEFT", CONTROL_X, -2)
+    lines.rankup = Line(L["Top 15:"], nil)
+    controls.rankUpShow = CommandButton(lines.rankup, L["Show"], "rankup show", 64, showX)
+    controls.rankUpSeeThrough = SeeThroughChoice(lines.rankup, "rankup", clearX)
+    controls.rankUpReset = Reset(lines.rankup, "rankup reset")
 
-    -- A player asked (2026-10-28): one minimap button for every Blackthornes
-    -- addon loaded. Ticked unless unticked; see UI/SharedMinimap.lua.
-    local combineRow = pages:Row("general", 1, L["Combine Addon Buttons:"], nil)
-    controls.combineButtons = Widgets.CreateCheckbox(combineRow, L["On"], function(checked)
-        if ns.SharedMinimap then ns.SharedMinimap.SetCombined(checked) end
+    -- The Run Recap shows by itself beside Kills & Loot.
+    lines.recap = Line(L["Run Recap:"], nil)
+    controls.recapSeeThrough = SeeThroughChoice(lines.recap, "recap", clearX)
+
+    lines.xpbar = Line(L["XP Bar:"],
+        L["Shows your level, quest and rested XP, and about when you'll level. Drag it to move it."])
+    controls.xpBar = Widgets.CreateSwitch(lines.xpbar, nil, function(checked)
+        ns.XPBarUI:SetOn(checked)
     end, true)
-    controls.combineButtons:SetPoint("TOPLEFT", CONTROL_X, -2)
+    controls.xpBar:SetPoint("TOPLEFT", showX, -2)
+    controls.xpBarSeeThrough = SeeThroughChoice(lines.xpbar, "xpbar", clearX)
+    controls.xpBarReset = Reset(lines.xpbar, "xpbar reset")
 
-    -- The one Blackthornes window (UI/SharedWindow.lua, the owner approved
-    -- "One Window:", 2026-10-30): every Blackthornes addon in one window
-    -- with a rail down its left side. On unless unticked; ticked here is
-    -- ticked in every addon.
-    local oneRow = pages:Row("general", 1, L["One Window:"], nil)
-    controls.oneWindow = Widgets.CreateCheckbox(oneRow, L["On"], function(checked)
-        SettingsUI:SetOneWindow(checked)
+    lines.lootfeed = Line(L["Loot Feed:"], nil)
+    controls.lootFeed = Widgets.CreateSwitch(lines.lootfeed, nil, function(checked)
+        ns.LootFeed:SetEnabled(checked)
     end, false)
-    controls.oneWindow:SetPoint("TOPLEFT", CONTROL_X, -2)
+    controls.lootFeed:SetPoint("TOPLEFT", showX, -2)
+    controls.lootFeedSeeThrough = SeeThroughChoice(lines.lootfeed, "lootfeed", clearX)
+    controls.lootFeedReset = Reset(lines.lootfeed, "lootfeed reset")
+
+    -- The small route window (UI/RouteWindow.lua). Off unless ticked.
+    lines.route = Line(L["Route Window:"],
+        L["Shows while a route is running. Turn on Route Mode on the Herbs, Ore or Leather page and press Start Route."])
+    controls.routeWindow = Widgets.CreateSwitch(lines.route, nil, function(checked)
+        if ns.RouteWindow then ns.RouteWindow:SetOn(checked) end
+    end, false)
+    controls.routeWindow:SetPoint("TOPLEFT", showX, -2)
+    controls.routeWindowSeeThrough = SeeThroughChoice(lines.route, "route", clearX)
+    controls.routeWindowReset = Reset(lines.route, "routewindow reset")
+
+    -- What you catch while you fish (UI/FishingPanel.lua). Not on Retail.
+    if ns.FishingPanel then
+        lines.fishing = Line(L["Fishing Panel:"], nil)
+        controls.fishingPanel = Widgets.CreateSwitch(lines.fishing, nil, function(checked)
+            ns.FishingPanel:SetEnabled(checked)
+        end, false)
+        controls.fishingPanel:SetPoint("TOPLEFT", showX, -2)
+        controls.fishingPanelReset = Reset(lines.fishing, function() ns.FishingPanel:ResetPlace() end)
+    end
+
+    -- The Zone Board (UI/ZoneBoard.lua). Shows only while it is ticked on
+    -- the Map page.
+    lines.zoneBoard = Line(L["Zone Board:"], nil)
+    controls.zoneBoardShow = CommandButton(lines.zoneBoard, L["Show"], "zone", 64, showX)
+    controls.zoneBoardSeeThrough = SeeThroughChoice(lines.zoneBoard, "zoneboard", clearX)
+    controls.zoneBoardReset = Reset(lines.zoneBoard, "zone reset")
+
+
 
     -- The kills and loot panel's size, which its gold corner grip and
     -- /farm tracker size set too (the owner asked 2026-10-07): any percent
     -- from 50 to 150 on the stepper, one dragged to shown as it is, and
     -- Small, Normal and Large under it, the one in use lit green.
     local TrackerUI = ns.TrackerUI
-    local trackerScaleRow = pages:Row("general", 1, L["Kills and Loot Size:"], nil)
+    local trackerScaleRow = pages:Row("panels", 1, L["Kills and Loot Size:"],
+        L["One line with your gold per hour. Put your mouse on it to see the whole list."])
 
     controls.trackerScale = Widgets.CreateStepper(trackerScaleRow, {
         min = TrackerUI and TrackerUI.SCALE_MIN or SCALE_MIN,
@@ -710,7 +950,143 @@ function SettingsUI:BuildWindowsPage()
     end
     if after then GrowRow(trackerScaleRow, 24) end
 
-    local positionRow = pages:Row("general", 1, L["Window Spots:"],
+    -- Full Panel or Slim Bar (the owner said build it, 2026-11-26, and
+    -- approved the words): the panel folded to one line that opens under
+    -- the mouse (UI/SlimBar.lua). Full Panel unless picked.
+    local slimNames = ns.SlimBar.Names()
+    controls.trackerSlimBar = Widgets.CreatePickBar(trackerScaleRow, {
+        min = 1, max = #ns.SlimBar.SIZES, step = 1, value = 1,
+        format = function(index) return slimNames[index] end,
+        onChange = function(index) ns.SlimBar:Set(index) end,
+    })
+    ns.SettingsPages.FitStepper(controls.trackerSlimBar, slimNames)
+    controls.trackerSlimBar:SetPoint("TOPRIGHT", controls.trackerScale, "BOTTOMRIGHT", 0, -26)
+    GrowRow(trackerScaleRow, 26)
+
+
+
+    -- The owner, 2026-10-29: Kills & Loot, Goals and Where to Farm snap
+    -- under each other into one column. On unless unticked (his call).
+    local snapRow = pages:Row("panels", 1, L["Snap Panels:"], nil)
+    controls.snapPanels = Widgets.CreateSwitch(snapRow, nil, function(checked)
+        if ns.PanelSnap then ns.PanelSnap:SetOn(checked) end
+    end, true)
+    controls.snapPanels:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- Panel Style (the owner said build it, 2026-11-21, and approved the
+    -- words): Kills & Loot and Goals boxed, or like the game's quest list
+    -- (UI/PanelStyle.lua). Boxed unless picked.
+    local styleNames = ns.PanelStyle.Names()
+    local panelStyleRow = pages:Row("panels", 1, L["Panel Style:"],
+        L["Kills & Loot and Goals as plain text under the game's quest list."])
+    controls.panelStyle = Widgets.CreatePickBar(panelStyleRow, {
+        min = 1, max = #ns.PanelStyle.STYLES, step = 1, value = 1,
+        format = function(index) return styleNames[index] end,
+        onChange = function(index) ns.PanelStyle:Set(index) end,
+    })
+    ns.SettingsPages.FitStepper(controls.panelStyle, styleNames)
+    controls.panelStyle:SetPoint("TOPLEFT", CONTROL_X, -2)
+end
+
+function SettingsUI:BuildWindowsPage()
+    local controls = self.controls
+    local pages = self.pages
+
+    pages:Section("all", 1, L["ALL BLACKTHORNES ADDONS"])
+
+    -- Asked 2026-10-10: the game's own look for players who would rather
+    -- the windows matched the rest of their screen. Read at login, so it
+    -- waits for /reload as Text size does. See UI/BlizzardLook.lua.
+    local styleRow = pages:Row("all", 1, L["Window Style:"], nil)
+    controls.windowStyle = SettingsUI:WindowStyleControl(styleRow)
+
+    -- Bigger letters in the same windows, as Tradeskills has. Every size
+    -- is read as text is drawn, so it waits for /reload.
+    local textRow = pages:Row("all", 1, L["Text Size:"], nil)
+    controls.textSize = ns.SettingsPages.TextSizeControl(textRow, CONTROL_X, function() return ns.db end)
+
+    -- Look choices (the owner said build it, 2026-11-26): the same three
+    -- rows in every Blackthornes addon, picked once for all of them. See
+    -- UI/SharedChoices.lua.
+    if ns.SharedChoices and ns.SharedChoices.LOOKS then
+        local fontRow = pages:Row("all", 1, L["Font:"],
+            L["House, Game or Clear. Clear is plain and easy to read, and it has Russian letters."])
+        controls.lookFont = ns.SettingsPages.LookControl(fontRow, CONTROL_X, "font")
+        local colorsRow = pages:Row("all", 1, L["Colors:"],
+            L["Warm is the look today. Darker takes the warm tint out of the glass. Blue is the cool blue look from before."])
+        controls.lookColors = ns.SettingsPages.LookControl(colorsRow, CONTROL_X, "colors")
+        local foldRow = pages:Row("all", 1, L["Fold Gem:"],
+            L["What a folded window turns into: the round button, or a small bar with its title."])
+        controls.lookFold = ns.SettingsPages.LookControl(foldRow, CONTROL_X, "fold")
+    end
+
+    -- The minimap button always shows (the owner, 2026-10-15), so it has no
+    -- row here any more.
+    -- General joined Windows (2026-11-17): Window Size sits under the
+    -- small windows' table, Farmer UI after it.
+    local windowScaleRow = pages:Row("panels", 1, L["Window Size:"], nil)
+
+    -- Any percent the window's grip can drag to, one dragged to shown as it is.
+    controls.windowScale = Widgets.CreateStepper(windowScaleRow, {
+        min = Widgets.SIZE_MIN or SCALE_MIN, max = Widgets.SIZE_MAX or SCALE_MAX,
+        step = SCALE_STEP, value = 100, exact = true,
+        format = Percent,
+        onChange = function(value)
+            local previous = ns.db.windowScale or 100
+            ns.db.windowScale = value
+            SettingsUI:ApplyWindowScale(previous)
+        end,
+    })
+    controls.windowScale:SetPoint("TOPLEFT", CONTROL_X, 0)
+
+    -- Every window and both panels follow it, so it sits with the windows
+    -- rather than under the kill tally. The saved key keeps its old name.
+    local effectsRow = pages:Row("all", 1, L["Effects:"], nil)
+
+    local FX = ns.TrackerFX
+    controls.effects = Widgets.CreatePickBar(effectsRow, {
+        min = 1, max = #FX.LEVELS, step = 1, value = #FX.LEVELS,
+        format = function(index) return FX.LEVEL_NAMES[FX.LEVELS[index]] end,
+        onChange = function(index) FX:SetLevel(FX.LEVELS[index]) end,
+    })
+    controls.effects:SetPoint("TOPLEFT", CONTROL_X, 0)
+
+    -- Mute All Sounds (a player asked, the owner said build it, 2026-11-12):
+    -- one box quiets every sound every Blackthornes addon plays. Ticked here
+    -- is ticked in all of them (UI/SharedChoices.lua).
+    local muteRow = pages:Row("all", 1, L["Mute All Sounds:"], nil)
+    controls.muteSounds = Widgets.CreateSwitch(muteRow, nil, function(checked)
+        SettingsUI:SetMuteSounds(checked)
+    end, false)
+    controls.muteSounds:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- And again on top of Sounds (the owner said build it, 2026-11-17):
+    -- the same switch, so ticking one ticks both.
+    local muteHereRow = pages:Row("sounds", 1, L["Mute All Sounds:"], nil)
+    controls.muteSoundsHere = Widgets.CreateSwitch(muteHereRow, nil, function(checked)
+        SettingsUI:SetMuteSounds(checked)
+    end, false)
+    controls.muteSoundsHere:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- A player asked (2026-10-28): one minimap button for every Blackthornes
+    -- addon loaded. Ticked unless unticked; see UI/SharedMinimap.lua.
+    local combineRow = pages:Row("all", 1, L["Combine Addon Buttons:"], nil)
+    controls.combineButtons = Widgets.CreateSwitch(combineRow, nil, function(checked)
+        if ns.SharedMinimap then ns.SharedMinimap.SetCombined(checked) end
+    end, true)
+    controls.combineButtons:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- The one Blackthornes window (UI/SharedWindow.lua, the owner approved
+    -- "One Window:", 2026-10-30): every Blackthornes addon in one window
+    -- with a rail down its left side. On unless unticked; ticked here is
+    -- ticked in every addon.
+    local oneRow = pages:Row("all", 1, L["One Window:"], nil)
+    controls.oneWindow = Widgets.CreateSwitch(oneRow, nil, function(checked)
+        SettingsUI:SetOneWindow(checked)
+    end, false)
+    controls.oneWindow:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local positionRow = pages:Row("all", 1, L["Window Locations:"],
         L["Puts every Blackthornes window back where it started. Your settings and data stay the same."])
 
     local reset = Widgets.CreateButton(positionRow, L["Set Default"], function()
@@ -719,45 +1095,22 @@ function SettingsUI:BuildWindowsPage()
     reset:SetPoint("TOPLEFT", CONTROL_X, 0)
     controls.resetPositions = reset
 
+    local restoreRow = pages:Row("all", 1, L["Farmer Settings:"],
+        L["Puts every Farmer setting back to how it started. Your kills, loot, farms and goals stay. So do your window locations and the choices on this page."])
+    controls.restoreDefaults = SettingsUI.ConfirmButton(restoreRow, L["Set Default"], function()
+        SettingsUI:RestoreDefaults()
+    end, 110)
+    controls.restoreDefaults:SetPoint("TOPLEFT", CONTROL_X, 0)
 
-    -- The owner, 2026-10-29: Kills & Loot, Goals and Where to Farm snap
-    -- under each other into one column. On unless unticked (his call).
-    local snapRow = pages:Row("general", 1, L["Snap Panels:"], nil)
-    controls.snapPanels = Widgets.CreateCheckbox(snapRow, L["On"], function(checked)
-        if ns.PanelSnap then ns.PanelSnap:SetOn(checked) end
-    end, true)
-    controls.snapPanels:SetPoint("TOPLEFT", CONTROL_X, -2)
+    pages:Section("panels", 1, L["FARMER UI"])
 
-    -- Every panel that stays on screen can let the world show through, all
-    -- in one place (the owner, 2026-10-17). The glass comes back while the
-    -- mouse is on a panel. The saved keys keep their see-through names.
-    pages:Section("general", 2, L["TRANSPARENT"])
+    -- Move Windows (the owner said yes to the mockup, 2026-11-26): every
+    -- Farmer piece at once, to drag into place (UI/MoveWindows.lua).
+    local _, moveButton = CommandRow(pages, "panels", 1, L["Move Windows:"],
+        L["Shows every Farmer piece at once so you can drag each one into place."], L["Move"], "move")
+    controls.moveWindows = moveButton
 
-    local trackerRow = pages:Row("general", 2, L["Kills & Loot:"],
-        L["Lets the world show through the panel. It goes dark again while your mouse is on it."])
-    local names = ns.SeeThrough.Names()
-    controls.seeThrough = Widgets.CreateChoice(trackerRow, {
-        min = 0, max = #ns.TrackerUI.SEE_THROUGH_LEVELS, step = 1, value = 0,
-        format = function(index) return names[index] end,
-        onChange = function(index)
-            if index > 0 then ns.TrackerUI:SetSeeThroughLevel(index) end
-            ns.TrackerUI:SetSeeThrough(index > 0)
-        end,
-    })
-    ns.SettingsPages.FitStepper(controls.seeThrough, { names[0], names[1], names[2], names[3] })
-    controls.seeThrough:SetPoint("TOPLEFT", CONTROL_X, -2)
-
-    controls.goalsSeeThrough = SeeThroughRow(pages, "general", 2, "goals", L["Goals:"], nil)
-    controls.goalSpotsSeeThrough = SeeThroughRow(pages, "general", 2, "places", L["Where to Farm:"], nil)
-    controls.rankUpSeeThrough = SeeThroughRow(pages, "general", 2, "rankup", L["Top 15:"], nil)
-    controls.recapSeeThrough = SeeThroughRow(pages, "general", 2, "recap", L["Run Recap:"], nil)
-    controls.xpBarSeeThrough = SeeThroughRow(pages, "general", 2, "xpbar", L["XP Bar:"], nil)
-    controls.lootFeedSeeThrough = SeeThroughRow(pages, "general", 2, "lootfeed", L["Loot Feed:"], nil)
-
-
-    pages:Section("general", 2, L["FARMER UI"])
-
-    local _, searchButton = CommandRow(pages, "general", 2, L["Farmer:"], nil, L["Open"], function()
+    local _, searchButton = CommandRow(pages, "panels", 1, L["Farmer:"], nil, L["Open"], function()
             -- /farm on its own toggles the window, so with it already open
             -- this closed it. It opens it, on the Search tab.
             ns.UI:Show()
@@ -765,34 +1118,58 @@ function SettingsUI:BuildWindowsPage()
         end)
     controls.openSearch = searchButton
 
-    local _, rankingsButton = CommandRow(pages, "general", 2, L["Rankings:"], nil, L["Open"], "rankings")
+    -- Names under the search box as you type (the owner said build it,
+    -- 2026-11-26). On unless unticked.
+    local namesRow = pages:Row("panels", 1, L["Names As You Type:"],
+        L["Shows matching items, mobs and zones under the search box as you type."])
+    controls.searchNames = Widgets.CreateSwitch(namesRow, nil, function(checked)
+        ns.Search.SetSuggestOn(checked)
+    end, true)
+    controls.searchNames:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local _, rankingsButton = CommandRow(pages, "panels", 1, L["Rankings:"], nil, L["Open"], "rankings")
     controls.rankings = rankingsButton
 
     -- The owner, 2026-10-14: Rankings without the mobs found only in dungeons.
-    local outsideRow = pages:Row("general", 2, L["Skip Dungeon Mobs:"],
+    local outsideRow = pages:Row("panels", 1, L["Skip Dungeon Mobs:"],
         L["Rankings leave out mobs you only found in dungeons and raids."])
-    controls.rankingsOutside = Widgets.CreateCheckbox(outsideRow, L["On"], function(checked)
+    controls.rankingsOutside = Widgets.CreateSwitch(outsideRow, nil, function(checked)
         ns.Rankings:SetOutsideOnly(checked)
     end, false)
     controls.rankingsOutside:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    -- The owner, 2026-10-18: worth per kill without Uncommon and better drops.
-    local uncommonRow = pages:Row("general", 2, L["Skip Uncommon Drops:"],
-        L["Worth per kill leaves out Uncommon, Rare and Epic drops."])
-    controls.rankingsSkipUncommon = Widgets.CreateCheckbox(uncommonRow, L["On"], function(checked)
-        ns.Rankings:SetSkipUncommon(checked)
-    end, false)
-    controls.rankingsSkipUncommon:SetPoint("TOPLEFT", CONTROL_X, -2)
+    -- The owner, 2026-10-18: worth per kill without Uncommon and better
+    -- drops; 2026-11-18, a drop-down of which rarity and better to leave out.
+    local excludeRow = pages:Row("panels", 1, L["Exclude Rarity:"],
+        L["Worth per kill leaves out drops of this rarity and better. Pick Rare and Above to count greens but not blues or purples."])
+    local excludeOptions = ns.Rankings.ExcludeOptions()
+    local excludeWidest = 0
+    for _, option in ipairs(excludeOptions) do
+        excludeWidest = math.max(excludeWidest, Theme.TextWidth("small", option.plain) or 0)
+    end
+    controls.rankingsExclude = Widgets.CreatePickDropdown(excludeRow, excludeOptions, function(value)
+        ns.Rankings:SetExclude(value)
+    end, { width = math.max(140, math.ceil(excludeWidest) + 34) })
+    controls.rankingsExclude:SetPoint("TOPLEFT", CONTROL_X, 0)
 
     -- The owner, 2026-11-15: worth per kill at vendor prices only.
-    local vendorRow = pages:Row("general", 2, L["Vendor Prices Only:"],
+    local vendorRow = pages:Row("panels", 1, L["Vendor Prices Only:"],
         L["Worth per kill counts what a vendor pays, not the auction house. Things a vendor won't buy count as nothing."])
-    controls.rankingsVendorOnly = Widgets.CreateCheckbox(vendorRow, L["On"], function(checked)
+    controls.rankingsVendorOnly = Widgets.CreateSwitch(vendorRow, nil, function(checked)
         ns.Rankings:SetVendorOnly(checked)
     end, false)
     controls.rankingsVendorOnly:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local _, statsButton = CommandRow(pages, "general", 2, L["Stats:"], nil, L["Open"], "charts")
+    -- The owner, 2026-11-23: Rankings with only mobs near your level.
+    local nearRow = pages:Row("panels", 1, L["Near My Level:"],
+        L.Format("Rankings show only mobs from %d levels below you to %d above.",
+            ns.Rankings.NEAR_BELOW, ns.Rankings.NEAR_ABOVE))
+    controls.rankingsNearLevel = Widgets.CreateSwitch(nearRow, nil, function(checked)
+        ns.Rankings:SetNearLevel(checked)
+    end, false)
+    controls.rankingsNearLevel:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local _, statsButton = CommandRow(pages, "panels", 1, L["Stats:"], nil, L["Open"], "charts")
     controls.statsTab = statsButton
 end
 
@@ -808,7 +1185,7 @@ function SettingsUI:WindowStyleControl(row)
     local function Drawn() return Look and Look.Style() or "titanforged" end
 
     local reload
-    local stepper = Widgets.CreateChoice(row, {
+    local stepper = Widgets.CreatePickBar(row, {
         min = 1, max = #WINDOW_STYLES, step = 1,
         format = function(value) return WINDOW_STYLE_NAMES[WINDOW_STYLES[value]] end,
         onChange = function(value)
@@ -848,12 +1225,6 @@ function SettingsUI:BuildTallyPage()
 
     pages:Section("tally", 1, L["KILLS AND LOOT"])
 
-    local trackerRow = pages:Row("tally", 1, L["Kills and Loot:"], nil)
-
-    controls.tracker = Widgets.CreateCheckbox(trackerRow, L["Show"], function(checked)
-        SettingsUI:SetTrackerShown(checked)
-    end, true)
-    controls.tracker:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- Only what the panel shows: every tally stays, so it is no reset. The
     -- button has its own hover, so the row has none.
@@ -866,7 +1237,7 @@ function SettingsUI:BuildTallyPage()
     local keepRow = pages:Row("tally", 1, L["Keep After Logout:"],
         L["Keeps the panel's kills and loot until you clear it."])
 
-    controls.keepPanel = Widgets.CreateCheckbox(keepRow, L["On"], function(checked)
+    controls.keepPanel = Widgets.CreateSwitch(keepRow, nil, function(checked)
         ns.db.keepPanel = checked
     end, false)
     controls.keepPanel:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -874,7 +1245,7 @@ function SettingsUI:BuildTallyPage()
     local groupRow = pages:Row("tally", 1, L["Move in a Group:"],
         L["Moves the panel away from party and raid frames. Drag it while in a group to pick the spot."])
 
-    controls.dodgeGroup = Widgets.CreateCheckbox(groupRow, L["On"], function(checked)
+    controls.dodgeGroup = Widgets.CreateSwitch(groupRow, nil, function(checked)
         ns.TrackerUI:SetDodgeGroup(checked)
     end, true)
     controls.dodgeGroup:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -882,23 +1253,25 @@ function SettingsUI:BuildTallyPage()
     local reportRow = pages:Row("tally", 1, L["Kills in Chat:"],
         L["Adds a line to your chat for each kill."])
 
-    controls.report = Widgets.CreateCheckbox(reportRow, L["On"], function(checked)
+    controls.report = Widgets.CreateSwitch(reportRow, nil, function(checked)
         ns.db.trackerReport = checked
     end, false)
     controls.report:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local celebrateRow = pages:Row("tally", 1, L["Milestone Fanfare:"],
+    pages:Section("sounds", 1, L["KILLS AND LOOT"])
+
+    local celebrateRow = pages:Row("sounds", 1, L["Milestone Fanfare:"],
         L["A cheer when a mob, fishing spot or node hits 20 and its drop rates show."])
 
-    controls.celebrate = Widgets.CreateCheckbox(celebrateRow, L["On"], function(checked)
+    controls.celebrate = Widgets.CreateSwitch(celebrateRow, nil, function(checked)
         ns.db.trackerCelebrate = checked
     end, true)
     controls.celebrate:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local rareRow = pages:Row("tally", 1, L["Rare Drop Sound:"],
+    local rareRow = pages:Row("sounds", 1, L["Rare Drop Sound:"],
         L["A chime when something green or better drops."])
 
-    controls.rareSound = Widgets.CreateCheckbox(rareRow, L["On"], function(checked)
+    controls.rareSound = Widgets.CreateSwitch(rareRow, nil, function(checked)
         ns.db.trackerRareSound = checked
     end, true)
     controls.rareSound:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -906,32 +1279,32 @@ function SettingsUI:BuildTallyPage()
     local rankUpRow = pages:Row("tally", 1, L["Rank-Up Pop-Up:"],
         L["Shows your top 15 for a moment when a kill moves a mob up."])
 
-    controls.rankUp = Widgets.CreateCheckbox(rankUpRow, L["On"], function(checked)
+    controls.rankUp = Widgets.CreateSwitch(rankUpRow, nil, function(checked)
         ns.db.rankUpPopup = checked
         if not checked and ns.RankUpUI then ns.RankUpUI:Hide() end
     end, true)
     controls.rankUp:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local rankUpSoundRow = pages:Row("tally", 1, L["Rank-Up Sound:"],
+    local rankUpSoundRow = pages:Row("sounds", 1, L["Rank-Up Sound:"],
         L["A chime when a mob moves up your top 15."])
 
-    controls.rankUpSound = Widgets.CreateCheckbox(rankUpSoundRow, L["On"], function(checked)
+    controls.rankUpSound = Widgets.CreateSwitch(rankUpSoundRow, nil, function(checked)
         ns.db.rankUpSound = checked
     end, true)
     controls.rankUpSound:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local bestRow = pages:Row("tally", 1, L["Best Session Cheer:"],
+    local bestRow = pages:Row("sounds", 1, L["Best Session Cheer:"],
         L["A cheer when you beat your best gold an hour."])
 
-    controls.statsBestCheer = Widgets.CreateCheckbox(bestRow, L["On"], function(checked)
+    controls.statsBestCheer = Widgets.CreateSwitch(bestRow, nil, function(checked)
         ns.db.statsBestCheer = checked
     end, true)
     controls.statsBestCheer:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local voiceRow = pages:Row("tally", 1, L["Voice Lines:"],
+    local voiceRow = pages:Row("sounds", 1, L["Voice Lines:"],
         L["A voice cheers big drops and finished goals."])
 
-    controls.voice = Widgets.CreateCheckbox(voiceRow, L["On"], function(checked)
+    controls.voice = Widgets.CreateSwitch(voiceRow, nil, function(checked)
         ns.db.trackerVoice = checked
     end, true)
     controls.voice:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -941,7 +1314,7 @@ function SettingsUI:BuildTallyPage()
     pages:Section("tally", 1, L["SESSION TIMER"])
 
     local timerRow = pages:Row("tally", 1, L["Session Timer:"], nil)
-    controls.sessionTimer = Widgets.CreateCheckbox(timerRow, L["On"], function(checked)
+    controls.sessionTimer = Widgets.CreateSwitch(timerRow, nil, function(checked)
         ns.SessionTimer:SetOn(checked)
         if controls.sessionTimerAutoPause then
             controls.sessionTimerAutoPause:SetDisabled(not checked)
@@ -951,10 +1324,26 @@ function SettingsUI:BuildTallyPage()
 
     local awayRow = pages:Row("tally", 1, L["Pause When Away:"],
         L["Stops the clock on flights, loading screens and when you're away."])
-    controls.sessionTimerAutoPause = Widgets.CreateCheckbox(awayRow, L["On"], function(checked)
+    controls.sessionTimerAutoPause = Widgets.CreateSwitch(awayRow, nil, function(checked)
         ns.SessionTimer:SetAutoPause(checked)
     end, true)
     controls.sessionTimerAutoPause:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- The run graph and the Run Recap that stays (the owner said build it,
+    -- 2026-11-26, and approved the words). Both on unless unticked.
+    local graphRow = pages:Row("tally", 1, L["Run Graph:"],
+        L["A small graph of your gold per hour on Kills & Loot."])
+    controls.runGraph = Widgets.CreateSwitch(graphRow, nil, function(checked)
+        ns.RunGraph:SetOn(checked)
+    end, true)
+    controls.runGraph:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local staysRow = pages:Row("tally", 1, L["Run Recap Stays:"],
+        L["The Run Recap stays until you close it."])
+    controls.recapStays = Widgets.CreateSwitch(staysRow, nil, function(checked)
+        ns.RecapUI:SetStays(checked)
+    end, true)
+    controls.recapStays:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- The mob you last looted, as the commands read it with no name. The
     -- chat-only lists stay typed commands (the owner, 2026-10-15).
@@ -966,17 +1355,11 @@ function SettingsUI:BuildTallyPage()
 
     pages:Section("tally", 2, L["TOP 15"])
 
-    local _, topButton = CommandRow(pages, "tally", 2, L["Top 15:"], nil, L["Show"], "rankup show")
-    controls.rankUpShow = topButton
-
-    local _, topResetButton = CommandRow(pages, "tally", 2, L["Top 15 Position:"], nil,
-        L["Set Default"], "rankup reset")
-    controls.rankUpReset = topResetButton
 
     -- After an auction scan (Logic/TopFarm.lua, the owner asked 2026-10-14).
     local topFarmRow = pages:Row("tally", 2, L["After an Auction Scan:"],
         L["Your top 15 updates to the new prices after a scan. Only mobs you've killed 20 times count."])
-    controls.topFarm = Widgets.CreateCheckbox(topFarmRow, L["On"], function(checked)
+    controls.topFarm = Widgets.CreateSwitch(topFarmRow, nil, function(checked)
         ns.TopFarm:SetOn(checked)
     end, true)
     controls.topFarm:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -985,38 +1368,31 @@ function SettingsUI:BuildTallyPage()
     -- The XP bar (UI/XPBar.lua, the owner asked 2026-10-13).
     pages:Section("tally", 2, L["XP BAR"])
 
-    local xpRow = pages:Row("tally", 2, L["XP Bar:"],
-        L["Shows your level, quest and rested XP, and about when you'll level. Drag it to move it."])
-    controls.xpBar = Widgets.CreateCheckbox(xpRow, L["On"], function(checked)
-        ns.XPBarUI:SetOn(checked)
-    end, true)
-    controls.xpBar:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local cheerRow = pages:Row("tally", 2, L["Level-Up Cheer:"],
+    pages:Section("sounds", 2, L["XP BAR"])
+
+    local cheerRow = pages:Row("sounds", 2, L["Level-Up Cheer:"],
         L["A card when you level up."])
-    controls.xpBarCheer = Widgets.CreateCheckbox(cheerRow, L["On"], function(checked)
+    controls.xpBarCheer = Widgets.CreateSwitch(cheerRow, nil, function(checked)
         ns.db.xpBarCheer = checked
     end, true)
     controls.xpBarCheer:SetPoint("TOPLEFT", CONTROL_X, -2)
     controls.xpBarTry = CommandButton(cheerRow, L["Try"], "xpbar try", 60, CONTROL_X + 70)
 
-    local chimeRow = pages:Row("tally", 2, L["Chime Every Tenth:"],
+    local chimeRow = pages:Row("sounds", 2, L["Chime Every Tenth:"],
         L["A soft chime at each tenth of a level."])
-    controls.xpBarChime = Widgets.CreateCheckbox(chimeRow, L["On"], function(checked)
+    controls.xpBarChime = Widgets.CreateSwitch(chimeRow, nil, function(checked)
         ns.db.xpBarChime = checked
     end, true)
     controls.xpBarChime:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     local gameRow = pages:Row("tally", 2, L["Hide Game's XP Bar:"],
         L["Hides the game's XP and reputation bars while yours shows."])
-    controls.xpBarHideGame = Widgets.CreateCheckbox(gameRow, L["On"], function(checked)
+    controls.xpBarHideGame = Widgets.CreateSwitch(gameRow, nil, function(checked)
         ns.XPBarUI:SetHideGame(checked)
     end, false)
     controls.xpBarHideGame:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local _, resetButton = CommandRow(pages, "tally", 2, L["XP Bar Position:"], nil,
-        L["Set Default"], "xpbar reset")
-    controls.xpBarReset = resetButton
 end
 
 --- Loot: recording what drops, its export, fishing and gathering.
@@ -1029,7 +1405,7 @@ function SettingsUI:BuildLootPage()
     local recordRow = pages:Row("loot", 1, L["Record Drops:"],
         L["Counts what each corpse drops, so drop rates come from your own play."])
 
-    controls.record = Widgets.CreateCheckbox(recordRow, L["On"], function(checked)
+    controls.record = Widgets.CreateSwitch(recordRow, nil, function(checked)
         SettingsUI:SetRecording(checked)
     end, true)
     controls.record:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1077,7 +1453,7 @@ function SettingsUI:BuildLootPage()
     local otherRow = pages:Row("loot", 1, L["TSM and Auctionator:"],
         L["Prices your drops with TradeSkillMaster or Auctionator."])
 
-    controls.otherPriceAddons = Widgets.CreateCheckbox(otherRow, L["On"], function(checked)
+    controls.otherPriceAddons = Widgets.CreateSwitch(otherRow, nil, function(checked)
         ns.Value:SetUsesOtherAddons(checked)
     end, true)
     controls.otherPriceAddons:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1087,7 +1463,7 @@ function SettingsUI:BuildLootPage()
     -- section 13).
     local orderRow = pages:Row("loot", 1, L["Price Order:"], nil)
     local orderNames = { L["TSM First"], L["Auctionator First"] }
-    controls.priceOrder = Widgets.CreateChoice(orderRow, {
+    controls.priceOrder = Widgets.CreatePickBar(orderRow, {
         min = 1, max = 2, step = 1, value = 1,
         format = function(index) return orderNames[index] end,
         onChange = function(index) ns.Value:SetPriceOrder(index == 2 and "auctionator" or "tsm") end,
@@ -1150,7 +1526,7 @@ function SettingsUI:BuildLootPage()
 
     local worldRow = pages:Row("loot", 1, L["World Drops:"],
         L["How often kills drop green gear or better, by mob level."])
-    controls.worldDrops = Widgets.CreateCheckbox(worldRow, L["On"], function(checked)
+    controls.worldDrops = Widgets.CreateSwitch(worldRow, nil, function(checked)
         ns.WorldDrops:SetEnabled(checked)
     end, true)
     controls.worldDrops:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1158,11 +1534,6 @@ function SettingsUI:BuildLootPage()
     -- The loot feed (a player asked, the owner said build it 2026-10-19).
     pages:Section("loot", 1, L["LOOT FEED"])
 
-    local feedRow = pages:Row("loot", 1, L["Loot Feed:"], nil)
-    controls.lootFeed = Widgets.CreateCheckbox(feedRow, L["On"], function(checked)
-        ns.LootFeed:SetEnabled(checked)
-    end, false)
-    controls.lootFeed:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     local holdRow = pages:Row("loot", 1, L["Show For:"], nil)
     local function Seconds(value) return L.Format("%d seconds", value) end
@@ -1175,14 +1546,13 @@ function SettingsUI:BuildLootPage()
     controls.lootFeedHold:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     local worthRow = pages:Row("loot", 1, L["Show Worth:"], nil)
-    controls.lootFeedWorth = Widgets.CreateCheckbox(worthRow, L["On"], function(checked)
+    controls.lootFeedWorth = Widgets.CreateSwitch(worthRow, nil, function(checked)
         ns.LootFeed:SetShowsWorth(checked)
     end, true)
     controls.lootFeedWorth:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     local placeRow = pages:Row("loot", 1, L["Feed Place:"], nil)
     controls.lootFeedMove = CommandButton(placeRow, L["Move"], "lootfeed move", 70)
-    controls.lootFeedReset = CommandButton(placeRow, L["Reset"], "lootfeed reset", 70, CONTROL_X + 76)
 
     -- Cast and Add Lure while a fishing pole is held (the owner said build
     -- it 2026-10-26), One Key Fishing and the Fishing Panel. The Retail TOC
@@ -1195,7 +1565,7 @@ function SettingsUI:BuildLootPage()
     if ns.FishingBar then
         local fishBarRow = pages:Row("loot", 1, L["Fishing Buttons:"],
             L["Shows Cast and Add Lure while you hold a fishing pole."])
-        controls.fishingBar = Widgets.CreateCheckbox(fishBarRow, L["On"], function(checked)
+        controls.fishingBar = Widgets.CreateSwitch(fishBarRow, nil, function(checked)
             ns.FishingBar:SetEnabled(checked)
         end, false)
         controls.fishingBar:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1205,19 +1575,10 @@ function SettingsUI:BuildLootPage()
     if ns.OneKeyFishing then
         local oneKeyRow = pages:Row("loot", 1, L["One Key Fishing:"],
             L["Press your Fish key to put on a lure, cast, and reel in. Set the key in the game's Key Bindings."])
-        controls.oneKeyFishing = Widgets.CreateCheckbox(oneKeyRow, L["On"], function(checked)
+        controls.oneKeyFishing = Widgets.CreateSwitch(oneKeyRow, nil, function(checked)
             ns.OneKeyFishing:SetEnabled(checked)
         end, false)
         controls.oneKeyFishing:SetPoint("TOPLEFT", CONTROL_X, -2)
-    end
-
-    -- What you catch while you fish (a player asked, the owner said build it, 2026-11-02).
-    if ns.FishingPanel then
-        local fishPanelRow = pages:Row("loot", 1, L["Fishing Panel:"], nil)
-        controls.fishingPanel = Widgets.CreateCheckbox(fishPanelRow, L["On"], function(checked)
-            ns.FishingPanel:SetEnabled(checked)
-        end, false)
-        controls.fishingPanel:SetPoint("TOPLEFT", CONTROL_X, -2)
     end
 
     -- Drops only (a player asked, the owner agreed 2026-10-11).
@@ -1226,7 +1587,7 @@ function SettingsUI:BuildLootPage()
     local skinningRow = pages:Row("loot", 2, L["Hide Skinning:"],
         L["Leaves leather, hides and scales out of drops, kill worth, Rankings and Grind. You can still search for them."])
 
-    controls.hideSkinning = Widgets.CreateCheckbox(skinningRow, L["On"], function(checked)
+    controls.hideSkinning = Widgets.CreateSwitch(skinningRow, nil, function(checked)
         ns.DB:SetShowSkinning(not checked)
     end, true)
     controls.hideSkinning:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1236,35 +1597,38 @@ function SettingsUI:BuildLootPage()
         L["Mobs, nodes and items you hid. Right-click one in a list to hide it."], L["Show"], "hidden")
     controls.hidden = hiddenButton
 
+    -- The bag helpers have their own heading; they sat under SKINNING.
+    pages:Section("loot", 2, L["BAGS"])
+
     local trashRow = pages:Row("loot", 2, L["Trash Can:"],
         L["When your bags are full, a gold can marks the item worth the least. Click it to pick the item up."])
-    controls.trashCan = Widgets.CreateCheckbox(trashRow, L["On"], function(checked)
+    controls.trashCan = Widgets.CreateSwitch(trashRow, nil, function(checked)
         ns.Trash:SetEnabled(checked)
     end, true)
     controls.trashCan:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     local openRow = pages:Row("loot", 2, L["Opening Note:"],
         L["A note when you open a clam, sack or lockbox. After 10 it shows what one is worth."])
-    controls.openNote = Widgets.CreateCheckbox(openRow, L["On"], function(checked)
+    controls.openNote = Widgets.CreateSwitch(openRow, nil, function(checked)
         ns.OpenNote:SetEnabled(checked)
     end, true)
     controls.openNote:SetPoint("TOPLEFT", CONTROL_X, -2)
     local bagsFullRow = pages:Row("loot", 2, L["Bags Full Notice:"],
         L["A notice on screen when your bags fill up."])
-    controls.bagsFull = Widgets.CreateCheckbox(bagsFullRow, L["On"], function(checked)
+    controls.bagsFull = Widgets.CreateSwitch(bagsFullRow, nil, function(checked)
         ns.BagsFull:SetEnabled(checked)
     end, true)
     controls.bagsFull:SetPoint("TOPLEFT", CONTROL_X, -2)
     controls.bagsFullTry = CommandButton(bagsFullRow, L["Try"], "bagsfull test", 60, CONTROL_X + 70)
     local openButtonRow = pages:Row("loot", 2, L["Open Button:"],
         L["A button on the Kills & Loot panel opens clams, sacks and lockboxes, one per click."])
-    controls.openButton = Widgets.CreateCheckbox(openButtonRow, L["On"], function(checked)
+    controls.openButton = Widgets.CreateSwitch(openButtonRow, nil, function(checked)
         ns.OpenButton:SetEnabled(checked)
     end, true)
     controls.openButton:SetPoint("TOPLEFT", CONTROL_X, -2)
     local autoOpenRow = pages:Row("loot", 2, L["Open Automatically:"],
         L["This setting will open clams and bags you loot automatically."])
-    controls.autoOpen = Widgets.CreateCheckbox(autoOpenRow, L["On"], function(checked)
+    controls.autoOpen = Widgets.CreateSwitch(autoOpenRow, nil, function(checked)
         ns.OpenButton:SetAuto(checked)
     end, false)
     controls.autoOpen:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1276,7 +1640,7 @@ function SettingsUI:BuildLootPage()
     local Sparkle = ns.NodeSparkle
     local beaconRow = pages:Row("loot", 2, L["Loot Beacons:"],
         L["A beam of light rises off a body you can loot. It lights the one in front of you, then the next as you loot."])
-    controls.lootBeacon = Widgets.CreateCheckbox(beaconRow, L["On"], function(checked)
+    controls.lootBeacon = Widgets.CreateSwitch(beaconRow, nil, function(checked)
         Sparkle:SetLoot(checked)
     end, false)
     controls.lootBeacon:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1284,7 +1648,7 @@ function SettingsUI:BuildLootPage()
     local colorNames = {}
     for i, key in ipairs(Sparkle.LOOT_COLOR_ORDER) do colorNames[i] = Sparkle.LootColorLabel(key) end
     local colorRow = pages:Row("loot", 2, L["Beacon Color:"], nil)
-    controls.lootBeaconColor = Widgets.CreateChoice(colorRow, {
+    controls.lootBeaconColor = Widgets.CreatePickBar(colorRow, {
         min = 1, max = #Sparkle.LOOT_COLOR_ORDER, step = 1, value = 1,
         format = function(index) return colorNames[index] end,
         onChange = function(index) Sparkle:SetLootColor(Sparkle.LOOT_COLOR_ORDER[index]) end,
@@ -1321,7 +1685,7 @@ function SettingsUI:BuildMapPage()
     local worldRow = pages:Row("map", 1, L["World Map:"],
         L["Marks where you gathered."])
 
-    controls.markersWorld = Widgets.CreateCheckbox(worldRow, L["Show"], function(checked)
+    controls.markersWorld = Widgets.CreateSwitch(worldRow, nil, function(checked)
         ns.MapMarkers:SetWorld(checked)
     end, true)
     controls.markersWorld:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1329,16 +1693,28 @@ function SettingsUI:BuildMapPage()
     local minimapMarkersRow = pages:Row("map", 1, L["Minimap:"],
         L["The same marks around you. Hover one to see when you gathered it."])
 
-    controls.markersMinimap = Widgets.CreateCheckbox(minimapMarkersRow, L["Show"], function(checked)
+    controls.markersMinimap = Widgets.CreateSwitch(minimapMarkersRow, nil, function(checked)
         ns.MapMarkers:SetMinimap(checked)
     end, true)
     controls.markersMinimap:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- How big the marks are on both maps (a player asked, the owner said
+    -- build it, 2026-11-17). Normal is the size they always had.
+    local markerSizeRow = pages:Row("map", 1, L["Marker Size:"],
+        L["How big the marks are on the world map and minimap."])
+    local sizes = ns.MapMarkers.SIZES
+    controls.markerSize = Widgets.CreatePickBar(markerSizeRow, {
+        min = 1, max = #sizes, step = 1, value = 2,
+        format = function(index) return ns.MapMarkers.SizeName(sizes[index]) end,
+        onChange = function(index) ns.MapMarkers:SetSize(sizes[index]) end,
+    })
+    controls.markerSize:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- The gold gem on the world map that hides every Farmer mark at once
     -- (a player asked, the owner said build it, 2026-11-10).
     local mapButtonRow = pages:Row("map", 1, L["Map Button:"], nil)
 
-    controls.mapButton = Widgets.CreateCheckbox(mapButtonRow, L["Show"], function(checked)
+    controls.mapButton = Widgets.CreateSwitch(mapButtonRow, nil, function(checked)
         if ns.MapToggle then ns.MapToggle:SetButton(checked) end
     end, true)
     controls.mapButton:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1348,16 +1724,46 @@ function SettingsUI:BuildMapPage()
     local mineRow = pages:Row("map", 1, L["My Professions Only:"],
         L["Shows only spots for the gathering skills this character knows."])
 
-    controls.markersMine = Widgets.CreateCheckbox(mineRow, L["On"], function(checked)
+    controls.markersMine = Widgets.CreateSwitch(mineRow, nil, function(checked)
         ns.MapMarkers:SetMineOnly(checked)
     end, true)
     controls.markersMine:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    -- Sparkles on the node you face (the owner asked 2026-10-13).
-    local sparkleRow = pages:Row("map", 1, L["Sparkles:"],
-        L["Lights up the herb, ore, fishing school, chest, quest object or bobber in front of you."])
+    -- The Farm HUD, a see-through ring of your spots in the middle of the
+    -- screen (a player asked, the owner said build it, 2026-11-26). Off
+    -- unless ticked.
+    local hudRow = pages:Row("map", 1, L["Farm HUD:"],
+        L["A see-through ring in the middle of your screen. It shows the herbs, ore and fishing spots you found near you."])
+    controls.farmHud = Widgets.CreateSwitch(hudRow, nil, function(checked)
+        ns.FarmHUD:SetOn(checked, true)
+    end, false)
+    controls.farmHud:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    controls.nodeSparkle = Widgets.CreateCheckbox(sparkleRow, L["On"], function(checked)
+    local hudSizeRow = pages:Row("map", 1, L["Farm HUD Size:"], nil)
+    local hudSizes = ns.FarmHUD.SIZES
+    controls.farmHudSize = Widgets.CreatePickBar(hudSizeRow, {
+        min = 1, max = #hudSizes, step = 1, value = 2,
+        format = function(index) return ns.FarmHUD.SizeName(hudSizes[index]) end,
+        onChange = function(index) ns.FarmHUD:SetSize(hudSizes[index]) end,
+    })
+    controls.farmHudSize:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- The ring turns so the way you face is up (2026-11-26). Off
+    -- unless ticked: north stays up.
+    local hudTurnRow = pages:Row("map", 1, L["Farm HUD Turns With You:"],
+        L["The ring turns so the way you face is up."])
+    controls.farmHudTurn = Widgets.CreateSwitch(hudTurnRow, nil, function(checked)
+        ns.FarmHUD:SetTurn(checked)
+    end, false)
+    controls.farmHudTurn:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- Sparkles on the node you face (the owner asked 2026-10-13).
+    pages:Section("map", 2, L["SPARKLES"])
+
+    local sparkleRow = pages:Row("map", 2, L["Sparkles:"],
+        L["Lights up the herb, ore, fishing school, chest, quest object or bobber in front of you. Needs the game's Interact Key, which Farmer turns on for you."])
+
+    controls.nodeSparkle = Widgets.CreateSwitch(sparkleRow, nil, function(checked)
         ns.NodeSparkle:SetEnabled(checked)
     end, true)
     controls.nodeSparkle:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1365,9 +1771,9 @@ function SettingsUI:BuildMapPage()
     -- Sparkles or a beacon, a beam of light rising off the spot (the owner
     -- asked 2026-10-13).
     local styleNames = { sparkles = L["Sparkles"], beacon = L["Beacon"] }
-    local sparkleStyleRow = pages:Row("map", 1, L["Sparkle Look:"],
+    local sparkleStyleRow = pages:Row("map", 2, L["Sparkle Look:"],
         L["Beacon is a beam of light. Sparkles twinkle instead."])
-    controls.sparkleStyle = Widgets.CreateChoice(sparkleStyleRow, {
+    controls.sparkleStyle = Widgets.CreatePickBar(sparkleStyleRow, {
         min = 1, max = #ns.NodeSparkle.STYLES, step = 1, value = 1,
         format = function(index) return styleNames[ns.NodeSparkle.STYLES[index]] end,
         onChange = function(index) ns.NodeSparkle:SetStyle(ns.NodeSparkle.STYLES[index]) end,
@@ -1377,51 +1783,53 @@ function SettingsUI:BuildMapPage()
 
     -- Each thing in its own colour, herbs and ore by your skill, and a
     -- corpse to skin (the owner, 2026-10-24).
-    local sparkleColorsRow = pages:Row("map", 1, L["Sparkle Colors:"],
+    local sparkleColorsRow = pages:Row("map", 2, L["Sparkle Colors:"],
         L["Herbs and ore show your skill color. Quest things are blue. Chests, fish and your bobber are white."])
-    controls.nodeSparkleColors = Widgets.CreateCheckbox(sparkleColorsRow, L["On"], function(checked)
+    controls.nodeSparkleColors = Widgets.CreateSwitch(sparkleColorsRow, nil, function(checked)
         ns.NodeSparkle:SetColors(checked)
     end, true)
     controls.nodeSparkleColors:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local sparkleCorpsesRow = pages:Row("map", 1, L["Skinnable Corpses:"],
+    local sparkleCorpsesRow = pages:Row("map", 2, L["Skinnable Corpses:"],
         L["A dead beast you can skin sparkles until you skin it."])
-    controls.nodeSparkleCorpses = Widgets.CreateCheckbox(sparkleCorpsesRow, L["On"], function(checked)
+    controls.nodeSparkleCorpses = Widgets.CreateSwitch(sparkleCorpsesRow, nil, function(checked)
         ns.NodeSparkle:SetCorpses(checked)
     end, true)
     controls.nodeSparkleCorpses:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- Herbs, ore and fish only for the professions you know, off unless
     -- ticked (a player's report, 2026-11-07).
-    local sparkleMineRow = pages:Row("map", 1, L["My Professions Only:"],
+    local sparkleMineRow = pages:Row("map", 2, L["My Professions Only:"],
         L["Herbs, ore and fish light up only when you know the skill."])
-    controls.nodeSparkleMine = Widgets.CreateCheckbox(sparkleMineRow, L["On"], function(checked)
+    controls.nodeSparkleMine = Widgets.CreateSwitch(sparkleMineRow, nil, function(checked)
         ns.NodeSparkle:SetMine(checked)
     end, true)
     controls.nodeSparkleMine:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- The bobber's own switch (a player found the beam hid the bob,
     -- 2026-11-07).
-    local sparkleBobberRow = pages:Row("map", 1, L["Bobber Beam:"], nil)
-    controls.nodeSparkleBobber = Widgets.CreateCheckbox(sparkleBobberRow, L["On"], function(checked)
+    local sparkleBobberRow = pages:Row("map", 2, L["Bobber Beam:"], nil)
+    controls.nodeSparkleBobber = Widgets.CreateSwitch(sparkleBobberRow, nil, function(checked)
         ns.NodeSparkle:SetBobber(checked)
     end, true)
     controls.nodeSparkleBobber:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- The game's interact icon, out of sight without a controller (the
     -- owner asked 2026-10-13).
-    local sparkleIconRow = pages:Row("map", 1, L["Hide Game Icon:"],
+    local sparkleIconRow = pages:Row("map", 2, L["Hide Game Icon:"],
         L["Hides the game's icon over the thing you face, unless you use a controller."])
-    controls.nodeSparkleHideIcon = Widgets.CreateCheckbox(sparkleIconRow, L["On"], function(checked)
+    controls.nodeSparkleHideIcon = Widgets.CreateSwitch(sparkleIconRow, nil, function(checked)
         ns.NodeSparkle:SetHideIcon(checked)
     end, true)
     controls.nodeSparkleHideIcon:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- A sound when the light finds a node (from Classic Farmer, 2026-11-09).
     local voiceNames = { off = L["Off"], character = L["Character"], peon = L["Peon"], ping = L["Ping"] }
-    local nodeVoiceRow = pages:Row("map", 1, L["Node Sound:"],
+    pages:Section("sounds", 2, L["NODES"])
+
+    local nodeVoiceRow = pages:Row("sounds", 2, L["Node Sound:"],
         L["A sound plays when you find a node. Your character says \"Follow me!\", a peon says \"Ready to work!\", or the map's ping plays."])
-    controls.nodeVoice = Widgets.CreateChoice(nodeVoiceRow, {
+    controls.nodeVoice = Widgets.CreatePickBar(nodeVoiceRow, {
         min = 1, max = #ns.NodeSparkle.VOICES, step = 1, value = 1,
         format = function(index) return voiceNames[ns.NodeSparkle.VOICES[index]] end,
         onChange = function(index)
@@ -1438,7 +1846,7 @@ function SettingsUI:BuildMapPage()
     local grindRow = pages:Row("map", 1, L["Grinding Camps:"],
         L["Where mobs of one level and type hang out."])
 
-    controls.grindPins = Widgets.CreateCheckbox(grindRow, L["On Map"], function(checked)
+    controls.grindPins = Widgets.CreateSwitch(grindRow, nil, function(checked)
         ns.GrindPins:SetOn(checked)
     end, true)
     controls.grindPins:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1449,9 +1857,36 @@ function SettingsUI:BuildMapPage()
     openGrind:SetPoint("TOPRIGHT", grindRow, "TOPRIGHT", 0, 0)
     controls.grindOpen = openGrind
 
-    pages:Section("map", 1, L["TOOLTIPS"])
+    -- Forever's rare mobs and treasure chests (the owner said build it from
+    -- a mockup, 2026-11-27). All three off unless ticked.
+    -- Retail leaves Rares out of its TOC, so the rows show only where it is loaded.
+    if ns.Rares then
+        local rareRow = pages:Row("map", 1, L["Rares on the Map:"],
+            L["Puts a skull on your world map where each rare stands."])
+        controls.rarePins = Widgets.CreateSwitch(rareRow, nil, function(checked)
+            ns.Rares:SetPins("rare", checked)
+        end, false)
+        controls.rarePins:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local tooltipRow = pages:Row("map", 1, L["Where to Farm:"],
+        local treasureRow = pages:Row("map", 1, L["Treasures on the Map:"],
+            L["Puts a chest on your world map where each treasure sits."])
+        controls.treasurePins = Widgets.CreateSwitch(treasureRow, nil, function(checked)
+            ns.Rares:SetPins("treasure", checked)
+        end, false)
+        controls.treasurePins:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+        local rareSoundRow = pages:Row("map", 1, L["Rare Seen Sound:"],
+            L["A sound plays when a rare comes into view."])
+        controls.rareSound = Widgets.CreateSwitch(rareSoundRow, nil, function(checked)
+            ns.Rares:SetSound(checked)
+            if checked then ns.Rares.PlaySeen(true) end
+        end, false)
+        controls.rareSound:SetPoint("TOPLEFT", CONTROL_X, -2)
+    end
+
+    pages:Section("tooltips", 1, L["TOOLTIPS"])
+
+    local tooltipRow = pages:Row("tooltips", 1, L["Where to Farm:"],
         L["Hover a material to see the best place to farm it."])
 
     -- Off, Shift or Always (2026-10-18): Shift shows it only while Shift is held.
@@ -1462,10 +1897,10 @@ function SettingsUI:BuildMapPage()
             if ns.ItemTooltip then ns.ItemTooltip.ForgetKept() end
         end)
 
-    -- Retail has no "Craft or Sell:" row: it needs Tradeskills, which has
-    -- no Retail version yet. `/farm tooltip craft` still answers.
+    -- Retail has no "Craft or Sell:" row: it needs Tradeskills' Your time
+    -- view, not yet on Retail. `/farm tooltip craft` still answers.
 
-    local killRow = pages:Row("map", 1, L["Kill Count:"],
+    local killRow = pages:Row("tooltips", 1, L["Kill Count:"],
         L["Hover a mob to see how many you've killed."])
 
     controls.killTooltip = TooltipShiftStepper(killRow, "killCount",
@@ -1473,16 +1908,18 @@ function SettingsUI:BuildMapPage()
         function(on) ns.KillTooltip:SetEnabled(on) end)
 
     -- The three drops worth most a kill, under the count (2026-10-14).
-    local dropsRow = pages:Row("map", 1, L["Best Drops:"],
+    local dropsRow = pages:Row("tooltips", 1, L["Best Drops:"],
         L["The three drops worth the most from a mob."])
     controls.killTooltipDrops = TooltipShiftStepper(dropsRow, "bestDrops",
         function() return ns.db.killTooltipDrops ~= false end,
         function(on) ns.KillTooltip:SetDropsEnabled(on) end)
 
     -- "3/8" beside a quest mob's name (the owner picked it 2026-10-13).
-    local questCountRow = pages:Row("map", 1, L["Quest Count:"],
+    pages:Section("tooltips", 2, L["NAMEPLATES"])
+
+    local questCountRow = pages:Row("tooltips", 2, L["Quest Count:"],
         L["Shows 3/8 beside a mob your quest still needs."])
-    controls.questMobCount = Widgets.CreateCheckbox(questCountRow, L["Show"], function(checked)
+    controls.questMobCount = Widgets.CreateSwitch(questCountRow, nil, function(checked)
         ns.QuestMobs:SetEnabled(checked)
     end, true)
     controls.questMobCount:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1490,8 +1927,8 @@ function SettingsUI:BuildMapPage()
     -- Where the quest count sits by the plate (a player's report,
     -- 2026-11-11: it lay over the mob's level).
     local sideNames = { above = L["Above"], below = L["Below"], left = L["Left"], right = L["Right"] }
-    local questSideRow = pages:Row("map", 1, L["Quest Count Position:"], nil)
-    controls.questMobCountSide = Widgets.CreateChoice(questSideRow, {
+    local questSideRow = pages:Row("tooltips", 2, L["Quest Count Position:"], nil)
+    controls.questMobCountSide = Widgets.CreatePickBar(questSideRow, {
         min = 1, max = #ns.QuestMobs.SIDES, step = 1, value = 4,
         format = function(index) return sideNames[ns.QuestMobs.SIDES[index]] end,
         onChange = function(index) ns.QuestMobs:SetSide(ns.QuestMobs.SIDES[index]) end,
@@ -1501,24 +1938,24 @@ function SettingsUI:BuildMapPage()
 
     -- Only your own quests, not what your group's still want (a player
     -- asked, the owner said build it, 2026-11-14).
-    local questMineRow = pages:Row("map", 1, L["Only My Quests:"],
+    local questMineRow = pages:Row("tooltips", 2, L["Only My Quests:"],
         L["Shows only what your own quests still need, not your group's."])
-    controls.questMobCountMine = Widgets.CreateCheckbox(questMineRow, L["On"], function(checked)
+    controls.questMobCountMine = Widgets.CreateSwitch(questMineRow, nil, function(checked)
         ns.QuestMobs:SetMineOnly(checked)
     end, true)
     controls.questMobCountMine:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- Your kills beside a mob's nameplate (2026-10-15).
-    local platesRow = pages:Row("map", 1, L["Nameplate Kills:"],
+    local platesRow = pages:Row("tooltips", 2, L["Nameplate Kills:"],
         L["Shows your kill count beside a mob's nameplate."])
-    controls.killPlates = Widgets.CreateCheckbox(platesRow, L["Show"], function(checked)
+    controls.killPlates = Widgets.CreateSwitch(platesRow, nil, function(checked)
         ns.KillPlates:SetEnabled(checked)
     end, true)
     controls.killPlates:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- Where the count sits by the plate (a player asked, 2026-10-18).
-    local platesSideRow = pages:Row("map", 1, L["Counter Position:"], nil)
-    controls.killPlatesSide = Widgets.CreateChoice(platesSideRow, {
+    local platesSideRow = pages:Row("tooltips", 2, L["Counter Position:"], nil)
+    controls.killPlatesSide = Widgets.CreatePickBar(platesSideRow, {
         min = 1, max = #ns.KillPlates.SIDES, step = 1, value = 3,
         format = function(index) return sideNames[ns.KillPlates.SIDES[index]] end,
         onChange = function(index) ns.KillPlates:SetSide(ns.KillPlates.SIDES[index]) end,
@@ -1526,51 +1963,75 @@ function SettingsUI:BuildMapPage()
     ns.SettingsPages.FitStepper(controls.killPlatesSide, sideNames)
     controls.killPlatesSide:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local platesWorthRow = pages:Row("map", 1, L["Nameplate Worth:"],
+    local platesWorthRow = pages:Row("tooltips", 2, L["Nameplate Worth:"],
         L["Adds what one kill is worth once you have 20 kills."])
-    controls.killPlatesWorth = Widgets.CreateCheckbox(platesWorthRow, L["Show"], function(checked)
+    controls.killPlatesWorth = Widgets.CreateSwitch(platesWorthRow, nil, function(checked)
         ns.KillPlates:SetWorthEnabled(checked)
     end, true)
     controls.killPlatesWorth:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    pages:Section("map", 2, L["GOALS"])
+    pages:Section("goals", 1, L["GOALS"])
 
-    local goalsRow = pages:Row("map", 2, L["Goals Panel:"],
-        L["Dock puts it back under the Kills & Loot panel."])
-    controls.goals = CommandButton(goalsRow, L["Show"], "goals", 64)
-    controls.goalsDock = CommandButton(goalsRow, L["Dock"], "goals dock", 64, CONTROL_X + 70)
 
-    local killGoalRow = pages:Row("map", 2, L["Kill Goal:"], nil)
+    -- Where to Farm on the world map's edge (UI/MapDock.lua), off unless
+    -- ticked.
+    local dockMapRow = pages:Row("goals", 1, L["Dock to the Map:"],
+        L["While the world map is open, Where to Farm sits on its right edge."])
+    controls.dockMap = Widgets.CreateSwitch(dockMapRow, nil, function(checked)
+        if ns.MapDock then ns.MapDock:SetOn(checked) end
+    end, false)
+    controls.dockMap:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local killGoalRow = pages:Row("goals", 1, L["Kill Goal:"], nil)
     controls.killGoal = CommandButton(killGoalRow, L["Open"], "killgoal", 64)
     controls.killGoalSummary = CommandButton(killGoalRow, L["Summary"], "killgoal summary", 64, CONTROL_X + 70)
 
-    local bankRow = pages:Row("map", 2, L["Count the Bank:"],
+    local bankRow = pages:Row("goals", 1, L["Count the Bank:"],
         L["Goals count your bank as well as your bags."])
 
-    controls.goalsBank = Widgets.CreateCheckbox(bankRow, L["On"], function(checked)
+    controls.goalsBank = Widgets.CreateSwitch(bankRow, nil, function(checked)
         if ns.Goals then ns.Goals:SetCountsBank(checked) end
     end, false)
     controls.goalsBank:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    pages:Section("map", 2, L["ARROW"])
+    -- Saved Farms (Logic/SavedFarms.lua, the owner said build it
+    -- 2026-11-16): off unless ticked; it adds the Farms tab.
+    pages:Section("goals", 1, L["SAVED FARMS"])
 
-    local arrowRow = pages:Row("map", 2, L["Goal Arrow:"],
+    local farmsRow = pages:Row("goals", 1, L["Saved Farms:"],
+        L["Save the farms you like and run them again with one click. Adds a Farms tab."])
+    controls.savedFarms = Widgets.CreateSwitch(farmsRow, nil, function(checked)
+        if ns.SavedFarms then ns.SavedFarms:SetOn(checked) end
+        if controls.lastFarmOnSearch then controls.lastFarmOnSearch:SetDisabled(not checked) end
+    end, false)
+    controls.savedFarms:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local lastFarmRow = pages:Row("goals", 1, L["Last Farm on Search:"],
+        L["Shows your last farm at the top of the Search tab, with a Repeat button."])
+    controls.lastFarmOnSearch = Widgets.CreateSwitch(lastFarmRow, nil, function(checked)
+        if ns.SavedFarms then ns.SavedFarms:SetLastOnSearch(checked) end
+    end, true)
+    controls.lastFarmOnSearch:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    pages:Section("goals", 2, L["ARROW"])
+
+    local arrowRow = pages:Row("goals", 2, L["Goal Arrow:"],
         L["Points to the nearest place to gather a goal."])
 
-    controls.arrow = Widgets.CreateCheckbox(arrowRow, L["Show"], function(checked)
+    controls.arrow = Widgets.CreateSwitch(arrowRow, nil, function(checked)
         ns.Arrow:SetOn(checked)
     end, false)
     controls.arrow:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local _, nextButton = CommandRow(pages, "map", 2, L["Next Place:"],
+    local _, nextButton = CommandRow(pages, "goals", 2, L["Next Place:"],
         L["Points the arrow at the next place for its goal."],
         L["Next"], "arrow next")
     controls.arrowNext = nextButton
 
-    local tomtomRow = pages:Row("map", 2, L["Use TomTom:"],
+    local tomtomRow = pages:Row("goals", 2, L["Use TomTom:"],
         L["With TomTom installed, its arrow shows the way instead."])
 
-    controls.tomtom = Widgets.CreateCheckbox(tomtomRow, L["On"], function(checked)
+    controls.tomtom = Widgets.CreateSwitch(tomtomRow, nil, function(checked)
         ns.TomTom:SetOn(checked)
     end, true)
     controls.tomtom:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1579,10 +2040,10 @@ function SettingsUI:BuildMapPage()
     -- unticked. The Retail TOC leaves Travel out (its routes are Classic's),
     -- so the row shows only where it is loaded.
     if ns.Travel then
-        local routeRow = pages:Row("map", 2, L["Guide Me:"],
+        local routeRow = pages:Row("goals", 2, L["Guide Me:"],
             L["When the place is in another zone or across the sea, the arrow leads you there step by step."])
 
-        controls.arrowRoute = Widgets.CreateCheckbox(routeRow, L["On"], function(checked)
+        controls.arrowRoute = Widgets.CreateSwitch(routeRow, nil, function(checked)
             ns.Travel:SetOn(checked)
         end, true)
         controls.arrowRoute:SetPoint("TOPLEFT", CONTROL_X, -2)
@@ -1590,8 +2051,8 @@ function SettingsUI:BuildMapPage()
 
     -- How big the whole arrow is drawn, 100% unless picked (the owner,
     -- 2026-10-26). The arrow keeps its spot.
-    local arrowSizeRow = pages:Row("map", 2, L["Arrow Size:"], nil)
-    controls.arrowSize = Widgets.CreateChoice(arrowSizeRow, {
+    local arrowSizeRow = pages:Row("goals", 2, L["Arrow Size:"], nil)
+    controls.arrowSize = Widgets.CreatePickBar(arrowSizeRow, {
         min = 50, max = 100, step = 25, value = 100,
         format = function(percent) return ("%d%%"):format(percent) end,
         onChange = function(percent)
@@ -1602,33 +2063,142 @@ function SettingsUI:BuildMapPage()
     controls.arrowSize:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- A glow where you kill the most (Logic/Heat.lua, a test feature).
-    pages:Section("map", 2, L["KILL HEAT"])
+    pages:Section("map", 1, L["KILL HEAT"])
 
-    local heatWorldRow = pages:Row("map", 2, L["Heat on World Map:"],
+    local heatWorldRow = pages:Row("map", 1, L["Heat on World Map:"],
         L["Glows where you kill what you're tracking."])
 
-    controls.heatWorld = Widgets.CreateCheckbox(heatWorldRow, L["Show"], function(checked)
+    controls.heatWorld = Widgets.CreateSwitch(heatWorldRow, nil, function(checked)
         ns.Heat:SetWorld(checked)
     end, false)
     controls.heatWorld:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local heatMinimapRow = pages:Row("map", 2, L["Heat on Minimap:"],
+    local heatMinimapRow = pages:Row("map", 1, L["Heat on Minimap:"],
         L["The same glow around you, softer."])
 
-    controls.heatMinimap = Widgets.CreateCheckbox(heatMinimapRow, L["Show"], function(checked)
+    controls.heatMinimap = Widgets.CreateSwitch(heatMinimapRow, nil, function(checked)
         ns.Heat:SetMinimap(checked)
     end, false)
     controls.heatMinimap:SetPoint("TOPLEFT", CONTROL_X, -2)
 
-    local heatLevelRow = pages:Row("map", 2, L["Heat Strength:"], nil)
+    local heatLevelRow = pages:Row("map", 1, L["Heat Strength:"], nil)
     local heatNames = { L["Some"], L["More"], L["Most"] }
-    controls.heatLevel = Widgets.CreateChoice(heatLevelRow, {
+    controls.heatLevel = Widgets.CreatePickBar(heatLevelRow, {
         min = 1, max = #heatNames, step = 1, value = 2,
         format = function(index) return heatNames[index] end,
         onChange = function(index) ns.Heat:SetLevel(index) end,
     })
     ns.SettingsPages.FitStepper(controls.heatLevel, heatNames)
     controls.heatLevel:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- Gather Route: a loop over your own herb and ore spots on the Grind
+    -- tab, the arrow from stop to stop and a line on the maps (the owner
+    -- said build it from a mockup, 2026-11-15). Off unless ticked.
+    pages:Section("map", 1, L["GATHER ROUTE"])
+
+    local gatherRouteRow = pages:Row("map", 1, L["Gather Route:"],
+        L["Adds Route Mode to the Grind tab's Herbs, Ore and Leather pages. It plans a loop through the spots you gathered and the arrow leads you round."])
+    controls.gatherRoute = Widgets.CreateSwitch(gatherRouteRow, nil, function(checked)
+        if ns.GatherRoute then ns.GatherRoute:SetOn(checked) end
+        SettingsUI:Refresh()
+    end, false)
+    controls.gatherRoute:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local routeZoneRow = pages:Row("map", 1, L["Current Zone Only:"],
+        L["Keeps the route in the zone you are in. Off, it shows the best zone for you too."])
+    controls.gatherRouteZoneOnly = Widgets.CreateSwitch(routeZoneRow, nil, function(checked)
+        if ns.GatherRoute then ns.GatherRoute:SetZoneOnly(checked) end
+    end, true)
+    controls.gatherRouteZoneOnly:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local routeDrawRow = pages:Row("map", 1, L["Draw on Maps:"],
+        L["Draws the route on the world map and the minimap. Gold is up, grey dashes are still growing back."])
+    controls.gatherRouteDraw = Widgets.CreateSwitch(routeDrawRow, nil, function(checked)
+        if ns.GatherRoute then ns.GatherRoute:SetDraw(checked) end
+    end, true)
+    controls.gatherRouteDraw:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- The small route window (UI/RouteWindow.lua, the owner said build it
+    -- from a mockup, 2026-11-15). Off unless ticked.
+
+    -- The Zone Board (Logic/ZoneBoard.lua; the owner said build it from a
+    -- mockup, 2026-11-18). Off unless ticked; the Zone Done banner is on
+    -- unless unticked. The hunt shows in the board itself (no window).
+    pages:Section("map", 1, L["ZONE BOARD"])
+    local zoneBoardRow = pages:Row("map", 1, L["Zone Board:"], nil)
+    controls.zoneBoard = Widgets.CreateSwitch(zoneBoardRow, nil, function(checked)
+        if ns.ZoneBoard then ns.ZoneBoard:SetOn(checked) end
+        SettingsUI:Refresh()
+    end, false)
+    controls.zoneBoard:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local zoneDoneRow = pages:Row("map", 1, L["Zone Done Banner:"], nil)
+    controls.zoneBoardBanner = Widgets.CreateSwitch(zoneDoneRow, nil, function(checked)
+        if ns.ZoneBoard then ns.ZoneBoard:SetBanner(checked) end
+    end, true)
+    controls.zoneBoardBanner:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- Click a row to target its mob (UI/ZoneBoardTarget.lua; the owner
+    -- said build it, 2026-11-29). Target and skull on, ping off.
+    local targetRow = pages:Row("map", 1, L["Click to Target:"],
+        L["Clicking a mob on the Zone Board targets it, if it's close by."])
+    controls.zoneBoardTarget = Widgets.CreateSwitch(targetRow, nil, function(checked)
+        if ns.ZoneBoardTarget then ns.ZoneBoardTarget:SetOn(checked) end
+        SettingsUI:Refresh()
+    end, true)
+    controls.zoneBoardTarget:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local skullRow = pages:Row("map", 1, L["Mark With a Skull:"],
+        L["Puts a skull over the mob you click."])
+    controls.zoneBoardSkull = Widgets.CreateSwitch(skullRow, nil, function(checked)
+        if ns.ZoneBoardTarget then ns.ZoneBoardTarget:SetSkull(checked) end
+    end, true)
+    controls.zoneBoardSkull:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local pingRow = pages:Row("map", 1, L["Ping It:"],
+        L["Pings the mob you click. Your party sees the ping too."])
+    controls.zoneBoardPing = Widgets.CreateSwitch(pingRow, nil, function(checked)
+        if ns.ZoneBoardTarget then ns.ZoneBoardTarget:SetPing(checked) end
+    end, false)
+    controls.zoneBoardPing:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- A sound and a "Next target:" line when a click finds the mob
+    -- (UI/ZoneBoardTarget.lua; the owner said build it, 2026-11-29).
+    -- Sound on, chat to the player alone unless picked.
+    local alertSoundRow = pages:Row("map", 1, L["Alert Sound:"],
+        L["Plays a short sound when a click targets a mob."])
+    controls.zoneBoardAlertSound = Widgets.CreateSwitch(alertSoundRow, nil, function(checked)
+        if ns.ZoneBoardTarget then ns.ZoneBoardTarget:SetSound(checked) end
+    end, true)
+    controls.zoneBoardAlertSound:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local alertChatRow = pages:Row("map", 1, L["Alert in Chat:"],
+        L["Writes \"Next target:\" and the mob's name in chat when a click targets it."])
+    local chatNames = ns.ZoneBoardTarget.ChatNames()
+    controls.zoneBoardAlertChat = Widgets.CreatePickBar(alertChatRow, {
+        min = 1, max = #ns.ZoneBoardTarget.CHATS, step = 1, value = ns.ZoneBoardTarget.ChatIndex(),
+        format = function(index) return chatNames[index] end,
+        onChange = function(index) ns.ZoneBoardTarget:SetChat(index) end,
+    })
+    ns.SettingsPages.FitStepper(controls.zoneBoardAlertChat, chatNames)
+    controls.zoneBoardAlertChat:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- A small moving face for each mob (UI/MobFaces.lua; the owner said
+    -- build it, 2026-11-29). On unless unticked.
+    local facesRow = pages:Row("map", 1, L["Mob Faces:"],
+        L["Shows a small moving face for each mob on the Zone Board."])
+    controls.zoneBoardFaces = Widgets.CreateSwitch(facesRow, nil, function(checked)
+        if ns.MobFaces then ns.MobFaces:SetOn(checked) end
+    end, true)
+    controls.zoneBoardFaces:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    local leftOutRow = pages:Row("map", 1, L["Left Out:"], nil)
+    local leftOut = Theme.CreateLabel(leftOutRow, "small", "muted")
+    leftOut:SetPoint("TOPLEFT", CONTROL_X, -4)
+    leftOut:SetWidth(COLUMN_WIDTH - CONTROL_X)
+    if leftOut.SetWordWrap then leftOut:SetWordWrap(true) end
+    leftOut:SetText(L["Rare mobs, bosses, town guards, critters"])
+    controls.zoneBoardLeftOut = leftOut
 end
 
 --- Sharing: kills, drop rates and gathering with your other account.
@@ -1640,7 +2210,7 @@ function SettingsUI:BuildSharingPage()
 
     local shareRow = pages:Row("sharing", 1, L["Share With Your Other Account:"],
         L["Swaps your kill counts, drop rates, gathering and fishing with your other account while both are logged in. What comes in merges with your totals and can't be taken back out."])
-    controls.share = Widgets.CreateCheckbox(shareRow, L["On"], function(checked)
+    controls.share = Widgets.CreateSwitch(shareRow, nil, function(checked)
         ns.Share:SetEnabled(checked)
         SettingsUI:Refresh()
     end, false)
@@ -1681,11 +2251,19 @@ function SettingsUI:BuildSharingPage()
 
     local guildRow = pages:Row("sharing", 2, L["Share With Guild:"],
         L["Swaps drops with guildmates who use Farmer. Their drop rates fill in until you have your own. Your kills and Rankings stay yours."])
-    controls.shareGuild = Widgets.CreateCheckbox(guildRow, L["On"], function(checked)
+    controls.shareGuild = Widgets.CreateSwitch(guildRow, nil, function(checked)
         ns.GuildShare:SetOn(checked)
         SettingsUI:Refresh()
     end, false)
     controls.shareGuild:SetPoint("TOPLEFT", CONTROL_X, -2)
+
+    -- Chat Notice (2026-11-18): GuildShare:NoteHeard.
+    local noticeRow = pages:Row("sharing", 2, L["Chat Notice:"],
+        L["Says in chat when drops come in from your guild."])
+    controls.sharedChatNotice = Widgets.CreateSwitch(noticeRow, nil, function(checked)
+        ns.db.sharedChatNotice = checked == true
+    end, false)
+    controls.sharedChatNotice:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- What came in from the guild, and when (GuildShare:Status).
     local guildStatusRow = pages:Row("sharing", 2, L["Guild Status:"], nil)
@@ -1715,7 +2293,7 @@ function SettingsUI:BuildAboutPage()
     local text = L["Share your data with Blackthornes to improve the Farmer AddOn."]
     local holder = CreateFrame("Frame", nil, pages.pages.about.content)
     holder:SetSize(COLUMN_WIDTH, 36)
-    local box = Widgets.CreateCheckbox(holder, text, function(checked)
+    local box = Widgets.CreateSwitch(holder, text, function(checked)
         ns.Contribute:SetOn(checked)
         SettingsUI:Refresh()
     end, false)
@@ -1723,7 +2301,7 @@ function SettingsUI:BuildAboutPage()
     box:SetWidth(COLUMN_WIDTH)
     box.label:ClearAllPoints()
     box.label:SetPoint("TOPLEFT", box.box, "TOPRIGHT", 6, 1)
-    box.label:SetWidth(COLUMN_WIDTH - 24)
+    box.label:SetWidth(COLUMN_WIDTH - Widgets.SWITCH_WIDTH - 6)
     box.label:SetJustifyH("LEFT")
     if box.label.SetWordWrap then box.label:SetWordWrap(true) end
     local ok, tall = pcall(box.label.GetStringHeight, box.label)
@@ -1740,39 +2318,32 @@ function SettingsUI:BuildAdvancedPage()
     local controls = self.controls
     local pages = self.pages
 
-    pages:Section("general", 1, L["ADDONS"])
 
     -- Debug and the checks are typed only (/farm debug, the owner,
     -- 2026-10-23): players don't need them.
 
     -- Core/SisterNote.lua: one chat line, once, naming the Blackthornes
     -- addons the player does not have. Off here is off in all of them.
-    local sistersRow = pages:Row("general", 1, L["Sister Addons:"],
+    local sistersRow = pages:Row("all", 1, L["Sister Addons:"],
         L["Says once in chat which Blackthornes addons you don't have."])
 
-    controls.sisters = Widgets.CreateCheckbox(sistersRow, L["On"], function(checked)
+    controls.sisters = Widgets.CreateSwitch(sistersRow, nil, function(checked)
         ns.SisterNote:SetOn(checked)
     end, true)
     controls.sisters:SetPoint("TOPLEFT", CONTROL_X, -2)
 
     -- UI/WhatsNew.lua: one window after an update for every Blackthornes
     -- addon. Off here is off in all of them, as the sister note is.
-    local _, whatsNewButton = CommandRow(pages, "general", 1, L["What's New:"], nil,
+    pages:Section("all", 2, L["WHAT'S NEW"])
+    local _, whatsNewButton = CommandRow(pages, "all", 2, L["What's New:"], nil,
         L["Open"], "whatsnew")
     controls.whatsnew = whatsNewButton
 
-    local whatsNewRow = pages:Row("general", 1, L["What's New After Updates:"],
+    -- Off, Show or Show With Motion in one box (the two boxes it had).
+    local afterRow = pages:Row("all", 2, L["After Updates:"],
         L["Opens What's New the first time you play after an update."])
-    controls.whatsNewPopup = Widgets.CreateCheckbox(whatsNewRow, L["On"], function(checked)
-        ns.WhatsNew:SetOn(checked)
-    end, true)
-    controls.whatsNewPopup:SetPoint("TOPLEFT", CONTROL_X, -2)
-
-    local whatsNewMotionRow = pages:Row("general", 1, L["What's New Motion:"], nil)
-    controls.whatsNewMotion = Widgets.CreateCheckbox(whatsNewMotionRow, L["On"], function(checked)
-        ns.WhatsNew:SetMotionOn(checked)
-    end, true)
-    controls.whatsNewMotion:SetPoint("TOPLEFT", CONTROL_X, -2)
+    controls.whatsNewAfter = ns.SettingsPages.AfterUpdatesControl(afterRow, CONTROL_X,
+        function() return ns.WhatsNew end)
 
     -- The chat-only commands (help, chat, stats, data, list) have no button
     -- here: they are typed only (the owner, 2026-10-15).
@@ -1815,21 +2386,80 @@ function SettingsUI:Refresh()
         button:SetLabelColor(button.percent == tallyPercent and "good" or nil)
     end
     controls.sisters:SetChecked(ns.SisterNote:IsOn())
-    controls.whatsNewPopup:SetChecked(ns.WhatsNew:IsOn())
-    controls.whatsNewMotion:SetChecked(ns.WhatsNew:IsMotionOn())
+    controls.whatsNewAfter:Sync()
     controls.share:SetChecked(db.shareData == true)
     controls.shareNames:SetText(db.shareNames or "")
     controls.shareGuild:SetChecked(db.shareGuild == true)
+    controls.sharedChatNotice:SetChecked(db.sharedChatNotice == true)
     controls.shareStatus:SetText(ns.Share:Status() or "")
     controls.guildStatus:SetText(ns.GuildShare:Status() or "")
     if controls.shareDrops then controls.shareDrops:SetChecked(db.shareDrops == true) end
     controls.markersWorld:SetChecked(db.markersWorld ~= false)
     controls.markersMinimap:SetChecked(db.markersMinimap ~= false)
+    for index, size in ipairs(ns.MapMarkers.SIZES) do
+        if size == ns.MapMarkers.Size() then controls.markerSize:SetValue(index, true) end
+    end
     if controls.mapButton then controls.mapButton:SetChecked(db.mapButton ~= false) end
     controls.markersMine:SetChecked(db.markersMyProfessions ~= false)
+    if controls.rarePins then
+        controls.rarePins:SetChecked(ns.Rares.PinsOn("rare"))
+        controls.treasurePins:SetChecked(ns.Rares.PinsOn("treasure"))
+        controls.rareSound:SetChecked(ns.Rares.SoundOn())
+    end
+    if controls.farmHud then
+        controls.farmHud:SetChecked(ns.FarmHUD.IsOn())
+        controls.farmHudTurn:SetChecked(ns.FarmHUD.TurnsWithYou())
+        for index, size in ipairs(ns.FarmHUD.SIZES) do
+            if size == ns.FarmHUD.Size() then controls.farmHudSize:SetValue(index, true) end
+        end
+    end
     controls.heatWorld:SetChecked(db.heatWorld == true)
     controls.heatMinimap:SetChecked(db.heatMinimap == true)
     controls.heatLevel:SetValue(ns.Heat:Level(), true)
+    if controls.gatherRoute and ns.GatherRoute then
+        local routeOn = ns.GatherRoute.IsOn()
+        controls.gatherRoute:SetChecked(routeOn)
+        controls.gatherRouteZoneOnly:SetChecked(ns.GatherRoute.ZoneOnly())
+        controls.gatherRouteDraw:SetChecked(ns.GatherRoute.DrawsOnMaps())
+        controls.gatherRouteZoneOnly:SetDisabled(not routeOn)
+        controls.gatherRouteDraw:SetDisabled(not routeOn)
+        if controls.routeWindow and ns.RouteWindow then
+            controls.routeWindow:SetChecked(ns.RouteWindow.IsOn())
+            controls.routeWindow:SetDisabled(not routeOn)
+        end
+    end
+    if controls.zoneBoard and ns.ZoneBoard then
+        local zoneOn = ns.ZoneBoard.IsOn()
+        controls.zoneBoard:SetChecked(zoneOn)
+        controls.zoneBoardBanner:SetChecked(ns.ZoneBoard.BannerOn())
+        controls.zoneBoardBanner:SetDisabled(not zoneOn)
+        local target = ns.ZoneBoardTarget
+        if target and controls.zoneBoardTarget then
+            local targetOn = target.IsOn()
+            controls.zoneBoardTarget:SetChecked(targetOn)
+            controls.zoneBoardTarget:SetDisabled(not zoneOn)
+            controls.zoneBoardSkull:SetChecked(target.SkullOn())
+            controls.zoneBoardSkull:SetDisabled(not (zoneOn and targetOn))
+            controls.zoneBoardPing:SetChecked(target.PingOn())
+            controls.zoneBoardPing:SetDisabled(not (zoneOn and targetOn and target.CanPing()))
+            if controls.zoneBoardAlertSound then
+                controls.zoneBoardAlertSound:SetChecked(target.SoundOn())
+                controls.zoneBoardAlertSound:SetDisabled(not (zoneOn and targetOn))
+            end
+            local chat = controls.zoneBoardAlertChat
+            if chat then
+                chat:SetValue(target.ChatIndex(), true)
+                if chat.SetEnabled then chat:SetEnabled(zoneOn and targetOn) end
+            end
+        end
+        if controls.zoneBoardFaces and ns.MobFaces then
+            controls.zoneBoardFaces:SetChecked(ns.MobFaces.IsOn())
+            controls.zoneBoardFaces:SetDisabled(not zoneOn)
+        end
+        if controls.zoneBoardShow and controls.zoneBoardShow.SetEnabled then
+            controls.zoneBoardShow:SetEnabled(zoneOn)
+        end
+    end
     controls.nodeSparkle:SetChecked(db.nodeSparkle ~= false)
     controls.sparkleStyle:SetValue(ns.NodeSparkle:Style() == "sparkles" and 1 or 2, true)
     controls.nodeSparkleHideIcon:SetChecked(db.nodeSparkleHideIcon ~= false)
@@ -1893,8 +2523,9 @@ function SettingsUI:Refresh()
     end
     controls.worldDrops:SetChecked(db.worldDrops ~= false)
     controls.rankingsOutside:SetChecked(db.rankingsOutside == true)
-    controls.rankingsSkipUncommon:SetChecked(db.rankingsSkipUncommon == true)
+    controls.rankingsExclude:SetValue(ns.Rankings.Exclude())
     controls.rankingsVendorOnly:SetChecked(db.rankingsVendorOnly == true)
+    if controls.rankingsNearLevel then controls.rankingsNearLevel:SetChecked(db.rankingsNearLevel == true) end
     controls.trashCan:SetChecked(db.trashCan ~= false)
     controls.openNote:SetChecked(db.openNote ~= false)
     controls.lootFeed:SetChecked(db.lootFeed == true)
@@ -1915,9 +2546,15 @@ function SettingsUI:Refresh()
     controls.tracker:SetChecked(not db.trackerHidden)
     controls.dodgeGroup:SetChecked(db.trackerDodgeGroup ~= false)
     controls.keepPanel:SetChecked(db.keepPanel == true)
+    controls.savedFarms:SetChecked(db.savedFarms ~= false)
+    controls.lastFarmOnSearch:SetChecked(db.lastFarmOnSearch ~= false)
+    controls.lastFarmOnSearch:SetDisabled(db.savedFarms == false)
     controls.sessionTimer:SetChecked(db.sessionTimer == true)
     controls.sessionTimerAutoPause:SetChecked(db.sessionTimerAutoPause ~= false)
     controls.sessionTimerAutoPause:SetDisabled(db.sessionTimer ~= true)
+    controls.runGraph:SetChecked(db.runGraph ~= false)
+    controls.recapStays:SetChecked(db.recapStays ~= false)
+    controls.searchNames:SetChecked(db.searchNames ~= false)
     controls.seeThrough:SetValue(db.trackerSeeThrough == true and ns.TrackerUI:SeeThroughLevel() or 0, true)
     controls.goalsSeeThrough:SetValue(ns.SeeThrough:Level("goals"), true)
     controls.goalSpotsSeeThrough:SetValue(ns.SeeThrough:Level("places"), true)
@@ -1925,6 +2562,8 @@ function SettingsUI:Refresh()
     controls.recapSeeThrough:SetValue(ns.SeeThrough:Level("recap"), true)
     controls.xpBarSeeThrough:SetValue(ns.SeeThrough:Level("xpbar"), true)
     controls.lootFeedSeeThrough:SetValue(ns.SeeThrough:Level("lootfeed"), true)
+    controls.routeWindowSeeThrough:SetValue(ns.SeeThrough:Level("route"), true)
+    controls.zoneBoardSeeThrough:SetValue(ns.SeeThrough:Level("zoneboard"), true)
     controls.report:SetChecked(db.trackerReport == true)
     controls.celebrate:SetChecked(db.trackerCelebrate ~= false)
 
@@ -1937,6 +2576,7 @@ function SettingsUI:Refresh()
     end
     controls.rareSound:SetChecked(ns.TrackerFX.RareSoundOn())
     controls.muteSounds:SetChecked(ns.Muted and ns.Muted() or false)
+    controls.muteSoundsHere:SetChecked(ns.Muted and ns.Muted() or false)
     if ns.RankUp then
         controls.rankUp:SetChecked(ns.RankUp.On())
         controls.rankUpSound:SetChecked(ns.RankUp.SoundOn())
@@ -1951,13 +2591,23 @@ function SettingsUI:Refresh()
         controls.xpBarHideGame:SetChecked(ns.XPBarUI.HidesGame())
     end
     controls.textSize:Sync()
+    if controls.lookFont then
+        controls.lookFont:Sync()
+        controls.lookColors:Sync()
+        controls.lookFold:Sync()
+    end
     controls.windowStyle:Sync()
     controls.combineButtons:SetChecked(not ns.SharedMinimap or ns.SharedMinimap.Combined())
     if controls.oneWindow then
         local One = ns.FarmerTabs and ns.FarmerTabs.One()
         controls.oneWindow:SetChecked(One ~= nil and One.On() == true)
+        -- In the one window, All Addons is behind its gear, not on the switch.
+        if self.pages.SetHidden then self.pages:SetHidden("all", One ~= nil and One.On() == true) end
     end
     if controls.snapPanels then controls.snapPanels:SetChecked(not ns.PanelSnap or ns.PanelSnap:IsOn()) end
+    if controls.panelStyle and ns.PanelStyle then controls.panelStyle:SetValue(ns.PanelStyle:Index(), true) end
+    if controls.trackerSlimBar and ns.SlimBar then controls.trackerSlimBar:SetValue(ns.SlimBar:Index(), true) end
+    if controls.dockMap then controls.dockMap:SetChecked(ns.MapDock and ns.MapDock:IsOn() or false) end
 
     local usable = ns.Harvest:Capabilities().usable
 
@@ -2057,6 +2707,12 @@ function SettingsUI:Show()
 end
 
 --- A tab under Settings was clicked: another opens the main window here.
+--- Open Settings on the All Addons page (the one window's gear).
+function SettingsUI:ShowAllAddons()
+    self:Show()
+    if self.pages then self.pages:Show("all") end
+end
+
 function SettingsUI:OpenTab(key)
     if key == "settings" then return end
     if not ns.UI then return end
@@ -2167,6 +2823,7 @@ function SettingsUI:OnEnable()
     -- Sizes are saved, so put them back before anything is seen.
     self:ApplyWindowScale()
     self:ApplyTrackerScale()
+    self:SayRestored()
 
     local ok, err = pcall(self.RegisterGameOptions, self)
     if not ok then
@@ -2224,6 +2881,7 @@ function SettingsUI:SetMuteSounds(on)
         ns.db.muteSoundsAt = at
     end
     if self.controls and self.controls.muteSounds then self.controls.muteSounds:SetChecked(on) end
+    if self.controls and self.controls.muteSoundsHere then self.controls.muteSoundsHere:SetChecked(on) end
 end
 
 ns.RegisterCommand("mute", L["turn every Blackthornes sound off or back on (on/off)"], function(rest)
@@ -2244,3 +2902,12 @@ ns.RegisterCommand("windows", L["put every Blackthornes window back where it sta
         ns.Print(L["Type /farm windows reset to put every window back in its first spot."])
     end
 end)
+
+ns.RegisterCommand("move", L["show every Farmer piece at once to drag into place"], function()
+    if ns.MoveWindows then ns.MoveWindows:Toggle() end
+end)
+
+-- Kept folded through a /reload, its round button opens it (UI/FoldWindow.lua).
+if ns.FoldWindow and ns.FoldWindow.Opener then
+    ns.FoldWindow:Opener("Settings", { open = function() SettingsUI:Show() end })
+end

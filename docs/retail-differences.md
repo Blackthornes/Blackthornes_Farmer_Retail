@@ -56,9 +56,15 @@ the same PR, and every catch-up PR moves the baseline line.
     `UI/GatherToCap.lua`) and the Fishing window (`UI/FishingBar.lua`:
     Classic lures on a main-hand pole; Retail fishing differs), with One
     Key Fishing (`UI/OneKeyFishing.lua`) and the Fishing Panel
-    (`UI/FishingPanel.lua`), both built on it. `Bindings.xml` (One Key
-    Fishing's key; the game reads it by itself, not through the TOC) is
-    left out of the zip in `.pkgmeta`.
+    (`UI/FishingPanel.lua`), both built on it.
+  - Forever's own world (fifth catch-up, Forever 1.39.1): Rares and
+    Treasures (`Data/Data_Rares.lua`, `Logic/Rares.lua`, `UI/RaresView.lua`,
+    `UI/RarePins.lua`; Forever's rare mobs and chests) and
+    `Data/Data_KnownDrops.lua` (Forever's extra drops for the search).
+- `Bindings.xml` ships (the game reads it by itself, not through the TOC):
+  the window key and the Farm HUD key. Retail's copy has no One Key
+  Fishing line (`CLICK BlackthornesFarmerFishKey`). **Keep Retail** for
+  that line; take Forever's new keys.
 - Listed in the Retail TOC only: `Logic/RoadToMax.lua`, `UI/RoadToMax.lua`
   (section 6), where Forever lists Gather to cap.
 
@@ -86,9 +92,23 @@ So the addon loads and logs in without them (checked by
   Panel:" rows and their `Refresh` lines only `if ns.FishingBar`,
   `ns.OneKeyFishing`, `ns.FishingPanel`.
 
+- Rares (fifth catch-up): `UI/Settings.lua`'s three Rares rows only
+  `if ns.Rares`; `UI/MapToggle.lua`'s two Rares kinds only `ns.Rares and`;
+  `Logic/RoadToMax.lua` (Retail only) takes the "rares" and "treasures"
+  chips out of `Grinding.GIVES`.
+- Gather Route (fifth catch-up): `GatherRoute.LevelingAllowed()` is
+  `ns.GatherToCap ~= nil`, so Leveling Mode, the train line and the
+  skill foot line hide on Retail (`Leveling`, `Tier`, `TrainInfo`,
+  `FootText` guard it; the Grind page tick and `RouteWindow`'s tick hide).
+  `UI/RouteMap.lua` falls back to `MapMarkers:WorldView()` and
+  `MapMarkers.BaseLevel` without `ns.TravelMap`, so the route still draws
+  on the world map. `UI/Settings.lua`'s Windows table "Fishing Panel:" line
+  only `if ns.FishingPanel`.
+
 **Sync rule: Blend.** Take Forever's change, and keep each guard. A new
-Forever row, command or call into Contribute, Legacy, Travel or GatherToCap
-gets the same `if ns.X` guard here.
+Forever row, command or call into Contribute, Legacy, Travel, TravelMap,
+GatherToCap, Rares or the fishing files gets the same `if ns.X` guard
+here.
 
 ## 3. Area loot counts every corpse (PR #4)
 
@@ -439,3 +459,14 @@ can be added to `FOLLOW_ME` once their sound IDs are seen in game.
 
 **Sync rule: Keep Retail** for `FallbackRace` and its call; take Forever's
 other changes.
+
+## 20. Gather Route on Retail (fifth catch-up)
+
+`Logic/GatherRoute.lua` `GatherRoute:SpotsByMap`: a spot whose node is a
+mob's name (`Gathering:IsCreatureName`, herbs or ore off a corpse, section
+6b) is left out of the route, as the map pins leave it out.
+`UI/MapMarkers.lua` `MapMarkers:SpotItem(spot)`: Forever's call for the
+route rows' icon, written for Retail's spots (items by name, so the ID
+comes from `Value:ItemID`). Tested in `tools/test_retail.lua`.
+
+**Sync rule: Keep Retail** for both; take Forever's other changes.

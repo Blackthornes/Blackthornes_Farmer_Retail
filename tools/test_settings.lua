@@ -93,6 +93,16 @@ suite.check("the tally box writes the /farm tracker setting", ns.db.trackerHidde
 Toggle(controls.tracker)
 suite.check("and back", ns.db.trackerHidden == false)
 
+-- Marker Size on the Map page (the owner said build it, 2026-11-17).
+suite.check("Marker Size shows Normal", controls.markerSize:GetValue() == 2)
+controls.markerSize:Pick(1)
+suite.check("picking Small writes the /farm markers size setting", ns.db.markerSize == "small")
+ns.HandleSlash("markers size large")
+SettingsUI:Refresh()
+suite.check("and the row follows the command", controls.markerSize:GetValue() == 3)
+controls.markerSize:Pick(2)
+suite.check("Normal saves nothing", ns.db.markerSize == nil)
+
 -- Debug and the checks are typed only (the owner, 2026-10-23).
 suite.check("there is no debug box", controls.debug == nil)
 suite.check("nor a check button", controls.arrowCheck == nil and controls.sparkleCheck == nil
@@ -144,16 +154,16 @@ suite.check("and back", ns.Goals:CountsBank() == false)
 local pages = SettingsUI.pages
 suite.check("it opens on the first page", pages.shown == "tally", pages.shown)
 suite.check("with the kill rows showing", pages.pages.tally.content:IsShown()
-    and not pages.pages.general.content:IsShown())
-suite.check("General sits just before About, six pages in all",
-    #pages.defs == 6 and pages.defs[5].key == "general" and pages.defs[6].key == "about")
+    and not pages.pages.panels.content:IsShown())
+suite.check("All Addons sits just before About, ten pages in all",
+    #pages.defs == 10 and pages.defs[9].key == "all" and pages.defs[10].key == "about")
 local tallyPart, generalPart
 for _, part in ipairs(pages.switch) do
     if part.key == "tally" then tallyPart = part end
-    if part.key == "general" then generalPart = part end
+    if part.key == "panels" then generalPart = part end
 end
 generalPart.button:GetScript("OnClick")(generalPart.button)
-suite.check("a click on the switch shows that page", pages.pages.general.content:IsShown()
+suite.check("a click on the switch shows that page", pages.pages.panels.content:IsShown()
     and not pages.pages.tally.content:IsShown())
 tallyPart.button:GetScript("OnClick")(tallyPart.button)
 suite.check("and the page is remembered", ns.db.settingsPage == "tally")
@@ -179,15 +189,16 @@ suite.check("and the window grows to fit them", SettingsUI.frame:GetHeight() > b
 pages.describe:GetScript("OnClick")(pages.describe)
 suite.check("unticked, the window goes back", SettingsUI.frame:GetHeight() == before)
 
--- The kill tally's size buttons sit under its stepper, over its words.
+-- The kill tally's size buttons sit under its stepper, then Full Panel or
+-- Slim Bar (2026-11-26), over its words.
 local sizeRow = controls.trackerScale._parent
-suite.check("the tally size row makes room for its buttons", sizeRow.compactHeight == 48
-    and sizeRow.hint._point[3] == -48, sizeRow.compactHeight)
+suite.check("the tally size row makes room for its buttons", sizeRow.compactHeight == 74
+    and sizeRow.hint._point[3] == -74, sizeRow.compactHeight)
 
 -- Find a setting.
 pages.find:SetText("tomtom")
 pages:Search("tomtom")
-suite.check("the search shows the page that has it", pages.shown == "map", pages.shown)
+suite.check("the search shows the page that has it", pages.shown == "goals", pages.shown)
 local lit = 0
 for _, entry in ipairs(pages.searchables) do
     if entry.glow:IsShown() then lit = lit + 1 end
@@ -232,7 +243,10 @@ local buttons = {
     xpBarTry = "xpbar try",
     topFarmTry = "topfarm test",
     lootFeedMove = "lootfeed move",
+    moveWindows = "move",
     lootFeedReset = "lootfeed reset",
+    routeWindowReset = "routewindow reset",
+    zoneBoardShow = "zone", zoneBoardReset = "zone reset",
     xpBarReset = "xpbar reset",
     statsTab = "charts",
     killGoal = "killgoal", killGoalSummary = "killgoal summary",
@@ -265,7 +279,8 @@ end
 local covered = {
     settings = true, tracker = true, worlddrops = true, report = true, celebrate = true,
     raresound = true, voice = true, timer = true, effects = true, markers = true, heat = true, tooltip = true, killcount = true, sparkle = true, lootbeacon = true, questcount = true, plates = true, numbers = true,
-    seethrough = true, transparent = true, arrow = true, openbutton = true, fishbar = true, fishpanel = true, grind = true, trash = true, opennote = true, bagsfull = true, mute = true, export = true, sisters = true, skinning = true, hide = true, unhide = true,
+    seethrough = true, transparent = true, arrow = true, openbutton = true, fishbar = true, fishpanel = true, grind = true, trash = true, opennote = true, bagsfull = true, mute = true, export = true, sisters = true, skinning = true, hide = true, unhide = true, route = true,
+    farms = true, ["repeat"] = true, hud = true,
 }
 for _, command in pairs(buttons) do covered[command:match("^(%S*)")] = true end
 -- Chat-only commands are typed only (the owner, 2026-10-15): the ones that
@@ -496,6 +511,37 @@ do
 end
 
 --------------------------------------------------------------------------------
+-- The switch never runs under the search box (2026-11-17)
+--------------------------------------------------------------------------------
+
+-- Seen in game in Tradeskills: the last page name was drawn on the search
+-- box. Laid into a window narrower than the bar asked for, the switch lays
+-- itself out again at the bar's real width.
+do
+    local pages = SettingsUI.pages
+    local bar = pages.bar
+    local before = pages.lines or 1
+    local wide = pages.need[1]
+    bar:SetWidth(420)
+    bar:GetScript("OnSizeChanged")(bar)
+    local room = 420 - pages.opts.padding * 2 - pages:ToolsWidth()
+    local right, line, clear = 0, 0, true
+    for _, part in ipairs(pages.switch) do
+        if part.button:IsShown() then
+            local _, relativeTo, _, x = part.button:GetPoint()
+            if relativeTo == bar then line, right = line + 1, 0 else right = right + x end
+            right = right + part.button:GetWidth()
+            if line == 1 and right > room then clear = false end
+        end
+    end
+    suite.check("a narrow bar keeps the switch clear of the search box", clear)
+    suite.check("by putting the rest on more lines", (pages.lines or 1) > before, pages.lines)
+    bar:SetWidth(wide)
+    bar:GetScript("OnSizeChanged")(bar)
+    suite.check("and back to as many lines as before at the full width", (pages.lines or 1) == before, pages.lines)
+end
+
+--------------------------------------------------------------------------------
 -- Even +/- boxes and no empty strip on the right (2026-10-22)
 --------------------------------------------------------------------------------
 
@@ -512,7 +558,9 @@ do
     local seen = {}
     for _, control in pairs(SettingsUI.controls) do
         if type(control) == "table" and control.SetValue and control.GetWidth
-            and rawget(control, "value") ~= nil and not seen[control] then
+            and rawget(control, "value") ~= nil and not seen[control]
+            -- A pick bar is as wide as its words (Widgets.CreatePickBar).
+            and not rawget(control, "isPickBar") then
             seen[control] = true
             count = count + 1
             widths[math.floor(control:GetWidth() + 0.5)] = true
