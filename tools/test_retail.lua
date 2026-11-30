@@ -84,4 +84,49 @@ suite.check("/farm arrow route answers without Guide Me", routed, whyRoute)
 suite.check("the arrow's help names no route", not ns.commands.arrow.usage:find("route"),
     ns.commands.arrow.usage)
 
+-- Forever's catch-up to 1.39.1 (2026-11-30): Rares and Treasures stay out,
+-- and the Gather Route runs without Gather to cap or Guide Me.
+suite.check("no Rares and Treasures", ns.Rares == nil and ns.RaresView == nil and ns.RarePins == nil)
+local chips = {}
+for _, entry in ipairs(ns.Grinding.GIVES) do chips[entry.key] = true end
+suite.check("the Grind tab has no Rares or Treasures chip", not chips.rares and not chips.treasures)
+local kinds = {}
+for _, kind in ipairs(ns.MapToggle.Kinds()) do kinds[kind.key] = true end
+suite.check("the map gem names no rares or treasures", not kinds.rarePins and not kinds.treasurePins
+    and kinds.markersWorld)
+
+local GatherRoute = ns.GatherRoute
+suite.check("Leveling Mode hides without Gather to cap", GatherRoute.LevelingAllowed() == false)
+GatherRoute.page = "herb"
+ns.db.grindRouteLeveling = { herbs = true }
+suite.check("and is never on", GatherRoute.LevelingOn() == false)
+local trained, train = pcall(GatherRoute.TrainText)
+suite.check("no train line, and no error", trained and train == nil, train)
+local footed, foot = pcall(GatherRoute.FootText,
+    { nextStop = { n = 1 }, stops = { {} }, leveling = true, loopSeconds = 60 })
+suite.check("the foot line counts stops", footed and foot:find("Stop 1 of 1", 1, true) ~= nil, foot)
+suite.check("a spot's colour needs no skill ladder", GatherRoute.Tier({ node = "Peacebloom" }, 100) == 3)
+
+local realSpots = ns.Gathering.Spots
+local realName = ns.Gathering.IsCreatureName
+ns.Gathering.IsCreatureName = function(_, node) return node == "Mossy Hulk" end
+ns.Gathering.Spots = function()
+    return { { map = 1, x = 0.5, y = 0.5, kind = "herb", node = "Peacebloom" },
+        { map = 1, x = 0.6, y = 0.6, kind = "herb", node = "Mossy Hulk" } }
+end
+local byMap = GatherRoute:SpotsByMap({ herb = true })
+suite.check("the route leaves out herbs off a corpse", byMap[1] and #byMap[1] == 1, byMap[1] and #byMap[1])
+ns.Gathering.Spots, ns.Gathering.IsCreatureName = realSpots, realName
+
+ns.RouteWindow:SetOn(true)
+local realRunning = GatherRoute.Running
+GatherRoute.Running = function() return true end
+local shown, whyShown = pcall(function() ns.RouteWindow:Refresh() end)
+suite.check("the Route Window draws without Leveling Mode", shown, whyShown)
+suite.check("its Leveling Mode tick is hidden",
+    not (ns.RouteWindow.leveling and ns.RouteWindow.leveling:IsShown()))
+GatherRoute.Running = realRunning
+GatherRoute.page = nil
+ns.db.grindRouteLeveling = nil
+
 suite.done()

@@ -115,8 +115,19 @@ local function CopyNumber(value)
     return number
 end
 
+--- True for a value the game keeps from addons (a dungeon's secret guid).
+--- Its type says "string" and joining it works, but indexing raises, so it
+--- is asked about before anything else touches it.
+local function IsSecret(value)
+    local test = _G.issecretvalue
+    if type(test) ~= "function" then return false end
+    local ok, secret = pcall(test, value)
+    return not ok or secret == true
+end
+
 --- A plain string copy of `value`, or nil if this client will not let us read it.
 local function Readable(value)
+    if IsSecret(value) then return nil end
     local kind = type(value)
 
     -- A number would concatenate cleanly below and is not a name, so it is
@@ -128,13 +139,14 @@ local function Readable(value)
 
     -- type() answers safely for a secret value and for nil alike, which is why
     -- the check out here is a type check and not a comparison.
-    if not ok or type(copy) ~= "string" then return nil end
+    if not ok or type(copy) ~= "string" or IsSecret(copy) then return nil end
 
     return copy
 end
 
 --- `value` as a plain number, or nil if this client will not let us read it.
 local function ReadableNumber(value)
+    if IsSecret(value) then return nil end
     local kind = type(value)
 
     -- "12" would coerce to 12 in the arithmetic below, and a level that
@@ -151,6 +163,7 @@ end
 -- The kill tracker reads the same loot window and the same target, so it reads
 -- them through the same two doors.
 Harvest.Readable = Readable
+Harvest.IsSecret = IsSecret
 Harvest.ReadableNumber = ReadableNumber
 
 --- Is the tooltip showing a unit or an item, rather than a world object such
@@ -515,8 +528,9 @@ end
 --- The mob ID in a creature's guid ("Creature-0-4621-389-76516-11320-..."
 --- is 11320), or nil for anything else.
 function Harvest.NpcID(guid)
-    if type(guid) ~= "string" then return nil end
-    local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    if type(guid) ~= "string" or IsSecret(guid) then return nil end
+    local ok, kind, id = pcall(string.match, guid, "^(%a+)%-[^%-]+%-[^%-]+%-[^%-]+%-[^%-]+%-(%d+)%-")
+    if not ok then return nil end
     if kind ~= "Creature" and kind ~= "Vehicle" then return nil end
     return tonumber(id)
 end
@@ -753,12 +767,21 @@ function Harvest:NoteUnit(unit)
     -- A mob Forever added: its name, for where the game hides it.
     local npcID = Harvest.NpcID(guid)
     if npcID then self:KeepName(npcID, name) end
+    -- Its ID by name, for its face on the Zone Board (UI/MobFaces.lua).
+    if npcID and ns.MobFaces then ns.MobFaces:Note(name, npcID) end
 
     local level
     if UnitLevel then
         local gotLevel, unitLevel = pcall(UnitLevel, unit)
         local number = gotLevel and ReadableNumber(unitLevel) or nil
         if number and number > 0 then level = number end
+    end
+
+    -- A corpse already opened, now walking about: a new mob with the old
+    -- one's guid, as a respawn can be since Forever 1.60.1 scrambled the
+    -- spawn part. It is let go, so its kill counts.
+    if self.opened[guid] or self.shown[guid] or (ns.Tracker and ns.Tracker:Remembers(guid)) then
+        if Harvest.AliveNow(unit) then self:Reborn(guid) end
     end
 
     -- Seen alive this session: once it is, it stays so after it dies.
@@ -780,6 +803,24 @@ function Harvest:NoteUnit(unit)
 
     -- Its creature type, for the Grind tab (Logic/Grinding.lua).
     if ns.Grinding then ns.Grinding:Learn(unit, name) end
+    -- Rares, bosses and town guards, left off the Zone Board.
+    if ns.ZoneBoard then ns.ZoneBoard:Learn(unit, name) end
+end
+
+--- Does the client plainly say `unit` is alive? Anything unreadable is no.
+function Harvest.AliveNow(unit)
+    if not UnitIsDead then return false end
+    local gotDead, dead = pcall(UnitIsDead, unit)
+    local readable, living = pcall(function() return gotDead and dead == false end)
+    return readable and living == true
+end
+
+--- Forget that `guid`'s corpse was opened or shown: a mob of that guid is
+--- alive again. Session memory only; nothing saved changes.
+function Harvest:Reborn(guid)
+    self.opened[guid] = nil
+    self.shown[guid] = nil
+    if ns.Tracker and ns.Tracker.Reborn then ns.Tracker:Reborn(guid) end
 end
 
 function Harvest:KnownUnit(guid)

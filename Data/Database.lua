@@ -514,8 +514,21 @@ end
 
 --- The client's name for `item`, where it differs from the data's; nil
 --- otherwise. Read from what is kept, never from the client.
+---
+--- The search shows a copy of an item you found somewhere the data does
+--- not list (Search:WithYourSpots), so a copy of the data's item, same
+--- name and ID, has the item's client name too. Without it a German
+--- player who had looted Wool Cloth off a mob the data never named could
+--- not find "Wollstoff" (2026-11-20).
 function DB:ClientName(item)
-    return item and self.clientNameOf[item] or nil
+    if type(item) ~= "table" then return nil end
+    local name = self.clientNameOf[item]
+    if name or not item.id or not next(self.clientNameOf) then return name end
+    local own = self:ByID()[item.id]
+    if own and own ~= item and own.name == item.name then
+        return self.clientNameOf[own]
+    end
+    return nil
 end
 
 function DB:CountItems()
@@ -523,10 +536,15 @@ function DB:CountItems()
 end
 
 function DB:CountSources()
+    -- Asked by every Grind list draw; counted again only after a source or
+    -- item is added or taken out (each moves `changes`).
+    local changes = self.changes or 0
+    if self.sourceCount and self.sourceCountAt == changes then return self.sourceCount end
     local total = 0
     for _, key in ipairs(self.order) do
         total = total + #self.items[key].sources
     end
+    self.sourceCount, self.sourceCountAt = total, changes
     return total
 end
 

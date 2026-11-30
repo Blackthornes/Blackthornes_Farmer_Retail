@@ -94,10 +94,32 @@ function Arrow.IsOn()
     return ns.db ~= nil and ns.db.arrowShown == true
 end
 
+
+--- Take off the gold map marker (UI/SpotMarker.lua) laid with this arrow,
+--- so nothing is left behind once the arrow is put away. A marker laid by
+--- something else stays.
+local function ClearMarker(arrow)
+    local marker = ns.SpotMarker
+    if marker and type(marker.current) == "table" and marker.current.arrow == arrow then
+        pcall(marker.Clear, marker)
+    end
+end
+
 function Arrow:SetOn(on)
     ns.db.arrowShown = on and true or false
     -- The player put it away: a new goal never turns it on again.
     if not on then ns.db.arrowTurnedOff = true end
+    if not on then
+        -- Put away: it cancels what it was tracking, the picked spot, zone
+        -- or Grind camp and which goal to follow, and the map marker laid
+        -- with it (the owner, 2026-11-29). Your goals stay.
+        self.grind, self.pinned, self.pinnedZone, self.choice, self.index = nil, nil, nil, nil, 1
+        if type(ns.db.arrowFollow) == "table" and ns.Goals and ns.Goals.Owner then
+            local okOwner, owner = pcall(ns.Goals.Owner, ns.Goals)
+            if okOwner and owner then ns.db.arrowFollow[owner] = nil end
+        end
+        ClearMarker(self)
+    end
     -- Turned on, it goes over any other Blackthornes arrow (UI/Arrow.lua).
     if on and ns.ArrowUI and ns.ArrowUI.Claim then ns.ArrowUI:Claim() end
     self:Changed(true)
@@ -156,6 +178,7 @@ function Arrow:Follow(item)
     self.grind = nil
     if ns.ArrowUI and ns.ArrowUI.Claim then ns.ArrowUI:Claim() end
     self.pinned = nil
+    self.pinnedZone = nil
     self.choice = nil
     self.index = 1
     self:Changed(true)
@@ -163,11 +186,13 @@ function Arrow:Follow(item)
 end
 
 --- Point at one place from the Where? panel: the goal for `item`, with
---- `spot` first in the list.
-function Arrow:Aim(item, spot)
+--- `spot` first in the list. `keepZone` (a saved farm's Zone and Mob) also
+--- keeps the places after it to that spot's zone.
+function Arrow:Aim(item, spot, keepZone)
     if not self:Follow(item) then return false end
     if type(spot) == "table" then
         self.pinned = { name = spot.name, zone = spot.zone }
+        if keepZone and type(spot.zone) == "string" and spot.zone ~= "" then self.pinnedZone = spot.zone end
     end
     if not Arrow.IsOn() then
         self:SetOn(true)
@@ -175,6 +200,33 @@ function Arrow:Aim(item, spot)
     end
     self:Changed(true)
     return true
+end
+
+--- Farm a whole zone (a saved farm on Any Mob): the goal for `item`, with
+--- only the places in `zone` while it has any, nearest first. Moving on
+--- (right-click, or a spot checked) stays in the zone.
+function Arrow:AimZone(item, zone)
+    if not self:Follow(item) then return false end
+    self.pinnedZone = type(zone) == "string" and zone ~= "" and zone or nil
+    if not Arrow.IsOn() then
+        self:SetOn(true)
+        ns.Print(L["goal arrow on. To hide it, type /farm arrow off or use the settings page."])
+    end
+    self:Changed(true)
+    return true
+end
+
+--- Is `target` in `zone`? A place from the data by its zone's name, one of
+--- your own spots by its map.
+function Arrow:InZone(target, zone, here)
+    if type(zone) ~= "string" then return false end
+    local want = ns.Spots.ZoneOf(zone)
+    if target.zone then return ns.Spots.ZoneOf(target.zone) == want end
+    if target.map then
+        local map = self:ZoneMap(want or zone, here)
+        return map ~= nil and map == target.map
+    end
+    return false
 end
 
 --------------------------------------------------------------------------------
@@ -190,6 +242,7 @@ function Arrow:Grind(camp)
     if type(camp) ~= "table" or type(camp.zone) ~= "string" then return false end
     self.grind = camp
     self.pinned, self.choice, self.index = nil, nil, 1
+    self.pinnedZone = nil
     if ns.ArrowUI and ns.ArrowUI.Claim then ns.ArrowUI:Claim() end
     if not Arrow.IsOn() then
         self:SetOn(true)
@@ -673,26 +726,51 @@ function Arrow:Targets(item, here)
         return a.yards < b.yards
     end)
 
+    -- A farm of a whole zone keeps to that zone while it has a place.
+    local keep
+    if self.pinnedZone then
+        local zone = self.pinnedZone
+        for _, group in ipairs({ exact, areas, far }) do
+            for _, target in ipairs(group) do
+                if self:InZone(target, zone, here) then keep = function(t) return self:InZone(t, zone, here) end break end
+            end
+            if keep then break end
+        end
+    end
+
+    -- A place picked from the Where? panel (or a saved farm's mob) goes
+    -- first. Looked for before the list is cut to MAX_TARGETS, so a place
+    -- far down the ranking (another continent) still leads; a mob with no
+    -- place known yet points at its zone.
+    local first
+    local pinned = self.pinned
+    if pinned then
+        local want = ns.Spots.ZoneOf(pinned.zone) or pinned.zone
+        for _, group in ipairs({ exact, areas, far }) do
+            for _, target in ipairs(group) do
+                if target.name == pinned.name
+                    and (target.zone == pinned.zone or (target.zone and ns.Spots.ZoneOf(target.zone) == want)) then
+                    first = target
+                    break
+                end
+            end
+            if first then break end
+        end
+        if not first and type(pinned.name) == "string" and type(pinned.zone) == "string" then
+            first = self:SpotTarget({ name = pinned.name, zone = pinned.zone, kind = "mob" }, here, 1)
+        end
+    end
+
     local list = {}
+    if first then list[1] = first end
     local function Add(group)
         for _, target in ipairs(group) do
-            if #list < MAX_TARGETS then list[#list + 1] = target end
+            if #list < MAX_TARGETS and target ~= first and (not keep or keep(target)) then list[#list + 1] = target end
         end
     end
     Add(exact)
     Add(areas)
     Add(far)
-
-    -- A place picked from the Where? panel goes first.
-    if self.pinned then
-        for index, target in ipairs(list) do
-            if target.name == self.pinned.name and target.zone == self.pinned.zone then
-                table.remove(list, index)
-                table.insert(list, 1, target)
-                break
-            end
-        end
-    end
 
     return list
 end
@@ -1064,5 +1142,7 @@ ns.TravelHost = {
     Changed = function() Arrow:Changed() end,
     Refresh = function() if ns.ArrowUI and ns.ArrowUI.Refresh then ns.ArrowUI:Refresh() end end,
     State = function() return ns.ArrowUI and ns.ArrowUI.state end,
+    -- The step box (UI/TravelCard.lua) hangs under the dial.
+    Dial = function() return ns.ArrowUI end,
     Print = function(text) ns.Print(text) end,
 }

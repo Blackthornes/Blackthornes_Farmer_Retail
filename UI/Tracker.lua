@@ -697,15 +697,27 @@ function TrackerUI:Build()
     header:SetHeight(HEADER)
 
     Theme.HouseHeader(header)
+    -- The box, for Panel Style's Like Quest List (UI/PanelStyle.lua): the
+    -- header's fill, stripe, glow and sheen, taken before its words go on.
+    local chrome = ns.PanelStyle and ns.PanelStyle.Chrome(header) or {}
 
     local title = Theme.CreateLabel(header, "normal", "accent")
     title:SetPoint("LEFT", header, "TOPLEFT", PADDING + 4, -TITLE_LINE / 2)
     title:SetText(L["Kills & Loot"])
 
     -- The house panel header (2026-10-29): the fold gem left of the close
-    -- gem. Folded, the panel keeps its title bar only (session only).
+    -- gem. It folds the panel into a round button (UI/FoldWindow.lua,
+    -- 2026-11-22) with this session's kills under it.
     local gems = Widgets.CreatePanelGems(header, {
         onFold = function(folded) TrackerUI:SetFolded(folded) end,
+        round = {
+            frame = frame, key = "KillsAndLoot", title = L["Kills & Loot"],
+            pill = function() return TrackerUI:FoldedCount() end,
+            line = function() return TrackerUI:FoldedLine() end,
+            onToggle = function(folded)
+                if not folded then TrackerUI:Refresh() else TrackerUI:FollowGoals() end
+            end,
+        },
         onClose = function()
             ns.db.trackerHidden = true
             TrackerUI:Refresh()
@@ -786,11 +798,41 @@ function TrackerUI:Build()
     self:BuildGrip(frame)
     self:BuildSizeGrip(frame)
     self:BuildSeeThrough(frame)
+    self:BuildPanelStyle(frame, chrome)
+    -- Slim Bar (UI/SlimBar.lua): the mouse on the bar opens the list.
+    if ns.SlimBar then ns.SlimBar:Watch(self) end
 
     self:RestorePosition()
     frame:Hide()
 
     return frame
+end
+
+--- Hand the panel to Panel Style (UI/PanelStyle.lua): its box (the rim, the
+--- header, the rule and the tabs' edges), its heading and the buttons that
+--- show only under the mouse in the Like Quest List style.
+function TrackerUI:BuildPanelStyle(frame, chrome)
+    local PanelStyle = ns.PanelStyle
+    if not PanelStyle then return end
+    PanelStyle.Add(chrome, frame.borderTextures)
+    chrome[#chrome + 1] = self.rule
+    for _, tab in ipairs(self.tabs or {}) do PanelStyle.Add(chrome, tab.borderTextures) end
+    PanelStyle:Register("tracker", {
+        frame = frame,
+        chrome = chrome,
+        title = self.title,
+        lineParent = self.header,
+        lineRight = PADDING,
+        buttons = function()
+            local bar = TrackerUI.toolbar or {}
+            local gems = TrackerUI.gems or {}
+            return { gems.fold, gems.close, bar.sort, bar.clear, bar.zone }
+        end,
+        refresh = function()
+            TrackerUI:ApplySeeThrough()
+            if TrackerUI.frame and TrackerUI.frame:IsShown() then TrackerUI:Refresh() end
+        end,
+    })
 end
 
 --- A soft fade over one cut edge of the column, above the rows.
@@ -849,7 +891,7 @@ function TrackerUI:AddGlass(texture, floor)
     self.glassParts[#self.glassParts + 1] = { texture = texture, floor = floor or 0 }
     -- A line made while the panel is see-through starts that way.
     if self.glassShown and self.glassShown < 1 then
-        pcall(texture.SetAlpha, texture, math.max(self.glassShown, floor or 0))
+        pcall(texture.SetAlpha, texture, math.max(self.glassShown, self.glassBare and 0 or floor or 0))
     end
 end
 
@@ -857,7 +899,7 @@ end
 function TrackerUI:SetGlass(shown)
     self.glassShown = shown
     for _, part in ipairs(self.glassParts or {}) do
-        pcall(part.texture.SetAlpha, part.texture, math.max(shown, part.floor))
+        pcall(part.texture.SetAlpha, part.texture, math.max(shown, self.glassBare and 0 or part.floor))
     end
 end
 
@@ -919,6 +961,23 @@ end
 function TrackerUI:ApplySeeThrough()
     local frame, watch = self.frame, self.seeThroughWatch
     if not frame or not watch then return end
+
+    -- Like Quest List (UI/PanelStyle.lua): no glass at all, the mouse
+    -- brings none back, and every word keeps its shadow.
+    if ns.PanelStyle and ns.PanelStyle:IsQuest() then
+        watch:SetScript("OnUpdate", nil)
+        self.glassSolid = nil
+        self.glassBare = true
+        ns.Motion:Stop(GLASS, "seeThrough")
+        ns.Motion:SetValue(GLASS, "seeThrough", 0)
+        self:SetGlass(0)
+        ShadeAll(frame, true)
+        if self.fadeTop then self.fadeTop:Hide() end
+        if self.fadeBottom then self.fadeBottom:Hide() end
+        return
+    end
+    self.glassBare = nil
+
     local on = self:SeeThroughOn()
 
     ShadeAll(frame, on)
@@ -954,7 +1013,7 @@ function TrackerUI:SetSeeThroughLevel(level)
     level = tonumber(level)
     if not level or not TrackerUI.SEE_THROUGH_LEVELS[level] then return end
     ns.db.trackerSeeThroughLevel = level
-    if self:SeeThroughOn() then self:FadeGlass(self:MouseOnPanel()) end
+    if self:SeeThroughOn() and not self.glassBare then self:FadeGlass(self:MouseOnPanel()) end
 end
 
 --- How lit a tab is under the mouse, 0 to 1: its wash, and its name from
@@ -1157,6 +1216,13 @@ function TrackerUI:BuildToolbar(frame)
     bar.clear = TrackerUI.ClearButton(bar, CLEAR_WIDTH, 16)
     bar.clear:SetPoint("RIGHT", bar.sort, "LEFT", -4, 0)
 
+    -- The Zone Board (UI/ZoneBoard.lua), shown only while it is ticked.
+    bar.zone = Widgets.CreateButton(bar, L["Zone Board"], function()
+        if ns.ZoneBoardUI then ns.ZoneBoardUI:Toggle() end
+    end, { width = 60, height = 16 })
+    bar.zone:SetPoint("RIGHT", bar.clear, "LEFT", -4, 0)
+    bar.zone:Hide()
+
     self.toolbar = bar
 end
 
@@ -1261,7 +1327,13 @@ function TrackerUI:DrawToolbar()
 
     local sortWidth = tonumber(bar.sort:GetWidth()) or 60
     local clearWidth = bar.clear and (tonumber(bar.clear:GetWidth()) or CLEAR_WIDTH) + 4 or 0
-    return PADDING + Theme.TextWidth("small", Util.StripColor(text)) + 12 + clearWidth + sortWidth + PADDING
+    local zoneWidth = 0
+    if bar.zone then
+        local zoneOn = ns.ZoneBoard and ns.ZoneBoard.IsOn() or false
+        bar.zone:SetShown(zoneOn)
+        if zoneOn then zoneWidth = (tonumber(bar.zone:GetWidth()) or 60) + 4 end
+    end
+    return PADDING + Theme.TextWidth("small", Util.StripColor(text)) + 12 + zoneWidth + clearWidth + sortWidth + PADDING
 end
 
 --- What the session is earning an hour, in copper, once it has run long
@@ -1552,6 +1624,10 @@ function TrackerUI:CreateLine(parent, index)
         end
         if button ~= "LeftButton" or not line then return end
 
+        -- A Loot tab item: Shift-click links it in chat, Ctrl-click tries
+        -- it on, as the game's bags do.
+        if line.style == "loot" and line.item and Widgets.ItemClick(Util.ItemIDOf(line.item)) then return end
+
         if line.openKey then
             TrackerUI:Toggle(line.openKey, line.openDefault)
         elseif line.mob and ns.LootTableUI then
@@ -1576,7 +1652,7 @@ function TrackerUI:CreateLine(parent, index)
     end)
 
     -- A line made while the panel is see-through gets the shadow under its words.
-    if self:SeeThroughOn() then ShadeAll(row, true) end
+    if self:SeeThroughOn() or self.glassBare then ShadeAll(row, true) end
     return row
 end
 
@@ -1648,6 +1724,7 @@ function TrackerUI:Slot(row, index)
             return
         end
         local icon = self.line
+        if icon and icon.item and Widgets.ItemClick(Util.ItemIDOf(icon.item)) then return end
         if icon and icon.mob and ns.LootTableUI then ns.LootTableUI:Toggle(icon.mob) end
     end)
     slot:RegisterForDrag("LeftButton")
@@ -1676,7 +1753,9 @@ function TrackerUI:CardTooltip(row)
     if not (line and GameTooltip) then return end
 
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(line.left)
+    -- A Loot tab item shows the game's own tooltip for it.
+    local game = line.style == "loot" and line.item and Widgets.ItemTooltip(row, Util.ItemIDOf(line.item))
+    if not game then GameTooltip:AddLine(line.left) end
     if line.style == "loot" then
         GameTooltip:AddLine(L["Right-click to hide it."], 1, 1, 1)
     elseif line.openKey then
@@ -1708,9 +1787,12 @@ function TrackerUI:SlotTooltip(slot)
     if not (icon and GameTooltip) then return end
 
     GameTooltip:SetOwner(slot, "ANCHOR_RIGHT")
-    local r, g, b = HexColor(ns.Tracker:LookOf(icon.item).color)
-    if not r then r, g, b = ns.Util.ItemRGB(icon.item) end
-    GameTooltip:AddLine(icon.item, r or 1, g or 1, b or 1)
+    -- The game's own tooltip for the item, else its name in its colour.
+    if not Widgets.ItemTooltip(slot, Util.ItemIDOf(icon.item)) then
+        local r, g, b = HexColor(ns.Tracker:LookOf(icon.item).color)
+        if not r then r, g, b = ns.Util.ItemRGB(icon.item) end
+        GameTooltip:AddLine(icon.item, r or 1, g or 1, b or 1)
+    end
     if icon.about then GameTooltip:AddLine(icon.about, 1, 1, 1) end
 
     local unit = ns.Value and ns.Value:WorthOf(icon.item)
@@ -1964,9 +2046,11 @@ function TrackerUI:CardLines(Add, card)
         Add({ style = "value", left = L["You've had here"], right = world.had })
     end
 
+    local pockets = mobName and ns.Tracker.PocketsOf and ns.Tracker:PocketsOf(mobName)
+
     if #card.items == 0 then
         if card.rated then Add({ style = "note", left = L["nothing dropped yet"] }) end
-        return
+        return self:PocketLines(Add, card, pockets)
     end
 
     local icons = {}
@@ -1986,7 +2070,32 @@ function TrackerUI:CardLines(Add, card)
         icons[#icons + 1] = icon
     end
 
-    Add({ style = "icons", icons = icons, mob = card.mob, card = card.key, live = card.live })
+    -- With pockets below, the card goes on past its drops.
+    Add({ style = "icons", icons = icons, mob = card.mob, card = card.key, live = card.live,
+        more = pockets and true or nil })
+    self:PocketLines(Add, card, pockets)
+end
+
+--- A rogue's picked pockets on the mob's card (2026-11-18): how many, the
+--- coin, and the items with plain counts. Never a kill and never a rate.
+function TrackerUI:PocketLines(Add, card, pockets)
+    if not pockets then return end
+    local right = Util.Plural(pockets.picks, L["pick"], L["picks"])
+    if pockets.copper > 0 and ns.Value then
+        right = right .. ", " .. ns.Value.Coins(pockets.copper)
+    end
+    Add({ style = "value", left = L["Picked Pockets:"], right = right, rightColor = "accent",
+        key = card.key .. ":pockets", count = pockets.picks })
+    if #pockets.items == 0 then return end
+
+    local icons = {}
+    local picked = Util.Plural(pockets.picks, L["pocket picked"], L["pockets picked"])
+    for _, item in ipairs(pockets.items) do
+        icons[#icons + 1] = { item = item.name, count = item.n, text = tostring(item.n),
+            key = ("%s:pocket:%s"):format(card.key, item.name),
+            about = L.Format("%d from %s", item.n, picked) }
+    end
+    Add({ style = "icons", icons = icons, card = card.key, live = card.live })
 end
 
 --- The mobs in the order the Sort button says. The one you are on always
@@ -2824,14 +2933,17 @@ function TrackerUI:DrawCard(index, first, last, live)
     card:SetPoint("TOPLEFT", first, "TOPLEFT", PADDING - 5, 1)
     card:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", -(PADDING - 5), -1)
 
+    -- Like Quest List: no card round the lines, only the gold left edge.
+    local bare = self.glassBare == true
     for _, edge in ipairs(card.edges) do
+        edge:SetShown(not bare)
         if live then
             edge:SetColorTexture(Theme.Unpack("accent", 0.95))
         else
             edge:SetColorTexture(Theme.Unpack("border"))
         end
     end
-    Theme.SetHalo(card, live and LIVE_HALO or 0)
+    Theme.SetHalo(card, (live and not bare) and LIVE_HALO or 0)
 
     card:Show()
 end
@@ -2891,7 +3003,7 @@ end
 --- The top of the column: under the toolbar, and under the session
 --- timer's strip while it is on.
 function TrackerUI:Top()
-    return TOP + (self.timerHeight or 0)
+    return TOP + (self.timerHeight or 0) + (self.graphHeight or 0)
 end
 
 --- The session timer's strip (UI/SessionTimer.lua) sits under the title
@@ -2901,8 +3013,13 @@ function TrackerUI:PlaceTimer(width)
     if not (timerUI and self.frame) then return end
     local strip = timerUI:Build(self.frame)
     local h = timerUI:Height()
-    if h ~= self.timerHeight then
+    -- The run graph (UI/RunGraph.lua) sits under the timer's strip.
+    local Graph = ns.RunGraph
+    local graphShows = Graph and Graph:Shows(self) or false
+    local g = graphShows and Graph.HEIGHT or 0
+    if h ~= self.timerHeight or g ~= self.graphHeight then
         self.timerHeight = h
+        self.graphHeight = g
         strip:ClearAllPoints()
         strip:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 1, -HEADER)
         strip:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -1, -HEADER)
@@ -2913,13 +3030,18 @@ function TrackerUI:PlaceTimer(width)
             part:SetPoint("TOPLEFT", self.frame, "TOPLEFT", inset, -y)
             part:SetPoint("TOPRIGHT", self.frame, "TOPRIGHT", -inset, -y)
         end
-        Move(self.tabStrip, HEADER + h, 1)
-        Move(self.toolbar, HEADER + TAB_HEIGHT + h, 1)
-        Move(self.rule, TOP + h, 0)
-        Move(self.fadeTop, TOP + h + 1, 1)
+        if Graph then Move(Graph:Build(self.frame), HEADER + h, 1) end
+        Move(self.tabStrip, HEADER + h + g, 1)
+        Move(self.toolbar, HEADER + TAB_HEIGHT + h + g, 1)
+        Move(self.rule, TOP + h + g, 0)
+        Move(self.fadeTop, TOP + h + g + 1, 1)
+    end
+    local drawWidth = tonumber(width) or tonumber(self.frame:GetWidth()) or 0
+    if Graph then
+        if graphShows then Graph:Draw(self, drawWidth) else Graph:Hide() end
     end
     if self.folded then strip:Hide() return end
-    timerUI:Draw(tonumber(width) or tonumber(self.frame:GetWidth()) or 0)
+    timerUI:Draw(drawWidth)
 end
 
 function TrackerUI:Render()
@@ -2938,6 +3060,7 @@ function TrackerUI:Render()
     local toolbarNeeds = self:DrawToolbar()
     local timerUI = ns.SessionTimerUI
     if timerUI and timerUI.Needs then toolbarNeeds = math.max(toolbarNeeds, timerUI.Needs()) end
+    if ns.RunGraph then toolbarNeeds = math.max(toolbarNeeds, ns.RunGraph:Needs(self)) end
 
     -- The width first: every line drawn once to see what it needs.
     local width = tonumber(self.frame:GetWidth()) or self:Width()
@@ -3087,7 +3210,7 @@ function TrackerUI:Arrange(effects)
     if self.fadeTop then
         -- The fades are the panel's dark colour, so a see-through panel
         -- leaves them out.
-        local clear = self:SeeThroughOn()
+        local clear = self:SeeThroughOn() or self.glassBare
         self.fadeTop:SetShown(self.scroll > 0 and not clear)
         self.fadeBottom:SetShown(below > 0 and not clear)
     end
@@ -3164,7 +3287,7 @@ function TrackerUI:DrawCards(shown)
             -- A card scrolled half out of sight: its rest still sits on one.
             open = { first = index, live = false }
         end
-        if open and line.style == "icons" then Close(index) end
+        if open and line.style == "icons" and not line.more then Close(index) end
     end
     Close(#shown)
 
@@ -3255,6 +3378,8 @@ function TrackerUI:SetFolded(on)
         for _, part in ipairs({ self.tabStrip, self.toolbar, self.rule }) do
             if part then part:Show() end
         end
+        -- Like Quest List keeps the rule hidden: the yellow line is its own.
+        if self.glassBare and self.rule then self.rule:Hide() end
     end
     if self.frame and self.frame:IsShown() then self:Refresh() end
 end
@@ -3268,7 +3393,27 @@ function TrackerUI:ApplyFold()
     end
     for _, line in ipairs(self.lines or {}) do line:Hide() end
     for _, card in ipairs(self.cards or {}) do card:Hide() end
+    if ns.RunGraph then ns.RunGraph:Hide() end
     self.frame:SetHeight(HEADER)
+end
+
+--- Folded into its round button: this session's kills under it, and on
+--- its tooltip the kills and what was looted.
+function TrackerUI:FoldedCount()
+    local kills = ns.Tracker and ns.Tracker:SessionKills() or 0
+    if kills > 0 then return tostring(kills) end
+    return nil
+end
+
+function TrackerUI:FoldedLine()
+    local kills = ns.Tracker and ns.Tracker:SessionKills() or 0
+    local total = ns.Value and ns.Value:Session() or 0
+    local coins = ns.Value and ns.Value.Coins and ns.Value.Coins(total) or tostring(total)
+    return L.Format("This session: %s, %s looted.", Util.Plural(kills, L["kill"], L["kills"]), coins)
+end
+
+function TrackerUI:IsFoldedAway()
+    return self.frame ~= nil and ns.FoldWindow ~= nil and ns.FoldWindow:IsFolded(self.frame)
 end
 
 --- The goals panel hangs under this one until it is dragged, as wide as it
@@ -3307,6 +3452,16 @@ end)
 --- session's loot inside the loot event ran past the game's time limit
 --- ("script ran too long", 2026-11-02).
 function TrackerUI:Refresh(now)
+    -- The session's value is asked for four times in one redraw; it is
+    -- worked out once for all of them (Value:BeginPass).
+    local Value = ns.Value
+    local mine = Value and Value.BeginPass and Value:BeginPass()
+    local ok, err = pcall(self.Redraw, self, now)
+    if mine then Value:EndPass() end
+    if not ok then error(err, 0) end
+end
+
+function TrackerUI:Redraw(now)
     self:Build()
 
     if not now and ns.readingLoot and type(C_Timer) == "table" and type(C_Timer.After) == "function" then
@@ -3324,6 +3479,11 @@ function TrackerUI:Refresh(now)
     if ns.RankingsUI then ns.RankingsUI:Refresh() end
 
     self:NoteStart()
+    -- The run graph takes its point a minute from the same numbers.
+    if ns.RunGraph and ns.RunGraph.On() then
+        local ok, err = pcall(ns.RunGraph.Note, ns.RunGraph)
+        if not ok then ns.Debug("run graph:", tostring(err)) end
+    end
 
     if ns.db.trackerHidden then
         self.frame:Hide()
@@ -3335,6 +3495,36 @@ function TrackerUI:Refresh(now)
         end
         FollowGoals()
         return
+    end
+
+    -- Folded into its round button: nothing to draw but the kills under it.
+    if self:IsFoldedAway() then
+        if ns.TrackerFX then
+            ns.TrackerFX:Forget()
+            pcall(ns.TrackerFX.HiddenLoot, ns.TrackerFX)
+        end
+        ns.FoldWindow:Refresh(self.frame)
+        FollowGoals()
+        return
+    end
+
+    -- Slim Bar (UI/SlimBar.lua): folded to its one line, only the bar's
+    -- words are written. The list opens under the mouse or on a click.
+    local Slim = ns.SlimBar
+    if Slim and Slim:Folded() then
+        if ns.TrackerFX then
+            ns.TrackerFX:Forget()
+            pcall(ns.TrackerFX.HiddenLoot, ns.TrackerFX)
+        end
+        local opening = not self.frame:IsShown()
+        Slim:Draw(self)
+        self.frame:Show()
+        if opening and ns.Motion then ns.Motion:Open(self.frame, 0) end
+        FollowGoals()
+        return
+    end
+    if Slim then
+        if Slim.On() then Slim:Open(self) else Slim:Restore(self) end
     end
 
     if ns.TrackerFX and ns.TrackerFX.Shown then ns.TrackerFX:Shown() end
@@ -3538,6 +3728,17 @@ function TrackerUI:GroupFrameBox()
     return box
 end
 
+--- True while the panel is still where it started: never dragged, or put
+--- back with Reset Spot.
+function TrackerUI:AtFirstSpot()
+    local db, defaults = ns.db or {}, ns.DEFAULTS or {}
+    local point = db.trackerPoint or "TOPLEFT"
+    local relative = db.trackerRelativePoint or point
+    return point == "TOPLEFT" and relative == "TOPLEFT"
+        and (db.trackerX or 8) == (defaults.trackerX or 8)
+        and (db.trackerY or -190) == (defaults.trackerY or -190)
+end
+
 --- Put the panel where it belongs for being solo or grouped.
 function TrackerUI:Place()
     if not self.frame then return end
@@ -3548,9 +3749,19 @@ function TrackerUI:Place()
 
     local db = ns.db or {}
     self.grouped = self:DodgeGroupOn() and self:InGroup()
+    local groupSpot = self.grouped and type(db.trackerGroupX) == "number"
+        and type(db.trackerGroupY) == "number"
+
+    -- Like Quest List: never dragged, it lines up under the game's quest
+    -- list (UI/PanelStyle.lua). A spot picked for groups still wins.
+    if not groupSpot and self:AtFirstSpot() and ns.PanelStyle
+        and ns.PanelStyle:PlaceUnderQuestList(self.frame) then
+        return
+    end
+
     if not self.grouped then return end
 
-    if type(db.trackerGroupX) == "number" and type(db.trackerGroupY) == "number" then
+    if groupSpot then
         self.frame:ClearAllPoints()
         self.frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", db.trackerGroupX, db.trackerGroupY)
         return

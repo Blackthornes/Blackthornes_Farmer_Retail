@@ -478,7 +478,7 @@ do
         local spans = {}
         for _, chip in ipairs(chips) do
             local point = chip._point
-            if point and point[2] == GrindingUI.filters then
+            if type(point) == "table" and point[2] == GrindingUI.filters then
                 local x, y = point[4], point[5]
                 local w = chip:GetWidth()
                 if x + w > room + 0.5 then return "past the edge: " .. chip.label:GetText() end
@@ -498,12 +498,13 @@ do
         chip.label.GetStringWidth = function(label) return #(label._text or "") * 13 end
     end
 
-    GrindingUI.filters._width = 682
+    -- Narrow enough that the chips can't all fit on one line.
+    GrindingUI.filters._width = 560
     GrindingUI:LayoutChips()
     check("each chip is as wide as its words",
         GrindingUI.sortChip:GetWidth() >= #GrindingUI.sortChip.label:GetText() * 13 + 16,
         GrindingUI.sortChip:GetWidth())
-    check("no chip runs into another", Overlaps(682) == nil, Overlaps(682))
+    check("no chip runs into another", Overlaps(560) == nil, Overlaps(560))
     check("they wrap onto another line rather than overlap", GrindingUI.chipLines >= 2, GrindingUI.chipLines)
     check("and the list moves down with them",
         GrindingUI.filters:GetHeight() >= 18 + 22 * (GrindingUI.chipLines - 1))
@@ -513,8 +514,10 @@ do
     check("however narrow the row", Overlaps(300) == nil, Overlaps(300))
 
     for _, chip in ipairs(chips) do chip.label.GetStringWidth = nil end
-    GrindingUI.filters._width = 682
-    UI.frame._width = 724
+    -- Normal size is the width the tab keeps for every view (GrindingUI.WIDTH),
+    -- less the padding on each side; Rares and Treasures joined the row.
+    GrindingUI.filters._width = GrindingUI.WIDTH - 28
+    UI.frame._width = GrindingUI.WIDTH
     GrindingUI:LayoutChips()
     check("at normal size the chips fit one line", GrindingUI.chipLines == 1, GrindingUI.chipLines)
     check("and Sort sits up beside My level",
@@ -533,6 +536,8 @@ DB:RegisterItem({ name = "Test Silk", category = "Cloth", sources = {
 } })
 local _, unknownWithGroup = Grinding:Camps({ low = 22, high = 26, type = "Humanoid", gives = false })
 check("a group row is known for one", Grinding.IsGroup("vale spiders") and not Grinding.IsGroup("Vale Thug"))
+check("a mob whose name starts with a quote is not a group",
+    not Grinding.IsGroup('"Squealer" Thornmantle') and Grinding.IsGroup('"vale" spiders'))
 check("and never counted as a mob of unknown type", unknownWithGroup == unknownBefore, unknownWithGroup)
 
 --------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
-# Claude notes (moved from CLAUDE.md, word for word)
+# Long notes moved out of CLAUDE.md
 
-Grep a heading, read about 150 lines at a time, never read whole.
+Moved word for word, nothing deleted. CLAUDE.md lists each heading; grep it here with `grep -n '^## ' Docs/claude-notes.md`, then read about 150 lines at a time. Add new feature notes here, not in CLAUDE.md.
 
 ## What Tradeskills provides
 
@@ -119,8 +119,8 @@ _G.BlackthornesTS.CraftOrFarm:ForMaterial(itemID)
 
 "Craft or sell" under Tooltips on the Map & goals page
 (`itemTooltipCraft`, on unless unticked, never rename it) and `/farm
-tooltip craft [on|off]`. Tested in `tools/test_itemtooltip.lua`. Not yet
-seen in game.
+tooltip craft [on|off]`. Tested in `tools/test_itemtooltip.lua`.
+
 
 ## Find a material (Tradeskills' Disenchanting tab)
 
@@ -201,7 +201,7 @@ Set another and `/farm killgoal`; `/farm killgoal 1000 [mob]`, `stop`,
 `summary`; Settings, Map & goals, "Kill Goal:" Open and Summary; a Kill
 Goal button on the Stats tab once one is done. Its windows share
 `killGoalScale` (never rename it). Tested in `tools/test_killgoal.lua`.
-Not yet seen in game.
+
 
 ## What Butler calls here
 
@@ -265,9 +265,7 @@ aside first. Records are whitelisted and type-checked (`Share.CleanRecord`),
 and a record whose key is not what its own fields make is refused. Lists are
 built a slice a frame (`Share.SLICE`), never in combat, and sent a batch at a
 time as the pacing frees up. Tested in `tools/test_share.lua`, which plays two
-accounts over a pretend chat. Not yet seen in game; the owner has one account,
-so only Tradeskills' one-account whisper test (full names, 2026-10-07) backs
-the wire.
+accounts over a pretend chat.
 
 Naming several characters (2026-10-11): a partner is the account, not the
 name. The manifest carries `i`, the sender's Farmer id (`Transfer:SourceId`,
@@ -336,7 +334,7 @@ want, records) through hooks on the partner state (`sections`, `store`,
 A tick box under YOUR GUILD on the Sharing page, "Guild Status:" under it
 (`GuildShare:Status`, from the save; the names box shows `Share:Status`
 the same way), and `/farm share guild on|off`. Tested in `tools/test_guildshare.lua` (three accounts and an alt
-over a pretend chat). Not yet seen in game.
+over a pretend chat).
 
 ## Sending drops to Blackthornes
 
@@ -367,17 +365,19 @@ English clients send (records keep the client's names). At a release,
 `tools/harvest_import.py --shared` folds `sharedDrops` into the shipped
 data (in memory; the save is never changed, ledger names never read).
 Never announce the fold-in. Tested in `tools/test_contribute.lua` and
-`tools/test_harvest_import.py`. Not yet seen in game. A recipient whose
+`tools/test_harvest_import.py`. A recipient whose
 first name trips `check_package.py`'s owner's-name check would stop the
 release; check before adding names. Three recipients since 2026-10-27
 (the owner renamed his characters for Forever's release), four since
 2026-11-07 (Blackthornes Farms added), five since 2026-11-11
-(Blackthornes Farmera added); a recipient on
+(Blackthornes Farmera added), six since 2026-11-15
+(Blackthornes Grinder added), seven since 2026-11-29 (Blackthornes Fury
+added); a recipient on
 an account another one shares a save with takes a share while the other
 skips it. Tradeskills and Equipment have the same choice (their
 `Logic/Contribute.lua`, "Sending data to Blackthornes" and "Sending
 vendors and quests to Blackthornes" in their `CLAUDE.md`), with the same
-five names; change all three lists together.
+seven names; change all three lists together.
 
 ## Giving data to another player
 
@@ -400,8 +400,34 @@ ledger `shareIn["import:<id>"]` (`kind = "import"`; never rename it), so the
 same text twice adds nothing and a newer one adds the rise; `Transfer:Remove`
 subtracts exactly the ledger from the records (dropping one that is left
 empty) and deletes it. Everything is worked a few records a frame. Tested in
-`tools/test_transfer.lua` and `tools/test_importwindow.lua`. Not yet seen in
-game. A fix to `Core/Serialize.lua` still belongs in Tradeskills' too.
+`tools/test_transfer.lua` and `tools/test_importwindow.lua`.
+A fix to `Core/Serialize.lua` still belongs in Tradeskills' too.
+
+Paste without the freeze (the owner said build it, 2026-11-28, from the
+mockup `farmer-paste-no-freeze`). Farmer's own reading was never the
+freeze (about 60 ms a part, spread over frames); the multi-line box laying
+out about 190,000 letters was. Now the box (`UI.importEdit`) is one line
+and holds at most `UI.CATCH_LIMIT` (256) letters: its OnChar keeps every
+letter aside (`UI:ImportCatch`), and the next frame's update on
+`UI.importCatcher` takes the paste (`UI:ImportCaught`) and empties the box.
+If the box filled and no more letters were caught than it holds, the game
+stopped handing letters over at the limit: the paste is called cut ("Part
+of the text got lost in copying") and the box takes the whole line from then
+on (`UI.importWide`, session only). Not yet seen in game: which of the two
+Forever does is the in-game check, so note it here once seen.
+Every part pasted in a row is taken (`Transfer.Split` cuts at each
+"BFR1:", `Transfer.Header` reads id, part and parts from the front): a part
+twice counts once, another id (or another part count) is left out with its
+line, and each is read one at a time through `Transfer:Parse` with a bar
+(Parse and Apply take an optional `progress(share)`). The decode is spread
+over frames too (`Serialize.DecodeInSteps`, `Transfer.DECODE_STEP` table
+entries a frame, a coroutine; added to Tradeskills' copy as well). The
+preview adds the parts up (`Transfer.Combine`, `Describe(plan, head)`, head
+`false` for none), a missing part is named, and Apply adds the parts in
+order, each through `Transfer:Apply` into the one `import:<id>` ledger, with
+their names shared (`Transfer.ShareNames`). A paste while parts go in waits
+(`importHeld`) and is read after. Nothing is saved before Apply. Tested in
+`tools/test_importwindow.lua` and `tools/test_transfer.lua`.
 
 ## Grind: Leather, Ore and Herbs
 
@@ -409,7 +435,7 @@ The owner said yes (2026-10-14, from a mockup) to the Grind tab giving
 Leather, Ore and Herbs beside Cloth (`grindGives`: "cloth", "skinning" for
 Leather, "ore", "herbs"; never rename it or its values). Leather lists mobs
 as Cloth does, with the skill to skin them (Classic's rule,
-`Grinding.SkinSkill`, a mob's own `requires` first; not yet seen in game)
+`Grinding.SkinSkill`, a mob's own `requires` first;)
 and what one skin is worth. It is offered while the character knows
 Skinning even with "Hide skinning" ticked (`Grinding.OffersLeather`).
 Ore and Herbs (`Logic/GrindGather.lua`) list zones and their nodes, not
@@ -425,7 +451,7 @@ items, for worth an hour once `MIN_SECONDS` is reached;
 `GrindGather:NoteGather` from `Gathering:Record`). Guild data never feeds
 any of it. The data rows are kept until `DB.hiddenVersion` or the counts
 move (`GrindGather:DataRows`). Tested in `tools/test_grindgather.lua`.
-Not yet seen in game.
+
 
 ## Camp worth on the Grind tab
 
@@ -444,8 +470,8 @@ has Best Worth (`grindSort` "worth", not the default). The footer is still
 the count only. Nothing is saved: `CampWorth:Index` is laid out once a
 stamp (Stats, Harvest, pace and hide versions), and camps are worked out
 `BUDGET` a frame while the tab shows (`CampWorth:For`, `Step`). Ore, Herbs
-and Fish are unchanged. Tested in `tools/test_campworth.lua`. Not yet seen
-in game.
+and Fish are unchanged. Tested in `tools/test_campworth.lua`.
+
 
 ## Grind: Fish
 
@@ -477,7 +503,44 @@ section "f"), so the pace never leaves the account.
 `Logic/GrindGather.lua` has `FishSpot`, `FishZones`, `FishCamp` and
 `FishLine`; `UI/Grinding.lua` the `fish` layout, `CatchText`, `FishTexts`,
 `FishZoneText`, `FishRows`. `/farm grind fish`. Tested in
-`tools/test_fishview.lua`. Not yet seen in game.
+`tools/test_fishview.lua`.
+
+## Schools told by the game
+
+A player's screenshot (2026-11-16, the owner: "school detection is not
+working great"): schools were known only by English name endings
+(`Fishing.IsSchool`) and only when moused over just before the cast, so a
+German client, a new Forever school name or a cast with no look all went
+to open water. Now the loot window decides (`Fishing:SchoolFromLoot`): the
+game hands a school's catch out from the school and an open water catch
+from the bobber (entry `Fishing.BOBBER_ID`, 35591), both game objects in
+`GetLootSourceInfo`. The bobber is new each cast, so one object owning two
+different casts' catch is a school; its entry ID is then kept account wide
+in `fishingSchools[id] = name` (never rename it), and every school of that
+kind counts from its first cast with no look, in every language. The name
+is the school moused over, else whatever was under the mouse as the cast
+started (not the bobber), else "fishing school" (`Fishing.SCHOOL`, shown
+in the client's words) until something names it. A catch off the bobber
+is open water even when a recast guessed a school. Learned names count for
+`IsSchool`, and `Fishing.IsSchoolObject(guid)` lets the sparkles call a
+learned school a school by its guid. A client that names no loot source
+keeps the old way. Chests are still told by English endings. Tested in
+`tools/test_fishschools.lua`.
+
+The owner (2026-11-20): "fished lots of schools and it doesn't detect it
+even with mouse over it". His save had 31 fishing spots, one school and an
+empty `fishingSchools`: on his client a school's catch seems to come off
+the bobber too, so "off the bobber is open water" overruled every school he
+moused over. Now the bobber means open water only once `fishingSchools`
+holds a school, which proves the client hands a school's catch out from the
+school; until then the mouse over and the recast guess stand, as before
+2026-11-16. `/farm fishing check` (`Fishing:Check`, `ns.KeepCheck`, English
+only, in no help line) keeps what the last 8 catches showed
+(`Fishing:NoteForCheck`, session only): the school looked at, the thing
+under the mouse, the interact target at the cast and at the catch
+(`Fishing.InteractTarget`) and each loot source's kind and entry ID. Not
+yet seen in game; read the probe before building more on the loot window
+or the interact target.
 
 ## The Fishing window
 
@@ -490,9 +553,15 @@ Add Lure opens YOUR LURES, the lures in the bags best first
 it 2026-11-15), each row a secure macro `/use item:ID` then `/use
 16`. A lure whose tooltip asks for more Fishing than you have
 (`ITEM_MIN_SKILL`, kept in `FishingBar.needs`) is greyed and does nothing.
+Unless that line is not red (`FishingBar:Short`, the game's own word in
+every language, read only when the skill read says short): a German
+player's Nightcrawlers (Fishing 50) stayed grey after moving up from
+"Secret" Bait (fixed 2026-11-17, `tools/test_fishingbar_german.lua`).
+`GatherToCap.ReadSkill` skips an empty (0) skill line and takes the
+highest line named for the skill.
 Under them "Lure:" (`GetWeaponEnchantInfo`: "+75, 8:42 left", "None on"
 with Add Lure glowing, or "No lures in your bags"; the bonus by enchant ID
-in `LURE_ENCHANTS`, not yet seen in game) and "Fishing Skill:"
+in `LURE_ENCHANTS`) and "Fishing Skill:"
 (`GatherToCap.ReadSkill`). Attributes are set only out of combat; at
 `PLAYER_REGEN_DISABLED` it hides while it still may, and it hides at a
 vendor, bank, mailbox, auction house or trade. The close gem keeps it shut
@@ -501,7 +570,17 @@ unless ticked: "Fishing Buttons:" under FISHING on the Loot page
 (`fishingBar`), place `fishingBarX`/`fishingBarY`, size `fishingBarScale`,
 all account wide, never rename them; `/farm fishbar [on|off]`. Luremaster
 (`Logic/Legacy.lua`) is untouched. Tested in `tools/test_fishingbar.lua`.
-Not yet seen in game.
+
+Lures the skill can't use (fixed 2026-11-28): `GatherToCap.ReadSkill`
+read only the first two `GetProfessions` slots, but Fishing is the
+fourth, so the Fishing skill came back nil and every lure counted as
+usable; Add Lure named Aquadynamic Fish Attractor (Requires Fishing 100)
+and the list let it be clicked, and the game said no. Now every slot is
+read, the red "Requires Fishing (N)" line wins over the skill read either
+way, Add Lure names the best lure the skill reaches (dimmed and no glow
+when none), and One Key Fishing picks the same. Tested in
+`tools/test_fishingbar.lua` and `tools/test_gathertocap.lua`.
+
 
 
 ## One key fishing
@@ -530,8 +609,15 @@ picks nothing at all (it reaches all round, so nothing means out of reach;
 fight starts; nothing changes in a fight. Off unless ticked: "One Key
 Fishing:" under FISHING on the Loot page (`oneKeyFishing`); turned on
 with no key set, chat says where to set one. Both keys account wide,
-never rename them. Tested in `tools/test_onekeyfishing.lua`. Not yet seen
-in game.
+never rename them. Tested in `tools/test_onekeyfishing.lua`.
+
+Camper's Lure (item 291005, +60 for 5 minutes, needs Fishing 50), from a
+camp's Fishing Rack or Fishing Hut, joined `FishingBar.LURES` on
+2026-11-27 after a player found the key cast without it. Its enchant ID
+on the pole is not yet known, so the lure line shows its time left but
+no "+60". Any new lure goes in that list; the key and the Fishing window
+both read it.
+
 
 ## The fishing panel
 
@@ -552,7 +638,7 @@ FISHING on the Loot page and `/farm fishpanel [on|off]`. Saved, account
 wide, never rename them: `fishingPanel`, `fishingPanelBest` (`[spot key]`
 = the best gold an hour seen there, copper) and `fishingPanelScale`.
 Never name or copy the addon the player showed. Tested in
-`tools/test_fishingpanel.lua`. Not yet seen in game.
+`tools/test_fishingpanel.lua`.
 
 ## The gold plaque
 
@@ -571,7 +657,7 @@ lure is on and one is in the bags, `FishingBar:Glow`). Each catch flashes
 Cast gold (`FishingBar:Caught`, from `Fishing:OnLoot`). Here the two
 plaques hide their red gems and always share one height, the taller one
 wants (`FishingBar:Resized`, `FitButtons`; the owner, 2026-11-09). Tested in
-`tools/test_fishingbar.lua`. Not yet seen in game.
+`tools/test_fishingbar.lua`.
 ## Legacy perks (read only)
 
 The owner said build it (2026-10-22): Forever's Legacy trees give
@@ -623,7 +709,94 @@ Nothing saved; it only reads. Laid out again only when the skill, cap,
 level, spots, `GrindGather.paceVersion` (moved by `NoteGather` and
 `NoteSkin`) or `DB.hiddenVersion` move. Hidden nodes and sources are left
 out, and guild data never reaches it. Tested in
-`tools/test_gathertocap.lua`. Not yet seen in game.
+`tools/test_gathertocap.lua`.
+
+## Gather Route
+
+The owner said build it (2026-11-15, from a mockup whose words he
+approved): plans a short loop through the player's own herb, ore and
+skin spots (`gathering.spots`, only kinds for skills the character knows,
+`GatherRoute.Kinds`) in the zone they stand in, once
+`GatherRoute.MIN_SPOTS` (5) are known. Spots that should be up
+(`Respawn:BackAt`) come first, the rest last; the loop is nearest first,
+then untangled (`GatherRoute.Order`). The arrow leads stop to stop
+(Start Route, Skip Stop, Redo Route; `Arrow:Grind`). With "Current Zone
+Only:" unticked it takes the zone worth most an hour (`ZoneHour`), else it
+names it. A stop you reach or gather rests until its grow-back time, else `GatherRoute.COOLDOWN` (`GatherRoute.cooldown`, by place, session only), and the arrow moves to the next (`GatherRoute.PickNext`: the stop that is up and nearest you, a resting one never). "Draw on Maps:" lays a gold line on the world map and minimap
+(`UI/RouteMap.lua`: the loop closed, legs into spots still growing back as
+grey dashes, the minimap clipped, a dot only where something is up (`RouteMap.ShowsDot`) and looking a few stops ahead), never in
+a fight and redrawn only when the plan's key moves. `Logic/GatherRoute.lua`,
+`UI/GatherRoute.lua`, `UI/RouteMap.lua`. Settings, Map & goals, GATHER
+ROUTE, and `/farm route [on|off]`. Saved, account wide, never rename them:
+`gatherRoute` (nil off, true on), `gatherRouteZoneOnly` and
+`gatherRouteDraw` (nil on, false off), `gatherRouteKinds` (herbs and ore
+on unless false, skins only when true; dropped when empty). Own data only,
+never shipped or guild data; nothing shared or announced. Tested in
+`tools/test_gatherroute.lua`.
+
+Route Mode (the owner said build it from a mockup whose words he
+approved, 2026-11-15, in place of the Route chip, which is gone with
+`Grinding.OffersRoute`): a "Route Mode:" tick at the end of the Grind
+tab's chip row, on the Herbs, Ore and Leather pages only, shown only
+while "Gather Route:" is ticked (`GrindingUI.OffersRouteMode`). Ticked,
+that page's list swaps to the route view (`GrindingUI.Layout` gives
+"route"), for that page's kind only (`GatherRoute.PAGES`, `SetPage`,
+`GatherRoute.page`, which `Kinds` and the map lines follow); unticked,
+the list comes back. Kept per page, account wide, in
+`grindRouteMode[gives] = true` (off unless ticked; never rename it). An
+old saved `grindGives` of "route" reads as the default. Leather's stops
+are where you skinned (`skinSpots`, account wide, never rename it;
+`GatherRoute:NoteSkin` from `GrindGather:NoteSkin`; a spot within
+`SKIN_JOIN` yards of one for the same mob joins it, at most
+`MAX_SKIN_SPOTS`). Turning Gather Route off stops the run and clears the
+page. Tested in `tools/test_gatherroute.lua`.
+
+The Route Window, Leveling Mode and the train line (a player asked, the
+owner said build it from a mockup whose words he approved, 2026-11-15):
+`UI/RouteWindow.lua` floats on screen only while Route Mode is on and a
+route runs (`RouteWindow:Wanted`), off unless ticked ("Route Window:"
+under GATHER ROUTE on the Map & goals page, `routeWindow`). It lists the
+next `ROWS` (4) stops (`RouteWindow.Stops`, the next one first and
+`glassActive`, wrapping round the loop): icon, name in its skill colour
+(`GatherRoute.TierColor`), yards and "Go here next", "Should be up" (green),
+"Back in N min" or "No skill here" (`GatherRoute.Status`). Under them
+"Leveling Mode:", Skip Stop and Stop, the foot line (`GatherRoute.FootText`:
+"Stop 3 of 14. One loop: about 6 min.", with Leveling Mode "Herbalism 72 /
+75. Stop 1 of 14.") and the train box. Title "ROUTE <zone>", folded "ROUTE
+<next stop>, 40 yd" (`RouteWindow.Title`). Fold gem, close gem (put away
+until the next route, `RouteWindow.closed`), size grip
+(`routeWindowScale`), spot kept as `windowSpots["farmer.routewindow"]`,
+"Route Window Place:" Set Default and `/farm routewindow [on|off|reset]`.
+Transparent is "Route Window:" under TRANSPARENT on the General page
+(`routeWindowSeeThrough`, `UI/SeeThrough.lua`'s "route"). Redrawn only when
+its key moves (`RouteWindow.Key`), never in a fight (`waiting`, then
+`PLAYER_REGEN_ENABLED`). Leveling Mode, kept per page in
+`grindRouteLeveling[gives] = true` (off unless ticked), puts the spots that
+still give skill first (`GatherRoute.Tier`, `ByTier`, `BestTier`; orange,
+yellow, green, then grey). The train line (`GatherRoute.TrainText`, from
+5 under the cap: "Train Journeyman Herbalism to keep going. Your skill stops
+at 75.", at the cap "You've hit 75. Train ... at a trainer to get more
+skill.") shows in the window and under the Grind route list. All account
+wide, never rename them. Tested in `tools/test_routewindow.lua`.
+
+
+Herbs stay in sight on the minimap (the owner's screenshot and his Build
+it, 2026-11-16, from a mockup): TomTom's green minimap pin and the route's
+filled gold dot both sat right on the game's herb blip, which the minimap
+draws under every addon frame. While a route runs (`GatherRoute.Running`)
+Farmer hands TomTom the place with `minimap = false`
+(`TomTomLink.OnRoute`; TomTom's arrow and world map pin stay), and the
+route marks each stop that is up with a thin hollow gold ring of line
+pieces (`RouteMap.Ring`, `RING_NEXT` 9 px, `RING_AHEAD` 7 px), the line
+cut at its edge (`RouteMap.ShortenTo`), so the blip shows in the middle.
+The world map keeps its dots. Out of order picks (the owner, same day):
+any gather of the route's kind within `GatherRoute.PICK_NEAR` (15) yards
+of a stop, since the loop began, marks it picked and rests it, even when
+the game names the node another way (a herb spot grows other herbs, which
+Gathering saves as a new spot): `GatherRoute:FreshGathers`, `PickedNear`,
+read in `Look` only when the spots change. Tested in
+`tools/test_gatherroute.lua` and `tools/test_arrow.lua`.
+
 
 ## The session timer
 
@@ -646,7 +819,7 @@ the clock is kept through a /reload (`Snapshot`/`Restore` in
 "Session Timer:" (`sessionTimer`, nil off) and "Pause When Away:"
 (`sessionTimerAutoPause`, nil on, greyed while off); account wide, never
 rename them. `/farm timer [on|off|start|pause|stop]`. Tested in
-`tools/test_sessiontimer.lua`. Not yet seen in game.
+`tools/test_sessiontimer.lua`.
 
 ## The panel kept between sessions
 
@@ -668,7 +841,7 @@ are not kept. **Clear panel** (`Session:Clear`; the panel's Clear button
 beside Sort and Settings > Kill tally, both `TrackerUI.ClearButton`, a
 second click within `CLEAR_ARMED` seconds; `/farm tracker clear`) empties
 the view only: every tally stays, so it is allowed on the Settings page.
-Tested in `tools/test_panelkeep.lua`. Not yet seen in game.
+Tested in `tools/test_panelkeep.lua`.
 
 ## Search finds your own loot
 
@@ -717,7 +890,7 @@ them out. No setting. Tested in `tools/test_questloot.lua`.
 The owner said yes (2026-10-17) to filling the search with Classic's drops
 before anyone loots them on Forever. `Data/Data_ClassicDrops.lua` is written
 by `tools/make_classic_drops.py <Classic data> <Forever tables folder>`
-(never by hand; never name where the Classic data came from): trade goods
+(never by hand): trade goods
 and quest items the Forever client still has (Item.csv class 7 and 12),
 and recipes (class 9, at `MIN_RECIPE_CHANCE` or better, 2026-10-17),
 up to `MAX_SPOTS` ordinary mobs an item (no rares or bosses, at least
@@ -730,6 +903,35 @@ one already there, and a forever or guild row takes its place by
 `DB.RANK`. In the search your own records do the same
 (`WithYourSpots`, `entry.mine`). Rerun it when the tables are pulled again.
 Never announced. Tested in `tools/test_classicdrops.lua`.
+
+Mulgore's spots (2026-11-17, after Tradeskills found Thunder Bluff's
+trainers pinned north of the city): Forever's Mulgore map covers more
+ground than the one Classic's numbers were measured on, so a Classic spot
+read on it landed north and west of the mob. Every other zone matched.
+`tools/classic_maps.py` (the same bounds as Tradeskills') moved the 55
+Mulgore rows once (the file carries its mark in the header), and
+`make_classic_drops.py` calls its `forever_spot` on every spot it writes.
+Forever's own rows (`Data/Data_Harvested.lua`) were already right. Tested in
+`tools/test_bluffspots.lua`.
+
+## Known drops in the search
+
+Leads for items no other data file has (2026-11-27, the owner asked).
+`Data/Data_KnownDrops.lua` is written by `tools/make_known_drops.py <drop
+list> <Classic data> <Forever tables folder>` (never by hand): Forever's
+items with the mobs that drop them, by mob ID, and no drop rates. Only items
+the client has (`Item.csv`) and no other `Data/Data_*.lua` registers, by ID
+or by name. A mob stands where our own looted rows put it, else at Classic's
+spawns (in the item's zone when known), else at the list's spot; a dungeon
+is named by where its other mobs were looted. A mob with no name, zone or
+levels is left out; items that share a name are one entry. Every row is
+`searchOnly` with no `chance`, like the Classic drops: the search, the item
+tooltip and Spots, never worth, Rankings or the Grind tab, and a looted row
+takes its place (`DB:AddSource`). In the search, an item someone has
+looted comes before one known only from leads at the same score
+(`Search.LeadsOnly`). 185 items, 299 spots at first; the rest had no
+English name, mob name or place to stand. Never announced. Tested in
+`tools/test_knowndrops.lua`.
 
 ## Random suffixes count as their item
 
@@ -747,7 +949,7 @@ once), `Search:FoundItems`; `Tracker:Summary` groups the tally the same way
 (the kills panel, the loot table), with a suffix's look standing in
 (`Tracker.rollLooks`), and `Value.FoldSuffixes` names the item once in the
 best drops. Worth per kill is the same either way. Tested in
-`tools/test_suffixdrops.lua`. Not yet seen in game.
+`tools/test_suffixdrops.lua`.
 
 ## Same name, another zone
 
@@ -763,8 +965,10 @@ the nameplates (`Tracker:KeyHere`, the zone you are in) read the line's
 tally (`Tracker:Tally`, `Tallies`, `Lines`, `IsSplit`). A plain name is
 still the whole. Kills from before were laid out once at login, before any
 loot, from the player's own loot records (`Tracker:SeedAllZones`; one zone
-is copied whole). Milestones, fanfares, goals, Stats and Moments still
-count the whole name. Never shared (Share's whitelist). Tested in
+is copied whole). The drop rates fanfare plays at the 20th kill of the
+line (2026-11-17: a 9th Hillsbrad Miner on its line had played it; tested
+in `tools/test_unlockline.lua`). The 100th and later fanfares, goals,
+Stats and Moments still count the whole name. Never shared (Share's whitelist). Tested in
 `tools/test_zonelines.lua`.
 
 ## Drops only
@@ -846,7 +1050,7 @@ too (`SharedWindow.InteractionPlace`: `Enum.PlayerInteractionType`'s
 MailInfo, Merchant, Trainer and Auctioneer, else 17, 5, 7 and 21); a later
 close event for the same place changes nothing. At the auction house only
 Tradeskills is needed (`PLACES.auction.only`). Tested in
-`tools/test_sharedwindow.lua`. Not yet seen in game.
+`tools/test_sharedwindow.lua`.
 
 Kept beside (2026-10-31, FILE_VERSION 3): while a game window is open, a
 watcher on the one window (`SharedWindow.Keep`, every `KEEP_EVERY`
@@ -877,6 +1081,32 @@ another addon on the rail never drops Farmer back to its own window.
 Kills & Loot, Goals and the other panels stay their own. "One Window:"
 sits on the General page. Tested in `tools/test_onewindow.lua`.
 
+
+Each addon gets its own height (the owner, 2026-11-16, after Butler's tall
+page with gold goals left every addon after it stretched to the screen's
+foot with empty room). Every addon's host only grows the window
+(`Grow`), so `SharedWindow.Pick` first puts it back to its own size
+(`SharedWindow.Settle`, `SharedWindow.BaseSize`: the usual size, or
+docked less the rail and plus the row), its top left corner kept, and the
+addon shown next grows it only as far as it needs. Butler's gold goals add
+at most `UI.GOALS_MAX_EXTRA` (200) and scroll past it, and
+`ButlerTabs:Grow` gives room back when they shrink, never below
+`BaseSize`. FILE_VERSION 10. Tested in `tools/test_sharedwindow.lua`
+(and Butler's `tools/test_onewindow.lua`).
+
+Butler at the vendor (a player's report in #bug-reports, the owner pressed
+Start Fix, 2026-11-17; `UI/SharedWindow.lua` FILE_VERSION 13, in all five):
+`PLACES.vendor.prefer = "butler"`. Up on another addon as a vendor opens,
+`SharedWindow.Arrived` turns the window to Butler (`SharedWindow.Preferred`)
+when Butler has moved in and its host's `wants("vendor")` says yes ("Vendors"
+ticked, the Butler Bar off; a failing answer counts as no). Unlike `only`, the
+row of addon buttons stays. `hub.back` is kept first, so closing the vendor
+goes back to the addon open before. Before, the window kept the addon picked
+last, and the next vendor after `Left` reopened it came up on that addon.
+Butler's own open (`UI:AtVendor`) then finds itself shown and does nothing,
+in either order. Without Butler nothing changes. Tested in
+`tools/test_sharedwindow.lua` (all five) and Butler's `tools/test_onewindow.lua`.
+
 ## The shared minimap button
 
 A player asked, the owner said build it from a mockup (2026-10-28), in all
@@ -901,7 +1131,32 @@ Every addon's own button also takes left-click to open and right-click for
 settings. Its face is the Blackthornes sign, a gold B in a ring of thorns on
 a dark round face (the owner picked it over the anvil, 2026-10-28):
 `Media/Frame/MinimapBadge.tga`, drawn by `tools/make_minimap_art.py` (the
-same tool in all five; rerun it, never edit the TGA). Not yet seen in game.
+same tool in all five; rerun it, never edit the TGA).
+
+The launcher for addon bars (asked 2026-11-17, the owner said build it;
+`UI/SharedMinimap.lua` FILE_VERSION 4, the same in all five): when another
+addon has already loaded LibDataBroker-1.1, the copy that draws signs up one
+launcher named "Blackthornes" with it, once (`SharedMinimap.Launcher`,
+`hub.launcher`; tried again at each Apply and at PLAYER_LOGIN, since a bar
+may load after us). LibStub is read with `rawget` and the library asked for
+quietly (`silent = true`) inside a pcall; we never ship LibStub or the
+library, so without them nothing changes. Icon `Media/Frame/MinimapBadge`,
+label "Blackthornes AddOns". Clicks (`SharedMinimap.LauncherClick`): left
+opens the shared menu beside the bar's frame (`ToggleMenu(anchor)`,
+`hub.menuAnchor`), right opens the All Addons settings
+(`SharedWindow.OpenAllAddons`, else the first addon's settings), middle runs
+Farmer's `middle` (brings back its panels). The tooltip reuses the shared
+button's lines, no new words. Never name the bar addon that asked. Tested in
+`tools/test_sharedminimap.lua` (part 7).
+
+Left where a button drawer puts it (FILE_VERSION 5, 2026-11-27; a player's
+button went missing in a minimap button drawer, the owner said build it):
+a drawer takes a button by giving it a new parent. `SharedMinimap.TakenAway(button)`
+is true once a button's parent is no longer the minimap; then
+`SharedMinimap.Reposition` and each addon's own `UpdatePosition` leave it
+alone instead of pinning it back on the ring, where it ended up out of
+sight. Show and Hide still follow "Combine Addon Buttons:". Tested in
+`tools/test_sharedminimap.lua` (and Farmer's `tools/test_minimap.lua`).
 
 ## The settings pages (from Tradeskills)
 
@@ -1013,6 +1268,59 @@ over a button the game guards. With the Blizzard style it is the game's
 own minimize and maximize art when the client has it. Tooltips "Collapse
 this window" and "Expand this window"; nothing is saved. Here: the main window (search, Rankings, Grind and Stats; `UI/Main.lua`).
 
+The round button (the owner tapped Build it on the mockup, 2026-11-22, in
+all five): the fold gem now folds a window into a round button, the
+addon's `Media/Frame/Portrait.tga` ring with its `Emblem.tga` inside
+(`FoldWindow.SIZE` 46), on the window's top right corner where the
+fold gem is (`FoldWindow.OUT` 8 past it; the owner, 2026-11-22). Opened
+from a dragged button, the window's top right corner meets it. The strip and `FoldWindow.HEIGHT` are gone.
+Folded, the window stays shown but empty: every region and child hides
+(kept hidden by the same hooks as before), it takes no clicks or wheel,
+and its name leaves `UISpecialFrames` so Escape leaves it alone. A click
+on the button opens it (`Unfold`), at the same size; dragged, the window
+opens where the button is and hears its own `OnDragStop`, so it keeps that
+spot. The button stays on screen, and a newer one steps down off an older
+one it would cover (`FoldWindow.Unstack`, across all five through
+`_G.BlackthornesFoldHub`). Saved account wide as `foldedWindows[key] =
+true` and the button's spot as `windowSpots["fold:" .. key]` (screen
+pixels, like `KeepSpot`; never rename either), through
+`SharedWindow.ReadSave`/`WriteSave` (FILE_VERSION 16). Keys are the
+addon's folder name, ":" and the `key` given (else the frame's name); the
+one window's is `BlackthornesOneWindow` (shared). After a /reload a window
+up at login folds again with its button where it was left (the first show
+since login only); one not up comes back as a button `RESTORE_AFTER` (2)
+seconds after login when an opener was given with `FoldWindow:Opener(key,
+{ open })` at load time, else it opens full next time. Opened by a command
+while that button waits, it opens full and the button goes. Closing a
+folded window (a `Hide` call) opens it full next time. Panels that stay up
+(HouseKit `CreatePanelGems`) pass `round = { frame, key, title, pill,
+line, onToggle }` and fold the same way (`FoldWindow:Join`). Tooltip: the
+window's name in gold (the plate's words or `title`), its own `line`,
+"Click to open it again." and grey "Drag to move it."; `pill` is the small
+number under it, `FoldWindow:Refresh(frame)` updates both. The one window
+uses `MinimapBadge.tga` and "Opens to %s." (the addon picked last); only
+the copy that draws it brings its button back. While it folds,
+`state.folding` is true and `SharedWindow.Close` does nothing: hiding the
+one window's area made each addon's page ask for a close, so the one
+window shut and never came back from its button (2026-11-22). A window
+closed anyway as it folds opens full instead. Tested in
+`tools/test_foldwindow.lua` (the same in all five).
+
+Folded, the window hears no mouse at all (a player, 2026-11-25: the
+game's ping said "Can't ping this." over the whole empty one window).
+`Deafen` turns off `EnableMouse`, `SetMouseClickEnabled`,
+`SetMouseMotionEnabled` and the wheel, and sets `SetHitRectInsets` so no
+part of the frame hears the mouse; `Hear` puts each back as it was when it
+opens. SharedWindow went to FILE_VERSION 17 so a fixed copy draws the one
+window. Tested in `tools/test_foldwindow.lua` (`Catches`).
+
+Here, Kills & Loot (`round` key `KillsAndLoot`: this session's kills under
+it, "This session: N kills, X looted." on the tooltip; folded, its redraw
+draws nothing, and a docked Goals panel moves up under the button) and
+Goals (`Goals`: "3/5" and "N of M goals done."), with openers for Main,
+Settings, the Zone Board (its tooltip names the mob hunted) and the
+fishing panel. Tested in `tools/test_roundbutton.lua`.
+
 ## The Blizzard window style
 
 The owner asked (2026-10-10) for a choice of the game's own look beside
@@ -1031,7 +1339,7 @@ a title tab where the plate sits, a silver-ringed portrait and the game's
 wear the game's own texture files. It never touches a Blizzard frame. Each
 file is checked once (`BlizzardLook.HasArt`); a client without one keeps
 that widget in the house look. Farmer has no probe; Tradeskills',
-Equipment's and Pets' probes list what is missing. Not yet seen in game.
+Equipment's and Pets' probes list what is missing.
 New widgets should look right in both styles.
 
 ## The goal arrow, copied to Equipment and Pets
@@ -1051,7 +1359,26 @@ draws `Ring.tga` once and the blade with its shadow at 64 headings in
 `Blade.tga` (8 a row, frame 0 straight ahead, then anticlockwise), its
 glow in `BladeGlow.tga`; the dial shows the nearest frame with
 SetTexCoord (`ArrowUI.FrameFor`), only when the frame changes. The blade
-carries its own gold, so only its glow is tinted. Not yet seen in game.
+carries its own gold, so only its glow is tinted.
+
+The slim pill (the owner picked "A. Slim Pill" 2026-11-25 from
+`Docs/mockups/arrow-redesign/index.html` in the project files, in place of
+the dial above, in all five addons): one thin dark glass pill, 26 tall at
+100% Arrow Size and 140 to 300 wide by its words (taller only when a long
+name wraps), a gold hairline edge, a round dark well at the left end, the
+red close gem inside the right end. The name on top in gilt, the distance
+under it in white; the place and note lines are gone. The chevron is flat,
+so it turns with SetRotation in 180 steps (`ArrowUI.FrameFor`, `TURNS`),
+touched only on a new step. There: a green check in the well, the edge and
+rim green, "You're there". Can't point (a boat, a Hearthstone, far away):
+a gold dot that pulses on Full only, and the second line says "Step N of
+M" (`ArrowUI.StepText`) on a trip. `make_arrow_art.py` now draws
+`Pill`/`PillEdge` (white, three slices), `Well`, `WellEdge` (white),
+`Chevron`, `ChevronGlow` (white), `Dot` (white) and `Check`; Ring, Blade
+and BladeGlow are gone, and the step box's small dial (`UI/TravelCard.lua`)
+uses the same Well, Chevron and Dot. `ArrowUI.dial` is the pill itself, so
+the step box hangs under it. No clicks, no hover card, as before. The
+build code is the same in all five arrow files apart from names.
 
 TomTom (a player asked, the owner agreed 2026-10-09, then asked for it in
 every addon with an arrow): with TomTom installed, each arrow hands its
@@ -1078,7 +1405,7 @@ Passing one on the way checks it too; reaching a right-click pick lets
 the pick go. Grind tab and Gather to cap spots are nodes
 (`GrindGather.NodeCamp`'s `kind = "node"`), so they arrive at 12 yards
 too. Farmer's own; the other dials are untouched. Tested in
-`tools/test_arrow.lua`. Not yet seen in game. The harvest file now ends
+`tools/test_arrow.lua`. The harvest file now ends
 with the creature types seen in game, as `if DB.CreatureTypes then ... end`
 so Equipment's and Pets' readers of `Data/Data_Harvested.lua`, whose `DB`
 has only `RegisterItem`, keep working.
@@ -1104,6 +1431,17 @@ arrow agree through one global table, `_G.BlackthornesArrows`
 the latest claim is drawn; the others wait hidden. The lines are the same
 in each dial's file (`ArrowUI:Claim`, `ArrowUI.Wins`); a change to them
 belongs in all three.
+
+The dial rests while you stand still (the owner saw memory climb while idle
+in town, 2026-11-23). Each read of the dial makes new tables, 33 a second.
+While `IsPlayerMoving()` says no, `GetPlayerFacing()` is the same as at the
+last read and that read changed nothing on the dial (`ArrowUI:Quiet`,
+`settled`, `aimFrame` for a swing still under way), it is read only every
+`REST_STEP` (0.5 s). A client that won't say keeps up every step. In
+Farmer's `UI/Arrow.lua`, Equipment's `UI/QuestArrow.lua`, Pets'
+`UI/BeastArrow.lua` and Tradeskills' `UI/WayArrow.lua`; a fix to one
+belongs in all four. Strings cost nothing here: Lua 5.1 keeps one copy of
+each, so text that comes out the same each tick makes no garbage.
 
 ## Our own map marker
 
@@ -1167,7 +1505,7 @@ and Hearthstone spot one addon learned count in all (`Travel:AllFlights`,
 `Travel:Kept`). An addon without a dial (Tradeskills, Butler) asks
 `Travel:Guide(target)` for its Show the Way: the steps as lines and the
 next stop as `{ map, x, y, name }` to pin. `/farm arrow check` has a "way there" line. Tested in
-`tools/test_travel.lua`. Not yet seen in game.
+`tools/test_travel.lua`.
 
 ## Reading the probe
 
@@ -1186,9 +1524,7 @@ check that players run for a report goes through `ns.KeepCheck` too, and a
 fix to it belongs in all four.
 
 When the owner says "read the probe": he has run the check and typed
-`/reload` (or logged out). In the thread, connect to his device, ask for
-his game's WTF folder (already approved; the path is in the project's
-memory) and stage the addon's account save from
+`/reload` (or logged out). Read the addon's account save, read only, from
 `WTF\Account\<account>\SavedVariables\` (`Blackthornes_TS.lua`,
 `Blackthornes_Farmer.lua`, `Blackthornes_Equipment.lua` or
 `Blackthornes_Pets.lua`), read only. Read its `lastProbe`: `check` says
@@ -1230,18 +1566,16 @@ CHANGELOG, #announcements post, commit or PR text names a player, and
 (`names_a_player` in `post_general.py`). The #general post is the one
 exception: its last line thanks, by their Discord name, everyone who asked
 for or reported the changes, each name once ("Thanks Ana and Bob for the
-ideas and reports!"); leave it out when nobody asked. Find who asked from
-the project's threads.
+ideas and reports!"); leave it out when nobody asked.
 The thanks line no longer goes out with the webhook post (the owner,
 2026-10-13: thank each player with a real @mention, so they get a
 notification): `post_general.py` leaves out the paragraph that starts
-"Thanks" (`without_thanks`), and the owner's bot, on his PC, posts it under
-the release post with the mentions once he approves the wording, looking
-the Discord names up there. Discord IDs never go in a repo. NEWS.md keeps
+"Thanks" (`without_thanks`), and it is posted under the release post
+with the mentions once the owner approves the wording. Discord IDs never go in a repo. NEWS.md keeps
 the thanks line, by Discord name, as before; ask the owner for any name
 that isn't known.
 This tool is also the same in all four repos.
-Changes to the Discord bots, the digest or the release posting tools
+Changes to the release posting tools
 (like this one) never go in a CHANGELOG, #announcements or #general
 section (the owner, 2026-10-10): they are not changes to the addon.
 
@@ -1277,7 +1611,7 @@ on|off|show|reset]`. It can be dragged anywhere (2026-11-06, the owner):
 its top left is kept in `rankUpX`/`rankUpY` (account wide, nil for its usual
 place beside the kills panel; never rename them, `RankUpUI:SavePlace`), and
 "Top 15 Position:" Set Default on the Kills page (`/farm rankup reset`,
-`ResetPlace`) puts it back. Tested in `tools/test_rankup.lua`. Not yet seen in game.
+`ResetPlace`) puts it back. Tested in `tools/test_rankup.lua`.
 
 ## Rankings outside dungeons only
 
@@ -1297,7 +1631,7 @@ out) and the dungeons of `Spots.INSIDE`; capitals are no dungeon.
 `Rankings:Build` and the rank-up order (`RankUp`'s `Measured`) both ask, so
 the rank-up pop-up and the top farm alert follow the tick box; `RankUp.Stamp`
 lays the order out again when it moves (`Rankings.outsideVersion`). Tested
-in `tools/test_rankingsoutside.lua`. Not yet seen in game.
+in `tools/test_rankingsoutside.lua`.
 
 ## Rankings without Uncommon and better
 
@@ -1311,7 +1645,28 @@ from the loot link's colour, else the client, `WorldDrops.QualityOf`; a
 quality not known stays in), so the order, the best drop, the row's hover
 and the rank-up order follow (it moves `outsideVersion`). `Value:ForMob` is
 untouched, so tooltips and the loot table still count every drop. Tested in
-`tools/test_rankingsuncommon.lua`. Not yet seen in game.
+`tools/test_rankingsuncommon.lua`.
+
+Exclude Rarity (a player asked, the owner said build it 2026-11-18, from a
+mockup): the tick box became a drop-down, "Exclude Rarity:" on the tab (in
+`RankingsUI.ticks`, `RankingsUI.exclude`) and in Settings
+(`controls.rankingsExclude`), with "Nothing" (the default, every drop),
+"Epic and Above", "Rare and Above" and "Uncommon and Above" (the old box
+ticked), each in its rarity's colour. Saved as `rankingsExclude` ("none",
+"epic", "rare", "uncommon"; account wide, never rename it).
+`Rankings.Exclude()` reads it, else an old save's `rankingsSkipUncommon =
+true` as "uncommon"; `Rankings:SetExclude` keeps `rankingsSkipUncommon` in
+step and never deletes it. `Rankings.WithoutQuality(value, details, from)`
+takes out drops of quality `from` and better (`EXCLUDE_FROM`).
+`/farm rankings exclude none|epic|rare|uncommon`; the old `/farm rankings
+uncommon [on|off]` still works.
+
+A rarity the game hasn't sent yet (fixed 2026-11-24, the owner's report:
+greens and blues stayed as Best Drop until the drop-down was changed once):
+`Rankings.QualityOf` falls back to `Util.ItemQuality`, which asks the game,
+and the Rankings `Util.OnRarity` watcher builds the board again (and moves
+`outsideVersion`) when a choice is set, not only recolours. Tested in
+`tools/test_rankingsuncommon.lua`.
 
 ## Rankings at vendor prices
 
@@ -1328,7 +1683,7 @@ never rename it. `Rankings:Entry` reprices the drops
 order, the best drop, the row's hover, the price note ("vendor prices")
 and the rank-up order follow (it moves `outsideVersion`). `Value:ForMob`
 is untouched, so tooltips and the loot table still use the usual prices.
-Tested in `tools/test_rankingsvendor.lua`. Not yet seen in game.
+Tested in `tools/test_rankingsvendor.lua`.
 
 ## Your top 15 after an auction scan
 
@@ -1355,7 +1710,7 @@ before then folds into the one held. Only mobs with `MIN_KILLS` kills of your ow
 reaches it. "After an auction scan" on the Kill tally page (`topFarmAlert`,
 on unless unticked, never rename it) with Try it, and `/farm topfarm
 [on|off|test]`; the sound follows "Rank-up sound". Tested in
-`tools/test_topfarm.lua`. Not yet seen in game.
+`tools/test_topfarm.lua`.
 
 ## The trash can when bags are full
 
@@ -1383,7 +1738,7 @@ a vendor, while the cursor holds something, and while Butler is loaded
 that name in Butler, or change `Trash.ButlerHasIt` here. Bags read only
 while open and nearly full, `Trash.BUDGET` slots a frame. "Trash can when
 full" on the Loot page (`trashCan`, on unless unticked, never rename it)
-and `/farm trash`. Tested in `tools/test_trash.lua`. Not yet seen in game.
+and `/farm trash`. Tested in `tools/test_trash.lua`.
 
 ## Bags full notice
 
@@ -1398,7 +1753,7 @@ on UIParent, no mouse, no sound, independent of Butler. "Bags full
 notice" on the Loot page (`bagsFullNotice`, on unless unticked, never
 rename it) with Try it, and `/farm bagsfull [on|off|test]`. Tested in
 `tools/test_bagsfull.lua` (also listed in `tools/testenv.lua`'s
-`UI_FILES`). Not yet seen in game.
+`UI_FILES`).
 
 ## The loot feed
 
@@ -1427,8 +1782,8 @@ picked). All account wide; never rename them. Settings > Loot > LOOT FEED
 Its rows hear only the mouse moving (`SetMouseMotionEnabled` on,
 `SetMouseClickEnabled` off), so hovering one shows the item's own tooltip
 from the loot link kept on the row (`LootFeed.ShowTip`, `HideTip`; a
-digest idea, 2026-11-15), while clicks still go through to the world.
-Tested in `tools/test_lootfeed.lua`. Not yet seen in game.
+player's idea, 2026-11-15), while clicks still go through to the world.
+Tested in `tools/test_lootfeed.lua`.
 
 ## Clams and sacks worth what's inside
 
@@ -1487,7 +1842,7 @@ is the check, `OpenButton:Learned`, kept in `openTest` with `quiet`;
 `openButton` (on unless
 unticked), `autoOpen` and `openTest` are account wide; never rename them.
 Loot page; `/farm openbutton [on|off|test|auto on|off]`. Tested in
-`tools/test_openbutton.lua`. Not yet seen in game.
+`tools/test_openbutton.lua`.
 
 ## The see-through panel
 
@@ -1504,7 +1859,7 @@ stay; the cut-edge fades are left out while it is on. Saved as
 `trackerSeeThrough` (off unless ticked) and `trackerSeeThroughLevel`
 (Some, More, Most: `SEE_THROUGH_LEVELS`, 2 by default), account wide,
 never rename either; `/farm tracker transparent [on|off|some|more|most]`. Tested in
-`tools/test_seethrough.lua`. Not yet seen in game.
+`tools/test_seethrough.lua`.
 
 The other panels that stay on screen have it too (the owner asked the same
 day, "a button for each unique window"): the goals panel, Where to farm,
@@ -1520,7 +1875,7 @@ rename them: `goalsSeeThrough`, `goalSpotsSeeThrough`, `rankUpSeeThrough`,
 goals|places|rankup|recap|xpbar [off|some|more|most]`. The main window
 and the loot table are left out, since the mouse is on them while they are
 used. The Kills & Loot panel keeps its own code above. Tested in
-`tools/test_seethroughpanels.lua`. Not yet seen in game.
+`tools/test_seethroughpanels.lua`.
 
 All six sit in one TRANSPARENT section on the UI page of Settings (the
 owner, 2026-10-17), a row a panel named for it ("Kills & Loot:",
@@ -1566,7 +1921,7 @@ continent only), else `C_Map.GetMapRectOnMap` (`Heat.MapRect`,
 map's own kills). `/farm heat check`
 (`ns.KeepCheck`, typed only) prints where you stand, the map shown, each
 map kills are kept on and the world layer. Tested in `tools/test_heat.lua`.
-Not yet seen in game.
+
 
 Show on Map (the owner, 2026-10-18, from a mockup; he approved the words):
 while the heat map is on the world map, search rows get a **Map** button,
@@ -1598,6 +1953,17 @@ cells by one all round and traces their edge by marching squares, laid on
 the world map a slice a frame after the dots and on the minimap through
 `MinimapOffset` (`MAX_WORLD_EDGES`, `MAX_MINIMAP_EDGES`).
 
+The card on the world map starts smaller and can be sized (the owner,
+2026-11-18: too big on the small map, no way to resize it; he tapped Build
+it on a mockup). It starts at `HeatUI.CARD_SIZE` (70%) and wears the house
+size grip beside its bottom right corner (`Widgets.CreateSizeGrip`, 50% to
+150%, right-click back to 70% through the grip's new `default` option),
+saved as `heatCardScale` (never rename it). `PlaceCard` and `CardRoom`
+turn the saved spot (in the map's lengths) into the card's own by the ratio
+of the two effective scales, so it stays inside the map at any size. Window
+Spots' Set Default runs `HeatUI:ResetCard` (signed up as `farmer.heatcard`):
+spot and size go back. Tested in `tools/test_heat.lua`.
+
 ## Kills on the mob tooltip
 
 The owner asked (2026-10-13) for a mob's tooltip to say how many you have
@@ -1619,7 +1985,7 @@ sorted `priced` list (each entry carries `chance`), kept with the worth in
 rates, never the database's (below). A drop under half a copper a kill is left out. "Best drops" on the
 Map & goals page (`killTooltipDrops`, on unless unticked, never rename it)
 and `/farm killcount drops [on|off]`.
-Tested in `tools/test_killtooltip.lua`. Not yet seen in game.
+Tested in `tools/test_killtooltip.lua`.
 
 ## Off, Shift or Always on tooltip lines
 
@@ -1639,7 +2005,7 @@ the tooltip is built, after the kept lines (`ItemTooltip`'s and
 "Hold Shift for more." once per tooltip across the addons, and one shared
 frame redraws GameTooltip when Shift goes down or up, only while a line is
 on Shift. The slash commands still turn lines on and off as before. Tested
-in `tools/test_tooltipshift.lua`. Not yet seen in game.
+in `tools/test_tooltipshift.lua`.
 
 ## Rates are the player's to find
 
@@ -1772,7 +2138,7 @@ before (`skinLog`), until `GrindGather.skinned` has it
 (`NodeSparkle:SkinnableCorpse`, `Skinned`), in the Skinning colour for
 its level (`Grinding.SkinSkill`); its plate stays on
 (`FitPlateToTarget`). Both rows sit under Sparkles on the Map & goals
-page. Not yet seen in game.
+page.
 "Bobber Beam:" under them (a player found the beam hid the bob, the owner
 said add it, 2026-11-07): `nodeSparkleBobber`, on unless unticked, account
 wide, never rename it; `/farm sparkle bobber [on|off]`. Unticked,
@@ -1797,7 +2163,7 @@ Herbalism, a vein Mining and a school Fishing (`NodeSparkle:NodeSkill`,
 `KNOWN_EVERY` seconds); chests, quest objects and the bobber never wait,
 and a character whose skills the client won't give sees everything. The
 map markers' own box is untouched. Tested in `tools/test_germanveins.lua`.
-Not yet seen in game.
+
 Node Sound (players liked Classic Farmer's peon line, the owner said
 build it, 2026-11-09): a sound when the interact key picks a node that
 lights up (`NodeSparkle:SayFound`, from `Refresh` after `ShowSparkle`;
@@ -1830,7 +2196,31 @@ Purple, Red, `LOOT_COLORS`, the words in `LOOT_COLOR_WORDS` by client),
 `lootBeaconWidth`, 50 to 200 in steps of 25, nil for 100). All account
 wide, never rename them. `/farm lootbeacon [on|off|color <name>|height
 <n>|width <n>]`; `/farm sparkle check` has a loot beacon line. Tested in
-`tools/test_lootbeacon.lua`. Not yet seen in game.
+`tools/test_lootbeacon.lua`.
+
+Settings put back at logout (the owner's report, 2026-11-26): with Farmer
+turned off for a test, the interact nameplate Farmer had turned on stayed
+on, so friendly NPCs up close showed a name, a health bar and a level
+instead of their title. Now `NodeSparkle:RestoreForLogout` (PLAYER_LOGOUT,
+not in a fight) puts every kept setting back as the player had it, after
+noting any the player turned back this session in `nodeSparkleCVarsLeft`.
+The box stays ticked and PLAYER_ENTERING_WORLD turns them on again. Tested
+in `tools/test_nodesparkle.lua`.
+
+Settings set again once the game loads its own (players' reports,
+2026-11-28, 1.37.0): sparkles stayed off after login until the box was
+ticked off and on. At login the game loads its own copy of its settings,
+and that can come after PLAYER_ENTERING_WORLD (VARIABLES_LOADED). Since
+logout now puts them back, that copy holds the player's own values, so it
+undid what Farmer had just set; the next zone change or logout then took
+the low value as the player's choice and noted it in
+`nodeSparkleCVarsLeft`. Now `NodeSparkle:SettingsLoaded` runs
+`ApplySettings(true)` on VARIABLES_LOADED and once `LOGIN_AGAIN` (5)
+seconds after login; `true` means a low value is the game's copy, so it is
+set again, not noted. Saves from 1.36.0 and 1.37.0 have their
+`nodeSparkleCVarsLeft` cleared once (`NodeSparkle:ClearOldLeft`,
+`nodeSparkleLeftCleared`, never rename it). Tested in
+`tools/test_nodesparkle.lua`.
 
 ## The map gem
 
@@ -1850,7 +2240,7 @@ RowMenu) with a tick for each. Grey and unlit while all are off. "Map
 Button:" on the Map & goals page (`mapButton`, on unless unticked) and
 `/farm markers button on|off` hide the gem. Account wide; never rename
 `mapButton` or `mapMarksKept`. Tested in `tools/test_maptoggle.lua` and
-`tools/test_grinding.lua`. Not yet seen in game.
+`tools/test_grinding.lua`.
 
 ## Gathered spots on the maps
 
@@ -1866,7 +2256,7 @@ places nothing again. Fishing schools you moused over before casting are
 marked too (`kind = "fish"`, from `Fishing:OnLoot`), with the fish, "Fished"
 on the hover, never a grow-back time and never coloured in. The minimap
 keeps its hollow corners. Nothing new is saved beyond `item` on a spot.
-Tested in `tools/test_markers.lua`. Not yet seen in game.
+Tested in `tools/test_markers.lua`.
 Round and joined (the owner said build it, 2026-10-26, from a mockup, as
 Retail's): an icon is cut round with a mask texture
 (`MapMarkers.RoundIcon`, also for the Grind pins; `SetMask` only where the
@@ -1877,8 +2267,8 @@ the save is unchanged; a herb and an ore never join), in color once any of
 its spots is back; its hover says how many spots and `Respawn:GroupLines`
 (how many are back, when the next is). A pin is `farmerMarker`, and
 `Respawn:OnTooltipShown` adds no second grow-back line to its card. Tested
-in `tools/test_mapicons.lua`. Not yet seen in game.
-My Professions Only (Flau asked on Discord, the owner said it is the
+in `tools/test_mapicons.lua`.
+My Professions Only (a player asked on Discord, the owner said it is the
 default, 2026-11-01: other characters' nodes are of no use): the world map
 and minimap markers show only herb, ore and fish spots for the gathering
 skills the character playing knows (`MapMarkers.MineOnly`, `ShownKinds`,
@@ -1888,7 +2278,29 @@ the client won't say, every spot shows. Nothing saved changes. "My
 Professions Only:" under the markers on the Map & goals page
 (`markersMyProfessions`, on unless unticked, account wide, never rename
 it) and `/farm markers mine [on|off]`. Tested in
-`tools/test_myprofessions.lua`. Not yet seen in game.
+`tools/test_myprofessions.lua`.
+
+Over another addon's map layer (a #bug-reports post, 2026-11-17: ore on
+the minimap but none on the world map while a map addon was on; never name
+that addon anywhere). `MapMarkers.BaseLevel` also counts up from
+`MapMarkers.CoverLevel(canvas)`: the top frame level of a shown frame at
+least `COVER_SHARE` (0.9) of the canvas, or of its scroll frame, laid over
+the whole map. The game's own pins (they carry `owningMap`) and our own
+frames (`MapMarkers.Own`: marker pins, the heat and route layers, Grind
+pins, TravelMap's layer) are left out, so game pins still draw over a spot
+and a redraw never climbs over itself. Heat, Grind pins, Travel and Route
+all count from `BaseLevel`, so they rise with it. Strata is not changed.
+Tested in `tools/test_markers.lua`.
+
+Marker Size (a player asked, the owner said build it, 2026-11-17, from a
+mockup): "Marker Size:" on the Map page under GATHERED NODE MARKERS, with
+Small, Normal and Large (`MapMarkers.SIZES`, scales 0.6, 1, 1.4), and
+`/farm markers size small|normal|large`. It scales both the world map and
+minimap pins (`MapMarkers.SizeScale()`; offsets are given in the pin's own
+units), and world pins join at `JOIN_PIXELS` times the size. Saved account
+wide as `markerSize` (never rename); Normal saves nothing, so nobody's maps
+change until another size is picked. Tested in `tools/test_markers.lua` and
+`tools/test_settings.lua`.
 
 ## Quest count over quest mobs
 
@@ -1920,7 +2332,12 @@ it (a player asked, the owner said build it 2026-11-14;
 title line starts over as the player's). On the kill count's
 side the two never share a spot: the kill count goes past the quest count
 (`KillPlates:Place`, `QuestMoved`). Tested in `tools/test_questmobs.lua`
-and `tools/test_killplates.lua`. Not yet seen in game.
+and `tools/test_killplates.lua`.
+Look-alike names (a player's report, 2026-11-27): a quest log objective
+counts only when it names the mob itself (`QuestMobs.NamesMob`: whole
+words, no capital word joined on), so "Frenzied Plaguehound slain" never
+speaks for a Plaguehound. A tooltip whose only counts are met means the
+mob is done: the quest log is not read then.
 
 ## Kill count beside mobs' nameplates
 
@@ -2022,7 +2439,7 @@ release. `Logic/XP.lua` works it out; `UI/XPBar.lua` draws it.
   when every spell is priced. Neither loaded, or nothing to train, no row.
   If `Plan` changes there, change `XPBarUI.Training` here.
 
-Tested in `tools/test_xpbar.lua`. Not yet seen in game.
+Tested in `tools/test_xpbar.lua`.
 
 ## The Stats tab
 
@@ -2066,7 +2483,7 @@ from the game's unit link (`Harvest.NameFromLink`), kept account wide in
 `npcNames[id]` (never rename it). Inside a dungeon the game gives none
 (Ragefire Chasm, 2026-10-11), so Classic's name from `Data/NpcNames.lua`
 stands in (`ns.NPC_NAMES`, generated by `tools/make_npc_names.py` from
-pfQuest; never edit it by hand). A mob neither knows (one Forever added)
+the spawn database; never edit it by hand). A mob neither knows (one Forever added)
 is kept as "Creature #ID" with `record.npc`, never exported
 (`Harvest.Unnamed`), and renamed on load once a name is known
 (`Harvest:NameUnnamed`, harvest and kill tally both). A partner's or an
@@ -2104,42 +2521,15 @@ never announced. Never commit the cache or name it in public. `/farm
 harvest check` also says whether the kill line in chat names the mob
 (`Harvest:NoteKillLine`). Tested in `tools/test_namemob.lua` and
 `tools/test_forever_npc_names.py`.
+Forever's own dungeons (Blackmaw Hold, Krol'dok Stronghold, Alcaz
+Prison) hide names so well that even the cache never holds them. Those
+are looked up by hand and kept in `tools/forever_npc_names_by_hand.txt`
+("ID = Name" a line, never shipped), which the same tool folds in, never
+over a shipped name (the owner asked 2026-11-26; 42 added then, every
+"Creature #ID" in his save). To find what is still a number: every
+`Creature #ID` in his save whose ID is in none of `npcNames`,
+`ForeverNpcNames.lua` or `NpcNames.lua`.
 `/farm harvest check` reports what a dungeon lets the addon read.
-
-## Area loot counts every corpse (Retail)
-
-The owner asked (2026-10-24): Retail loots every corpse in reach in one
-window, and Farmer counted only the one clicked as a kill (the rest went
-into the session's loot only). Now each other corpse the window names
-(`GetLootSourceInfo`) is a kill and a drop-rate corpse of its own, with
-only its own share of each slot and its own coin: `Harvest:OtherCorpses`
-(a creature not still alive, named by `NoteUnit`'s seen-alive table, else
-`KnownNpcName`; one with no name stays out, never a guess),
-`Harvest:SlotShare`, `Harvest:RecordOther` and `Tracker:OtherShare`, which
-takes its share out of the haul so the session counts the window once.
-Not for skinning windows. Each is marked opened (`Harvest.opened`,
-`Tracker.corpses`), so opening it later is no new kill. The one you clicked
-is recorded last and stays on top of the panel. Saved data is not
-rewritten. Tested in `tools/test_aoeloot.lua`. Not yet seen in game.
-
-## Levels that follow you (Retail)
-
-The owner said build it (2026-10-24): Retail scales most open world mobs
-to the player's level within the zone's range, so the level a record saw
-was only the player's level that day (a camp met at 15 still read "15-17"
-at 40). `Harvest:NoteScaling` (from `GetRecord`) keeps the zone's range
-(`C_Map.GetMapLevels` on the map you stand in, `Harvest.ZoneScales`) in
-`record.scales = { low, high }` (never rename it) when the mob was within
-`SCALE_SLACK` (2) of your level. `Harvest.Levels(record)` gives the range
-when there is one, else the levels seen; the Grind tab, Rankings' level,
-the search, Where to farm and Goals read it (rows carry `scales`), and
-`UI.ColorLevel` colours a scaling row at your level held inside the range.
-`minLevel`/`maxLevel` are never rewritten: World drops and the export keep
-the level at the kill. Your own level is `Harvest.PlayerLevel`
-(`UnitEffectiveLevel` first, for Party Sync and Timewalking); the XP bar
-keeps the real level. Records from before have no `scales` until that mob
-is killed again; sharing does not carry it. Tested in
-`tools/test_scaledlevels.lua`. Not yet seen in game.
 
 ## Loot icons
 
@@ -2154,7 +2544,7 @@ One still not given is asked again only after `Tracker.ICON_RETRY`
 seconds (`Tracker.iconAsked`, memory only), so a redraw adds no work. In
 `Tracker:Summary` a suffix with an icon stands in for the item's own name
 (`Tracker.rollLooks`) ahead of one without. Nothing new saved, no setting,
-no new words. Tested in `tools/test_looticons.lua`. Not yet seen in game.
+no new words. Tested in `tools/test_looticons.lua`.
 
 ## Party loot
 
@@ -2172,6 +2562,30 @@ counts; a line that comes first waits `LINE_WAIT` seconds for its window.
 Drop rates, kill tallies, coin and the kill goal still read the window, and
 solo play is unchanged (`Tracker:GiveYou`). Nothing saved, no setting, no
 new words. Tested in `tools/test_partyloot.lua`.
+
+Coin too (bug pass, 2026-11-28): the window shows the whole coin drop,
+which the game splits. While grouped, the session's gold and Stats' coin
+skip the window's coin (`Tracker:CoinYours`) and take the game's own money
+line instead (`CHAT_MSG_MONEY`, `Tracker:OnMoneyChat`; patterns from
+`LOOT_MONEY_SPLIT`, `LOOT_MONEY_SPLIT_GUILD`, `YOU_LOOT_MONEY` and
+`YOU_LOOT_MONEY_GUILD`, coin words from `Harvest.CoinValue`,
+`Tracker.ParseMoneyLine`). A share line with no window of yours counts
+too: it is coin in your bags. The mob's own copper tally still reads the
+window. Not yet seen in game.
+
+The loot feed and the kill goal too (a player's report, 2026-11-28: a
+boss's rolled greens and blues showed as theirs the moment they looted the
+boss for a coin). The game does not always mark a rolled slot locked when
+the window is read, and the slot leaves the window (LOOT_SLOT_CLEARED) as
+the roll starts, so the feed showed it as taken. While grouped the feed
+keeps each item a window shows (`LootFeed.seen`, locked or not, for
+`LootFeed.WAIT_FOR` seconds) and shows it only on your own "You receive
+loot" line (`LootFeed:OnLootLine`), coin only from your share line
+(`LootFeed:OnMoneyLine`). The kill goal takes no window items, coin or
+haul while grouped: `Tracker:Pend` keeps the corpse, and a matched line
+adds the item to that corpse's goal (`Tracker:Received`); your share line
+adds to the goal counting the last corpse looted (`KillGoal:Coin`). Solo
+is unchanged. Tested in `tools/test_rollloot.lua`. Not yet seen in game.
 
 ## What's New
 
@@ -2209,7 +2623,7 @@ them. The `whatsnew` command and a Settings button open it any time, with
 each addon's newest. It rises in, its divider draws out, each addon's card
 slides up with its icon popping and a light crossing it, and the Got it
 button glows (one looping animation the game plays, only while it shows);
-Motion off lands it all at once. Not yet seen in game.
+Motion off lands it all at once.
 
 ## The About page and the note
 
@@ -2273,7 +2687,7 @@ the client" below. Creature types are kept in English (`Grinding.EnglishType`,
 `C_CreatureInfo.GetCreatureTypeInfo`), and coin words come from
 `COPPER_AMOUNT` and the like (`Harvest.CoinValue`). Loot records stay keyed
 by the client's mob name, and fishing schools are still told by English
-name endings. Tested in `tools/test_german.lua`. Not yet seen in game.
+name endings. Tested in `tools/test_german.lua`.
 Item names start coming in `DB.NAMES_START` seconds after login
 (`DB:OnEnable`), not at the first search; an item the client does not know
 is asked for (`DB.AskForItem`, `RequestLoadItemDataByID`) and asked again
@@ -2282,6 +2696,10 @@ drops some of a burst (2026-11-09, a German player's "Wollstoff",
 "Mittleres Leder" and "Zinnerz" found nothing). When names come in,
 `DB.namesWatchers` are told once a burst settles, and the Search tab runs
 again (`UI:NamesArrived`); its item heading shows the client's name.
+An item you found somewhere the data does not list is shown as a copy
+(`Search:WithYourSpots`), and `DB:ClientName` gives a copy (same name and
+ID) the data item's client name (2026-11-20: "Wollstoff" found nothing
+for a German player who had looted wool off a mob the data never named).
 Tested in `tools/test_germansearch.lua`.
 
 The translation (the owner said yes, 2026-10-11, after Pets' pilot):
@@ -2327,7 +2745,7 @@ listed in the TOC and in `tools/testenv.lua`'s `FILES` after deDE. Yards
 show as metres as in German, except Chinese keeps 码. Talk to the owner
 about "Simplified Chinese", "French" and so on, never the codes. Every new
 string gets a line in all five files; `tools/check_locale.py` checks them
-all. Tested in `tools/test_locale.lua`. Not yet seen in game.
+all. Tested in `tools/test_locale.lua`.
 
 ## Zone names from the client
 
@@ -2335,8 +2753,7 @@ The owner said "do it all" (2026-10-12) to using the Forever client's game
 tables in every addon. Farmer's part is `Data/Zones.lua`, written by
 `tools/make_zones.py` from the tables' AreaTable, Map and UiMap (English
 and deDE exports, build named in the file; never edit it by hand, and never
-commit the tables or name where they came from: "the Forever client's game
-tables"). It holds names and map IDs only, no drop rates or spawns.
+commit the tables). It holds names and map IDs only, no drop rates or spawns.
 
 - `ns.ZONE_DATA.maps`: each zone's map ID, Forever's own (they match
   Classic's, and Forever's new zones are there). `Spots.ZONE_MAPS` is
@@ -2354,7 +2771,7 @@ tables"). It holds names and map IDs only, no drop rates or spawns.
   it, and the search matches the German name too. Everything kept or
   compared stays English. A new place that shows a zone calls it too.
 
-Tested in `tools/test_zones.lua`. Not yet seen in game.
+Tested in `tools/test_zones.lua`.
 
 ## One look across the addons (the house kit)
 
@@ -2415,3 +2832,1576 @@ footers keep only a count or your skill, their hints on the rows' hovers.
 Tested in `tools/test_panelsnap.lua`, `test_panellook.lua`,
 `test_hidelist.lua`, `test_bagsfull.lua` and `test_opennote.lua`.
 
+## One key per character
+
+The owner asked (2026-10-11) that a character can never be mistaken for
+another again. Old records had sent errands to the character playing:
+Butler filled a mail to itself and told a player to mail Medium Leather to,
+and log out for, the character they were on (an old "Name-Realm" record of
+Tradeskills' beside the GUID one), and a reload wiped alts' saved gear in
+Equipment. The rule, in every addon:
+
+- **A character is its GUID** (`UnitGUID("player")`) in saved data and in
+  every call between the addons. Never a first name, "Name-Realm" or a
+  short name: Forever lets characters share a first name. Names are for
+  showing and for a mail's To line only, always first and last.
+- **A GUID the client won't read (a dungeon) means "not sure who's
+  playing":** write nothing under another key, and offer nothing for an
+  alt. Tradeskills remembers each character's GUID in its own file
+  (`BlackthornesTSCharDB.guid`) for that case.
+- **Old records stay readable and count as the same character; nothing is
+  deleted.** Tradeskills folds an old "Name-Realm" record into the GUID one
+  at login, once (`Config:AdoptLegacyCharacter`): it is kept whole in
+  `formerCharacters[old key]` with `retiredInto` (never rename either), what
+  the GUID record lacks is filled from it when it carries that GUID, and
+  the queue's references to the old key follow. Farmer reads a goal tagged
+  "Name-Realm" as the character's and tags it with the GUID once the
+  character gathers toward it or changes it.
+- **One test per addon answers "the same character?" and "the one
+  playing?"; never compare keys or names by hand.** Tradeskills:
+  `Characters:Same`, `:IsPlaying` and `:Canonical` (`Core/Characters.lua`),
+  and `playing` on each `Butler:Holdings()` entry. Butler:
+  `Errands:IsMe(name)` (full name, first name alone, any old record's name,
+  any case, with or without a realm). Farmer: `Goals:IsOwner`. Equipment:
+  `Alts.PlayerGUID()`.
+- **Every errand that targets a character asks that test right before it
+  acts and refuses the character playing:** a mail, a gold top-up, a Log
+  out, an alt's upgrade, a learned habit, the disenchanter.
+- Tested in Tradeskills' `tools/test_onecharacter.lua`, Butler's
+  `tools/test_notme.lua`, Farmer's `tools/test_goals.lua` and Equipment's
+  `tools/test_alts.lua`. This rule is in every addon's notes; keep them the
+  same.
+
+## Mute All Sounds
+
+A player asked, the owner said build it (2026-11-12), in all five addons:
+one box quiets every sound every Blackthornes addon plays. "Mute All
+Sounds:" on the General page under Effects and `/farm mute [on|off]`; off unless ticked. It lives on
+the shared choices board (`UI/SharedChoices.lua`, the same file in all
+five): `SharedChoices:SetMute(on)` sets it and tells the others,
+`ns.Muted()` answers every play call, and each addon keeps it in its own
+account save as `muteSounds` and `muteSoundsAt` (never rename them). Each
+joins with a reader of those two (`Join(name, write, readMute)`), read at
+the first sound after its save loads, the newest winning, so an addon that
+was off when the box was ticked still goes quiet. Every `PlaySound` and
+`PlaySoundFile` asks `ns.Muted()` first, fallbacks too; a new sound must
+as well. Warnings still show on screen and in chat. Tested in
+`tools/test_housekit.lua`.
+
+## Fold in fresh data at each release
+
+Every release of this addon starts with a fold-in of fresh data from the
+live game (the owner, 2026-11-07), even when nothing else about the data
+changed: the release stages the owner's account save and the game's
+English caches, read only, from his live Forever folder (the path is in the
+project's release steps), runs the tools below, runs the tests and commits
+the data in the release PR as "Refresh shipped data". Never announced (no
+CHANGELOG, NEWS, What's New or post), never the save or caches committed,
+nothing else copied out of them. A release whose only change is new data
+does not ship on its own. If his PC can't be reached, the release asks him
+once (Try again or Skip it); it never skips without saying. If the game
+patched since the client tables were last pulled, those are refreshed
+first.
+
+Farmer goes first, before Equipment or Pets ship, since their boss drops
+and beasts read `Data/Data_Harvested.lua`:
+
+- `tools/harvest_import.py --shared --keep-published --sv <Blackthornes_Farmer.lua>`
+  (`Data/Data_Harvested.lua`, with the drops players sent in). Read only the
+  Forever release save, never the beta backup (the owner, 2026-11-07: the beta
+  drops were merged in once and that is not repeated). The shipped file still
+  holds them, so it is bigger than the save; `--keep-published` lets each mob
+  at each spot keep the larger of the two, so a release never loses drops.
+  The "-- N of M corpses" notes under each row live beside the data in
+  `tools/Data_Harvested_corpses.txt` (written by the import, never shipped,
+  2026-11-14), so the game reads a smaller file; `--keep-published` reads
+  them from there, or inline from an older file. Commit both together.
+  `tools/harvest_notes.py` moves inline notes out of an older file.
+- `tools/forever_npc_names.py <save> <creaturecache.wdb>`
+  (`Data/ForeverNpcNames.lua`).
+
+## Window spots
+
+A player asked, the owner said build it (2026-11-12), in all five
+addons: windows remember where they were dragged. `UI/SharedWindow.lua`
+(FILE_VERSION 8; `UI/WhatsNew.lua` FILE_VERSION 7) keeps the one
+window's spot beside each game window it docks to, once the player drags
+it there (`SharedWindow.Dropped`, account wide in every save as
+`oneWindowDockSpots[place]`), and small windows signed up with
+`SharedWindow.KeepSpot(frame, key)` keep their top left in
+`windowSpots[key] = { x, y }`, kept on screen when placed again. Never
+rename either. Tradeskills' sell list drawer can be dragged too
+(`PostPanel:MakeDraggable`, `SaveSpot`, `ns.db.postPanelSpot`). "Window
+Spots:" Set Default on the General page (Tradeskills: its look page) and
+`windows reset` on each addon's command run `SharedWindow.ResetAllSpots`,
+which clears both keys and calls each addon's own reset
+(`SharedWindow.AddSpotReset(name, fn)`); sizes, settings and data stay.
+Chat says "Every window is back in its first spot." Tested in
+`tools/test_sharedwindow.lua` and each addon's settings test
+(Tradeskills: `tools/test_resetwindows.lua`).
+
+## Standing rules in full
+
+The full wording of the rules CLAUDE.md gives in short. The same in every
+addon's notes; keep them the same.
+
+### No red gems on a rim's ends
+
+The owner (2026-11-22, on the Farmer unlock placard mockup): "Get rid of
+the red circles on the left and right of the windows. Never use them again
+in any addon." The gold plaque (`UI/Plaque.lua`, the same file in Farmer,
+Pets, Equipment and Tradeskills) lost its two end gems that day; its
+`button.gems` stays as an empty list. The red close gem (the X) and the
+house frame's corner gems are not end gems and stay. Tested in
+`tools/test_housekit.lua`. This rule is in every addon's notes; keep them
+the same.
+
+### Writing for players
+
+Every word a player reads (labels, buttons, tooltips, Settings rows and
+their descriptions, empty lists, chat lines, slash command help) reads the
+way a friend who plays would say it: plain, warm and human. Write it at a sixth grade reading level. Short
+sentences in everyday words, contractions welcome. Say what the player
+sees or does, not how the addon works inside. No hype or sales words
+("seamlessly", "effortlessly", "now you can", "powerful"), no filler, no
+em-dashes, and no questions to the reader. The German in
+`Locale/deDE.lua` changes with the English, in the same informal "du"
+voice. Farmer's play cheers keep their "!" (drop-quality cheers, goal
+marks, streaks, "Up to #N!", "Goal done: X!"), and `About.NOTE` is the
+owner's own wording. This rule is in every addon's notes; keep them the
+same.
+
+### The owner's standing rules (all the addons)
+
+- **Every list is dark glass** (the owner, 2026-10-12: "keep this as the
+  standard across all Blackthornes addons", after Farmer's Kills & Loot
+  panel was given the look of Tradeskills' queue). Rows or lines take
+  `glass` and `glassAlt` in turn, by place, with a 1 px `border` line
+  (alpha 0.6) under each; under the mouse `glassHover` and a gold edge,
+  only on that row; the row picked or open is `glassActive` with a bright
+  gold edge down its left. Never the older `row`/`rowAlt` bands for a
+  list, a panel's lines or cards. A gradient fades through
+  `Theme.LightGradient` or is hidden, never with SetAlpha alone (it stayed
+  lit on Forever). This rule is in every addon's notes; keep them the same.
+- **"Always check that it's clear to post."** Anything public is checked for
+  private or unexpected content first, and nothing is published or uploaded
+  without the owner's go-ahead. He tags releases himself.
+- **Changelogs come from git history,** never from asking the owner. Claude drafts
+  the CHANGELOG section in a PR; the owner merges, pulls `main`, tags and pushes.
+- **A checkout shows the real version number** (the owner,
+  2026-10-12). `ns.RELEASED_VERSION` in `Core/Init.lua` is the newest
+  `## X.Y.Z` in CHANGELOG.md, shown when the packager has not filled in the
+  TOC's `@project-version@` (he plays from a clone). The release PR that
+  writes the CHANGELOG section changes it too; `tools/check_release.py`
+  refuses a tag it does not match, and `tools/test_check_release.py` fails
+  while the two disagree. This rule is in every addon's notes.
+- **Every reply that ships code says the PR is ready and whether the game
+  needs `/reload` or a full restart** (a full restart when a file is added,
+  removed or renamed, or the TOC changes). Merging, pulling and tagging go
+  through the project's own steps, never by hand on github.com or in
+  GitHub Desktop.
+- **Grey (poor quality) items are priced at vendor only;** everything else is
+  max(auction, vendor).
+- **CurseForge descriptions are features only:** no privacy notes and no
+  explanation of public emotes or their switches.
+- **Smooth play comes first, but never at the cost of looks** (the owner,
+  2026-10-09, after a hitch while crafting). Nothing on a timer or
+  OnUpdate rebuilds or re-places a whole list, map or set of markers when
+  only one thing moved: keep what is drawn, and redo only rows or pins
+  whose inputs changed (a per-row key, a version number). Bag, loot,
+  cast, skill and profession-list events arrive in bursts, several per
+  craft or loot: coalesce them, read only what they changed, and skip
+  work for windows that are hidden. Work over hundreds of items (recipes,
+  sources, saved spots) is spread over frames (a worker with a small
+  per-frame budget) rather than done in one frame, and shown when done.
+  Clicks and typing still answer at once. The two causes found: Farmer's
+  minimap markers gathered, sorted and re-placed every saved spot once a
+  second because the clock second was in their redraw key (now only the
+  fade moves, `MapMarkers:FadeMinimap`); and on every craft Tradeskills
+  re-read every recipe in the profession window and repriced the whole
+  craft pane in one frame (now `Recipes:NothingNewMidCraft` skips the
+  re-read mid-run and `CraftPanel:RefreshInSlices` spreads the pane over
+  frames). Visuals and usability are never traded away for speed. This
+  rule is in every addon's notes; keep them the same.
+- **The client is WoW: Forever, a retail engine** (`## Interface: 16001`,
+  modern Lua), not 1.12. Read client values inside a pcall; instances hand out
+  secret values that raise when touched.
+
+### Plain prose everywhere (the owner, 2026-11-21)
+
+The owner shared these six rules for writing and asked that they be kept
+from now on, in every addon's notes. They cover every piece of prose:
+player words, notes, commits, PR text, release notes, Discord drafts and
+replies to him.
+
+1. Say plainly what you mean, without stock metaphors, similes or other
+   figures of speech.
+2. Use a short word wherever a short one will do.
+3. Cut every word you can, but keep the context the reader needs.
+4. Use the active voice wherever you can: say who did what.
+5. Use an everyday English word, or the reader's own term, instead of a
+   foreign phrase, a scientific word, jargon, or a word or abbreviation
+   you made up during the work.
+6. These are defaults, not hard limits. Break any of them sooner than say
+   anything outright barbarous.
+
+Review every prose output against these rules before delivering. They sit
+beside "Writing for players" (sixth grade, warm, no em-dashes), which still
+holds for every word a player reads.
+
+
+## Where to Farm on the map's edge
+
+The owner said build it from a mockup (2026-11-16, the UI cleanup). While
+the world map is open, Where to Farm sits on the map's right edge
+(`UI/MapDock.lua`, `MapDock:Place`, `Spot`, `MapEdge`), and goes back to
+its own spot when the map closes (`GoalsUI:PlaceSpots`, which every
+placing of the panel now goes through). Off unless ticked: "Dock to the
+Map:" under GOALS on the Map & Goals page, saved account wide as
+`goalSpotsDockMap` (never rename it). The game's map is never hidden,
+moved or anchored to: its edges are read and the panel is placed against
+the screen, and `WorldMapFrame:HookScript` only listens for it opening
+and closing. Never in a fight; with no room right of the map it does not
+dock; dragged away it stays put until the map opens again
+(`MapDock:Dragged`). Tested in `tools/test_mapdock.lua`.
+
+
+In the same pass the Fishing Panel and Where to Farm moved from the
+DIALOG layer to LOW, so the bags and the map open over them (panels that
+stay up while you play: LOW; windows opened on purpose: DIALOG), and the
+bag helpers on the Loot page (Trash Can, Opening Note, Bags Full Notice,
+Open Button, Open Automatically) got their own BAGS heading; they sat
+under SKINNING.
+
+Where to Farm went back to DIALOG the same day (the owner: "It never
+shows up"). It is opened on purpose, by Places or `/farm where`, and on
+LOW it opened behind Farmer's own window at the middle of the screen, or
+under the goals panel when the screen's edge pushed it back. Keep it on
+DIALOG; `GoalsUI:OpenSpots` raises it too. Tested in
+`tools/test_panelsnap.lua`.
+
+
+## Shelves, dock places and the All Addons page (2026-11-16)
+
+The owner said "build them all" for the UI cleanup ideas (2026-11-16). What
+landed in `UI/SharedWindow.lua` (FILE_VERSION 8, the same file in all five;
+`UI/WhatsNew.lua` stays FILE_VERSION 7):
+
+- **More dock places.** `PLACES` adds `bank`, `stable`, `character` (the
+  character sheet, hooked once by `SharedWindow.HookPlaces`) and
+  `profession`. The newest place open wins; closing it falls back to the
+  one still open. Never Hide/Show a game frame: they are only read.
+- **The free side.** `SharedWindow.PickSide` measures room right and left
+  of the game's window (bags count) and picks the side that fits; if
+  neither does, the one window shrinks to the gap, never below its
+  smallest size. A spot dragged by hand (`oneWindowDockSpots`) still wins.
+- **Shelves.** One board for floating pieces, `_G.BlackthornesShelves`,
+  so no two start on the same spot. `top` runs down the screen's top
+  middle (gold bar, arrows, XP bar, shards, sell marked, mail tally, gold
+  goal, upgrade banner, notes last); `right` runs down the right side, left
+  of the quest list (auctions, Guide Me, Upgrade Tracker, upgrade quest).
+  Order is `SHELF_ORDER` by kind; an unknown kind gets 80. Call
+  `SharedWindow.ShelfPlace(frame, shelf, piece)` only when the piece has
+  no saved spot: a dragged piece keeps its spot and leaves the shelf.
+  Re-laid after a fight, never on a timer. `SharedWindow.Layer(frame,
+  kind)` is the one ladder: panel LOW, popup MEDIUM, window DIALOG.
+  Pieces: Farmer arrow, recap, rank-up; Equipment quest arrow, banner,
+  Upgrade Done, Upgrade Tracker, quest panel; Pets arrow, Pet XP bar,
+  Shard Tracker; Tradeskills gold bar, auctions, mail tally, arrow;
+  Butler arrow; the shared Guide Me card and `UI/Notice.lua`.
+- **The gear on the rail** opens the All Addons settings page of the
+  addon showing (each joins with `allAddons = function() ... end`).
+- **All Addons page.** The rows every General page repeated moved to one
+  page, `all`, first in the switch: Window Style, Text Size, Effects, Mute
+  All Sounds, Combine Addon Buttons, One Window, Window Spots, Sister
+  Addons, and What's New with one "After Updates:" drop-down (Show With
+  Motion, Show, Off; `SettingsPages.AfterUpdatesControl`) in place of its
+  two boxes. Same saved keys, nothing renamed, no saved choice changed.
+  Window Size stays on General: it is per addon. The page hides from the
+  switch while One Window is on (the gear reaches it). Farmer's page is
+  left to the Farmer settings work.
+- **SettingsPages** (Farmer, Equipment, Pets, Butler): the page switch
+  wraps to a second line, and `opts.barCap` caps `BarWidth` (Farmer
+  passes 724). `Page:SetHidden(key, hidden)` hides a page from the switch.
+- **Tradeskills only:** at the profession window the craft pane is the
+  one window's Crafting tab (`UI.DOCK_TABS`, `TSTabs:AtDock`,
+  `CraftPanel:IntoOne/OutOfOne/BackBeside`), with Queue, Profit, Prices
+  and Settings beside it. At the mailbox the mail list is its Mail tab
+  while it has something on it (`QueueMailPanel:HasWork`). Off One
+  Window, or in a fight, both hang beside the game's window as before.
+- The new words (All Addons, ALL BLACKTHORNES ADDONS, WHAT'S NEW, After
+  Updates:, Show With Motion, Show, Off, Crafting, Mail) wait for the
+  owner's yes; change them in all six languages if he picks others.
+- Tested in `tools/test_sharedwindow.lua` (sections 13 to 16),
+  `tools/test_settingsscroll.lua`, each addon's settings test and
+  Tradeskills' `tools/test_onewindow.lua` (section 7).
+
+## Ten Settings pages and the Windows table
+
+**The shared layout (the owner said build it, 2026-11-17, all five
+addons):** own pages first, then TOOLTIPS, SOUNDS, WINDOWS, SHARING, ALL
+ADDONS, ABOUT, the same names and order in every addon. General joined
+Windows (`panels`): Window Size under the table, then FARMER UI, all in
+column 1. `SettingsUI.OLD_PAGES` sends a saved `general`, `windows` or
+`advanced` to `panels`. Mute All Sounds shows on top of Sounds too
+(`controls.muteSoundsHere`), the same switch as on All Addons. Now ten
+pages; the notes below describe the step before.
+
+The owner said build it from mockups (2026-11-16, the UI cleanup). Rows
+moved; every saved key, control name in `SettingsUI.controls` and chat
+command is the one it was.
+
+- **Pages** (`PAGES` in `UI/Settings.lua`): `tally` KILLS, `loot` LOOT,
+  `map` MAP, `goals` GOALS, `tooltips` TOOLTIPS, `panels` WINDOWS,
+  `sounds` SOUNDS, `sharing`, `all` All Addons, `general`, `about`. The Windows page's key is
+  `panels`, not `windows`: `SettingsUI.OLD_PAGES` still sends a saved
+  `windows` or `advanced` to General. `SettingsUI.BAR_CAP` (724) is passed
+  to the shared pages as `barCap`, so the page names wrap to a second line
+  rather than widen the window.
+- **The Windows table** (`SettingsUI:BuildPanelsPage`, built first): one
+  line a window, as wide as both columns (`SettingsUI.tableLines[id]`,
+  `tableX`), with Show at the usual control spot, Transparent after
+  `SHOW_ROOM`, and a Reset Spot button. Lines: Kills & Loot, Goals, Where
+  to Farm ("With Goals", no Show of its own), Top 15, Run Recap
+  (Transparent only), XP Bar, Loot Feed, Route Window, Fishing Panel.
+  Reset Spot moves that window only and keeps its size:
+  `SettingsUI:ResetTrackerSpot`, `goals dock`, `SettingsUI:ResetSpotsSpot`,
+  `rankup reset`, `xpbar reset`, `lootfeed reset`, `routewindow reset`,
+  `FishingPanel:ResetPlace`. Kills and Loot Size and Snap Panels sit
+  under the table. The Loot Feed's Move button stayed on the
+  Loot page ("Feed Place:").
+- **Sounds:** the Kills & Loot sounds, the XP bar's two and Node Sound
+  are on the Sounds page. A new sound's row goes there.
+- **All Addons** (the same page in all five, from the shared build):
+  Window Style, Text Size, Effects, Mute All Sounds, Combine Addon
+  Buttons, One Window, Window Spots and Sister Addons, and What's New with
+  one "After Updates:" box (`SettingsPages.AfterUpdatesControl`,
+  `controls.whatsNewAfter`) where two boxes were. Hidden from the switch
+  while One Window is on; the one window's gear opens it
+  (`SettingsUI:ShowAllAddons`, `allAddons` in the `SharedWindow:Join`
+  entry). Window Size stays on General.
+- **Map** keeps markers, grinding, kill heat and the gather route in
+  column 1 and a SPARKLES heading in column 2, which tells the two "My
+  Professions Only:" rows apart. Goals and the arrow are the Goals page;
+  tooltip lines and the NAMEPLATES rows are the Tooltips page.
+- Not built, on purpose: the joined rows of the mockup (two ticks or two
+  drop-downs on one row). A row has about 140 px for its control, so they
+  did not fit in every language. The Session Timer tick stayed on Kills
+  beside Pause When Away.
+- Tested in `tools/test_windowspage.lua`.
+
+
+## Saved Farms
+
+A player asked on Discord, the owner said build it from a mockup whose
+words he approved (2026-11-16, `previews/farmer-saved-farms/` in the
+project files). On unless unticked (the owner asked 2026-11-16, first
+shipped off): "Saved Farms:" (`savedFarms`, nil on, false once unticked,
+so a player who unticked it stays off) and "Last Farm on Search:"
+(`lastFarmOnSearch`, nil on, greyed while off)
+under SAVED FARMS on the Goals page (the mockup said Map & Goals; that page
+was split into Map and Goals the same day). `/farm farms [on|off]`,
+`/farm repeat`.
+
+- `Logic/SavedFarms.lua` keeps, account wide (never rename any):
+  `farmList` (at most `MAX` 20: `{ id, name, item, zone, mob, amount, how,
+  page, daily }`, `how` is spot, route, kills or goal, `page` the Grind
+  page a route runs on, from the item's category), `farmRuns[guid]` (the
+  newest `KEEP_RUNS` 10 runs, newest first: `{ id, name, at, seconds, got,
+  copper, itemsCopper, items, kills }`) and `farmToday[guid]` (`{ day,
+  done, added }`, fresh each day). One key per character through
+  `Goals:Owner()`; an unread GUID starts nothing and writes nothing.
+  Removing a farm keeps its runs; ids only go up (`NextID`).
+- Start: `Goals:Set(item, have + amount)` (a run farms the amount more),
+  or `KillGoal:Start(amount, mob)` for a kill farm; spot farms aim the
+  arrow at the saved mob and zone (`Arrow:Aim`), route farms open the
+  Grind tab on their page with Route Mode on and the route walked when the
+  Gather Route is on (`StartRoute`; never turns that setting on); the
+  session timer starts when "Session Timer:" is on and it was Ready. The
+  run is kept in memory only (`SavedFarms.run`).
+- A run ends on its goal done (`Goals.Finished` and `KillGoal.Finished`
+  wrapped, called through first), the timer's Stop (wrapped, the run ends
+  before the timer resets), Stop on the tab, starting another farm,
+  unticking, or `PLAYER_LOGOUT` (a /reload too). Gold is the panel's value
+  since Start (`Value:Session`), never under what the item got is worth.
+  A run under `MIN_SECONDS` with nothing got is not kept. Done today when
+  its goal was reached, its amount got, or a route ran a minute.
+- An Hour (`SavedFarms:AnHour`): every character's runs of the farm, the
+  item repriced at today's `Value:UnitPrice` (`WorthNow`: the rest of the
+  run's gold as it was), once `RATE_SECONDS` are behind it; before that
+  `Pace:ForItem` seconds times the price; a kill farm only from its runs.
+  Cached `CACHE` seconds or until anything moves (`SavedFarms.version`).
+- `UI/SavedFarms.lua`: the Farms tab (between Grind and Stats, in the tab
+  list with `shown`, so `Widgets.CreateTabStrip` lays it out only while
+  ticked; `strip:Relayout()`, `UI:RefreshTabs()` for both strips): LAST
+  FARM with Repeat, TODAY with "N of M done today.", SAVED FARMS with New
+  Farm, RECENT RUNS, each a dark glass `CreateRowList` with sortable
+  columns (`COLUMNS`, `Sort`); right-click a farm for Start, Edit, Add to
+  Today, Remove. A running farm's Start reads Stop. Drawn only while the
+  tab shows. The Save Farm box (`OpenBox`, `farmer.savefarm` window spot)
+  fills from a Search item (Save Farm beside Goal, `UI.SAVE_FARM_WIDTH`),
+  from Your Run (Save This Farm, only when the run was no saved farm, via
+  a wrap of `RecapUI.Show`) or from Route Mode (Save Farm in the route's
+  foot). The Last Farm strip sits under the Search chips and moves the
+  results panel down `STRIP` while it shows (`PlaceSearchStrip`).
+- Kill farms show gold only, never a kill reward or milestone.
+- The box's Item: searches (fixed 2026-11-16 after the owner's screenshot:
+  it only took an exact name and Where: stayed "--"). Typing lists up to
+  `SUGGEST` (6) name matches under it, ranked by `Search:Run`
+  (`SavedFarmsUI.Suggestions`, dark glass rows); a click or Enter
+  (`PickItem`, `PickTop`) fills Item: (and Name: while empty) and Zone:
+  lists that item's zones, your own spots too (through
+  `Search:WithYourSpots`). Zone: keeps the data's zone name, not the shown one.
+- Zone: and Mob: (the owner said build it from a mockup, 2026-11-16,
+  `previews/farmer-save-farm-zone-mob/`): Where: became two picks.
+  Zone: (`SavedFarmsUI.ZoneOptions`) lists every zone the item drops in,
+  each with its best mob's chance and the zone's level range, best chance
+  first, zones with none last, lowest level first ("--"); colours as the
+  Search tab (`UI.DropColor`, `UI.DifficultyColor`). Mob: (`MobOptions`)
+  starts on Any Mob, then that zone's mobs (kind mob or skinning) best
+  first; greyed (`dropdown:SetEnabled`) for a zone with no mob and for
+  Route Mode, and then no mob is saved. From Search the box opens on the
+  best spot's zone with Any Mob. The save is unchanged: `zone` and `mob`;
+  an old farm's zone or mob the data no longer lists is added so it opens
+  as saved. Start with a zone and no mob calls `Arrow:AimZone(item,
+  zone)`: `Arrow.pinnedZone` (session only, cleared by `Follow` and
+  `Grind`) keeps the dial's places to that zone while it has any (own
+  spots by map, `Arrow:InZone`), nearest first, so moving on stays there.
+  `Widgets.CreateDropdown` took `opts.glass` (dark glass menu lines) and
+  `option.columns` (small right columns in the line and the box).
+  Tested in `tools/test_savedfarms.lua` and `tools/test_arrow.lua`.
+- Start with a mob (the owner's report, 2026-11-16: the goal line and the
+  way there named Farmer's own best place instead): `Arrow:Aim(item, spot,
+  keepZone)` with `keepZone` sets `pinnedZone` too, so the places after the
+  mob stay in its zone. `Arrow:Targets` finds the pinned place before the
+  list is cut to `MAX_TARGETS` (a place on another continent was cut, so
+  the pin did nothing), matches zones through `Spots.ZoneOf`, and points at
+  the zone for a mob with no place known. The goal card's grey line
+  (`SpotText` in `UI/Goals.lua`) names the pinned mob, or the best place in
+  `pinnedZone`, while the arrow follows that goal, so it agrees with the
+  dial and the way there. Pins are session only; a run ends at logout.
+- Tested in `tools/test_savedfarms.lua`.
+
+## Checking a change
+
+The owner said yes (2026-11-16) to five ideas from the Claude Code team's
+writeup on verification, in all five addons, after fixes kept passing the
+tests and then needing a fix in game (the one window snapping back mid-drag,
+TSM Sold a Day). The same in every addon; keep them the same.
+
+- **The verify recipe** (`.claude/skills/verify/SKILL.md`), followed before
+  every PR. A bug fix starts with a test that fails the way the game failed,
+  then passes with the fix. The steps are acted out in the fake game
+  (`tools/testenv.lua`, or Tradeskills' module stubs), and when the fake game
+  allowed something Forever does not, it is fixed in the same PR.
+- **The change checklist** (`Docs/change-checklist.md`,
+  `tools/checklist_for_change.py`). Past misses, each with a trigger read
+  from the diff (`Files:` a path pattern, `Lines:` a pattern on changed
+  lines), a `Check:` and a `Why:`. The tool prints only the items a change
+  touches. A miss a diff could have shown gets an item in its fix's PR; an
+  item goes when the code it guards does. `tools/test_checklist_for_change.py`
+  checks every item is whole.
+- **How it was checked.** Every PR body ends with `Checked: tests | fake
+  game | in game | none yet` (each that is true) and `Not checked:` (what
+  only the real game shows). "in game" only after the owner saw it.
+- **House rules** (`tools/check_house_rules.py`, tested by
+  `tools/test_check_house_rules.py`). Looks at lines a change adds, against
+  origin/main: em-dashes, hype words and questions in `L["..."]` and
+  `L.Format("...")`, and the old `row`/`rowAlt` list bands. A line kept on
+  purpose ends with `-- house-ok`. `--all` reports the whole addon (older
+  lines still use the old bands in a few places). CI runs it on each change
+  as warn only.
+- **Always-true tests** (property tests): `tools/test_properties_window.lua`
+  (the same in all five: a window's spot comes back at any UI scale, the
+  size setting stays in range), `tools/test_properties_serialize.lua`
+  (Farmer and Tradeskills: shared data comes back the same, broken text
+  never raises), and `tools/test_properties.lua` (Tradeskills: Characters:Same;
+  Butler: Errands:IsMe). Fixed seeds, so a failure repeats. The window test
+  found that `SharedWindow.Clamp` let not-a-number through (2026-11-17); the
+  owner said fix it, and a bad size in a save now reads as 100
+  (`UI/SharedWindow.lua` FILE_VERSION 12, in all five).
+- **Three tries, then ask.** A check still failing after three rounds stops
+  the work. Never skip, loosen or rerun a test to get green.
+
+## Chat Notice for guild drops
+
+Trent said build it (2026-11-18, from a mockup with the words): "Chat Notice:"
+on the SHARING page under Share With Guild, saved `sharedChatNotice` (off
+unless ticked; never rename it). `GuildShare:NoteHeard` (from `Received`)
+adds up a guildmate's records and says one line once they stop
+(`NOTICE_QUIET`), naming them in full. Tradeskills has the same switch for
+guild and realm prices. Never announced in release notes. Tested in
+`tools/test_guildshare.lua`.
+
+## Guild drops in the loot window
+
+Trent said build it (2026-11-18, from two mockups): with Share With Guild on,
+a mob's loot window lists items only the guild found from the player's first
+kill, with the player's own "0 of N" and "x0" and no rate. From MIN_KILLS on
+those rows get a rate blended like the rest (`LootTableUI.Blend`). Kills,
+Total and Dropped stay the player's own; nothing says "guild" in the window.
+Rows from the guild that appear while the window is open on the same mob
+play an arrival once (`LootTableUI.PlayArrival`: slide and fade in, a gold
+left edge and glow that fade, a light across the name; the status line pops
+gold). Opening fresh plays the usual arrival instead, a redraw plays
+nothing, "subtle" effects keep only the edge, "off" none. Tested in
+`tools/test_guildshare.lua` and `tools/test_loottable.lua`.
+
+
+## The Zone Board
+
+The owner said build it (2026-11-18) from a mockup whose words he
+approved (`previews/farmer-zone-board/` in the project files), option A:
+own mobs only, no coin hint. Off unless ticked: "Zone Board:" under ZONE
+BOARD on the Map page (`zoneBoard`, nil off, true on), with "Zone Done
+Banner:" (`zoneBoardBanner`, nil on, false off) and a "Left Out:" line.
+(`zoneBoardHunt`, the old "Hunt Window:" box, is left in saves, unread.) A Windows table line (Show, Reset Spot)
+runs `/farm zone` and `/farm zone reset`. Opens from `/farm zone [on|off|reset]`,
+Shift-click on Farmer's minimap button or its row in the shared menu (the
+entry's `shift`; the shared file is unchanged) and a Zone Board button on
+the Kills & Loot toolbar, shown only while ticked.
+
+- `Logic/ZoneBoard.lua`: the zone's list is the Grind tab's mob spots
+  (`Grinding:Mobs`) in the zone you stand in, one entry a name, laid out
+  `BUDGET` spots a frame and kept by a stamp (Grinding's stamp, hides,
+  skips, what was learned). Left out (`ZoneBoard.LeftOut`): seed groups,
+  dungeon spots, rares and bosses and Alliance or Horde mobs read in game
+  (`ZoneBoard:Learn` from `Harvest:NoteUnit`, `UnitClassification` and
+  `UnitFactionGroup` in a pcall, only while on, kept in
+  `zoneBoardLeftOut[name]`; a mob `UnitCanAttack` says you can fight is
+  never a guard, since Forever gives some wild camps a side (Dalaran's
+  mobs at Ambermill read as Alliance, the owner's report 2026-11-24), and
+  an old "faction" entry for one is dropped when it is seen again), town
+  guards by name (`IsGuardName`),
+  critters (`Grinding.TypeOf`), level -1. Kills are your own on the
+  zone's line (`ZoneBoard.Kills`: every `tracker.mobs[name].zones` key whose
+  English name is the zone; the key for Rankings is the zone's once split).
+  Skip keeps `zoneBoardSkips[zone][name]`. BEST ranks only mobs with 20 or
+  more of those kills, by `Rankings:Entry(key)` with group "measured";
+  every other mob is a mystery with kills to go, never a worth. It is kept
+  until a scan (`Prices:WatchScans`, as TopFarm), a 20th kill or the list
+  moves. Near Me First (`zoneBoardNear`, nil on), Show Finished
+  (`zoneBoardShowDone`), the tab (`zoneBoardTab`). Never rename any of them.
+- The hunt (session only): Take Me There starts it; `Arrow:Grind` gets a
+  camp marked `zoneBoard` with the target's spots and those of mobs still
+  to finish at the same place. A 20th kill moves on by itself (after the
+  fight: `hunt.moveOn`, then `PLAYER_REGEN_ENABLED`); Next Mob passes one
+  to the back; Stop, leaving the zone, turning it off or the zone done end it.
+- `Tracker:Record` calls `ZoneBoard:Killed` on each new kill (not a
+  skinning window): one row's count moves (`ZoneBoardUI:Killed`). A 20th kill with no list yet lays it out once, so the
+  moments come without the window opened. Redraws wait out a fight.
+- `UI/ZoneBoard.lua`: the window, spot `windowSpots["farmer.zoneboard"]`,
+  size `zoneBoardScale`. A ring of gold dots, rows in dark glass, the
+  picked row glassActive with a gold edge, levels well above you orange
+  (`ZoneBoard.HIGH`), ALMOST from 15. Yards once a second for rows on
+  screen, a re-sort every `RESORT` seconds out of a fight only.
+- One window (the owner asked 2026-11-18, mockup
+  `previews/farmer-zone-board-one-window/`, he tapped Build it): the hunt
+  shows in the board, not a window of its own (`UI/ZoneHunt.lua` was
+  taken out). While a hunt runs in the zone shown, FINISH pins the mob
+  hunted first (`role = "target"`, the gold arrow where the level sits)
+  and the one after it second ("Then: %s", "Same camp" when they share
+  one) (`ZoneBoardUI:HuntPair`), and the pick follows each new target to
+  the top. With the hunted mob picked, Take Me There and Skip turn into
+  Next Mob and Stop; picking another row brings them back, to switch mobs.
+  The board has the fold gem: folded during a hunt its title is "FINISH
+  Dustwind Harpy 17/20" (`ZoneBoardUI.FoldTitle`), redrawn on the hunted
+  mob's kills. No new words. `zoneHuntScale`, `zoneHuntSeeThrough` and
+  `windowSpots["farmer.zonehunt"]` stay in saves, unread.
+- `UI/ZoneBoardFX.lua`: one gold plaque placard (the owner said build it,
+  2026-11-22, from `farmer-unlock-placard` mockup; the card skipped the
+  queue and the New Best banner landed on top of it). `FX:Card(entry,
+  ranked, zone, beaten)` queues the unlock after `CARD_DELAY`: the
+  "Unlocked!" ribbon, the mob, the best drop with its icon, turned over from
+  "?". When the mob also tops BEST, the crown line ("New Best in %s!",
+  "Beats %s.") joins the same placard with the rank-up sound (and BEST's
+  row slide). With /farm celebrate off only that crown placard shows.
+  `FX:ZoneDone` ("Zone Done" ribbon, "%s Done!", `zone-done.ogg`) queues
+  behind any mob placard (`kind = "done"` goes last). Every moment goes
+  through `FX:Queue`/`Next`, one frame (`FX.placard`), one at a time; a
+  click or the red X closes it (`FX:Close`) and the next shows. Plaque
+  colours from `UI/Plaque.lua`, no gems on the ends. No coins on the
+  placard: kill worth stays on the board and the Grind tab. Effects Off:
+  no turn, fade or glow. Sounds through `Tracker.PlayFile` (Mute All
+  Sounds). The zone is stamped once in `zoneBoardDone[zone]` with one chat
+  line.
+- Not built yet: the STAMPS tab (the mockup's optional third tab); the
+  stamps are already saved for it.
+- Tested in `tools/test_zoneboard.lua`. Not yet seen in game.
+
+Transparent (the owner asked 2026-11-18): the Zone Board takes the same
+Off, Some, More or Most as the other panels (`UI/SeeThrough.lua`'s
+"zoneboard", saved as `zoneBoardSeeThrough`, never rename it, off unless
+picked). On the Windows page: the Zone Board line's Transparent.
+`/farm transparent zoneboard` works too (left out of the help line). The
+window's glass and each row's stripe and line thin out; gold edges stay.
+The hunt window's "hunt" panel went with the window (one window,
+2026-11-18). Tested in `tools/test_seethroughpanels.lua` and
+`tools/test_windowspage.lua`.
+
+Heat map eyes (the owner said build it, 2026-11-18, from a mockup whose
+words he approved, `previews/farmer-zone-board-heat/` in the project
+files): every FINISH and BEST row has an eye on its right
+(`ZoneBoardUI.Eye`, `FillEye`, art `Media/Frame/Eye.tga` from
+`tools/make_eye_art.py`), shown only while Kill Heat is on
+(`Heat.Recording()`). A tap turns that mob's glow on or off
+(`Heat:TogglePicked`, `SetPicked`), kept across a reload in `heatMobs`
+(`[name] = true`, nil when none; never rename it). Several at once add up
+into one glow (`Heat:MobNames`, `MobWeights`; the glow is heatMob plus the
+picks), and the map card reads "%d mobs" with a row for each (up to
+`HeatUI.KEY_MOST`). Hover says "Show on Map" or "Hide from Map", plus
+"Kill a few first and it will show here." for a mob with no spot (its eye
+dim). A pick goes by itself at the mob's 20th kill on the board
+(`ZoneBoard:Unlocked`, the owner asked); heatMob from the Map button stays.
+The Map button and an item clear the picks; an eye turned on stops an item;
+the Map button pressed again stops only its own mob; Stop Tracking clears
+all. A tap sets only the eyes on the rows showing (`ZoneBoardUI:Eyes`, from
+Heat's `Changed`), and the heat redraws in slices as before; nothing runs
+every frame. Tested in `tools/test_zoneboardheat.lua`. Not yet seen in game.
+
+Right-click to hide (the owner said build it, 2026-11-22, from a mockup
+whose words he approved, `previews/farmer-zone-board-hide/`): a right-click
+on a FINISH or BEST row opens `ns.HideMenu` with "Take Me There" (picks the
+row, then `ZoneBoardUI:Go`) and "Hide from Zone Board"
+(`ZoneBoardUI:HideMob`, which calls `ZoneBoard:Skip` and says in chat "%s is
+off the Zone Board here. Show Again at the bottom of the board brings it
+back."). It is the Skip button's list, this zone only (`zoneBoardSkips`),
+never the global hide list (`hiddenSources`), so the mob stays in search,
+the Grind tab and loot tables. The foot adds "%d hidden here."
+(`ZoneBoard.SkipCount`) and a gold "Show Again" link
+(`ZoneBoardUI.ShowAgainLink`) that runs `ZoneBoard:Unskip(zone)`; before
+this a skipped mob had no way back. Skip and Unskip now forget BEST's kept
+list (`self.worth`), which had kept a skipped mob on BEST until a kill or
+scan. Tested in `tools/test_zoneboardhide.lua`. Not yet seen in game.
+
+A mob whose name starts with a quote ("Squealer" Thornmantle, "Pretty
+Boy" Duncan) was left off the board as a group row: `Grinding.IsGroup`
+read the quote as a small first letter. It now reads the first letter
+after any marks (a CurseForge report, 2026-11-25). The Grind tab counts
+such a mob as unknown type again too. Tested in `tools/test_zoneboard.lua`
+and `tools/test_grinding.lua`.
+
+## Picked pockets on the card
+
+The owner said build it (2026-11-18, from a mockup, after a rogue's pocketed
+Forest Mushroom Cap showed only on the Loot tab). Pocket loot still goes to
+the Loot tab and session gold (`Tracker:PickedPocket`, `AddHaul`), and now
+also onto its mob's open card: `Tracker:NotePocket` counts pockets, coin and
+items per mob in `sessionPockets`, `sessionPocketCopper` and
+`sessionPocketFrom[item][mob]` (session only, kept by "Keep between
+sessions" through `Session.FIELDS`; never rename them). `TrackerUI:PocketLines`
+draws "Picked Pockets:" with "N picks, coin" and the items as icons with
+plain counts, hover "N from M pockets picked". Never a kill, never a rate,
+no loot table click. The drops' icons line carries `more = true` so the card
+goes on past it (`DrawCards`). A mob with pockets but no kills has no card;
+its pocket loot is on the Loot tab. Tested in `tools/test_pockets.lua`. Not
+yet seen in game.
+
+## Gather Route moves on from a distance
+
+Trent asked (2026-11-19): you shouldn't have to stand on a node for the route
+to move on, since the minimap shows whether it is up from well away. The stop
+the arrow points at (`run.aimed`) now counts as reached within
+`GatherRoute.REACH` (30 yards, 50 then 90 since Trent asked 2026-11-26: a node is easy to see that far), once you were farther than that from it since
+it was aimed (`run.cameFrom`, `GatherRoute.Reach`), so a stop that comes next
+while you already stand near it still needs `ARRIVED` (12). Other stops keep
+`ARRIVED`, so passing one on the way doesn't check it. Picking a node of the
+same kind within `REACH` of the aimed stop moves it on too
+(`PickedNear(spot, fresh, within)`), counted as checked, not picked. No new
+settings or words. Tested in `tools/test_gatherroute.lua`.
+
+The arrow follows the plan's pick (Trent's screenshot, 2026-11-26): `Plan`
+picks the next stop again as you move (`PickNext`), so the Route list and
+minimap could move on while the arrow and the Farm HUD kept `run.aimed`.
+`Look` now re-aims when `Plan().nextStop` is not `run.aimed`, and the HUD
+reads the plan's stop. Tested in `tools/test_gatherroute.lua` and
+`tools/test_farmhud.lua`.
+
+## Gather Route, Route Window and Zone Board on by default
+
+Trent asked (2026-11-18) that Gather Route, Route Window and Zone Board be on for every player, existing ones too. Each now reads on unless saved `false` (`gatherRoute`, `routeWindow`, `zoneBoard`; never rename); ticking clears the key, unticking saves `false`. Players who had ticked one (`true`) keep it; the rest start on. The Route Window still shows only while a route runs, and the Zone Board shows its button on the Kills & Loot bar and its banner at a zone line's 20th kill. Tests that measure chip or bar layout switch the feature off first.
+
+## The swap gem (One Window toggle, 2026-11-19)
+
+The owner asked for a toggle on each window to swap between the one window
+and each addon's own windows, and said build it from the mockup
+(2026-11-19). A gold gem sits left of the fold gem on every real
+Blackthornes window, so the gems run swap, fold, close. On the one window it
+shows two panes and splits ("Split Into Own Windows"); on an own window it
+shows one pane with a rail line and joins ("Join Into One Window"). Floating
+arrows, bars, trackers, the Zone Board and similar pieces get none.
+
+- `UI/SharedWindow.lua` (FILE_VERSION 17 since the fold stopped catching the mouse, the same in all five):
+  `SharedWindow.AddSwap(frame, key)` puts the gem on a dressed window's
+  trim (so it hides with the trim inside the one window); `key` nil is the
+  one window. `SharedWindow.Swap(key, join)` is its click. Split: the
+  addon showing is asked its tab, `SetOn(false)` closes the one window,
+  then the addon opens on its own on that tab. Join: every addon closes its
+  own windows, `SetOn(true)`, then the clicked addon opens in the one
+  window on the same tab. In a fight nothing moves; it runs at
+  PLAYER_REGEN_ENABLED (`hub.swapAfterFight`).
+- Same `oneWindow` / `oneWindowAt` keys, no new setting or key. The "One
+  Window:" box reads `On()` as Settings refreshes, so it follows.
+- Each host gives three optional calls beside `enter` and `leave`:
+  `tab()`, `show(tab)` (opens in the one window or its own as the choice
+  now stands, through its Route) and `hide()`. Without them a split falls
+  back to `open` and a join to `SharedWindow.Open(key)`, so an older
+  copy still works.
+- Here: the main window and Settings (`FarmerTabs` in `UI/Main.lua`) carry the join gem.
+- Words: the six tooltip strings in every locale (deDE from the mockup).
+- Tested in `tools/test_swapgem.lua` (the same in all five) and
+  `tools/test_swapwindows.lua` (this addon's windows in the fake game).
+  Not yet seen in game.
+
+## Scrambled GUIDs (Forever 1.60.1)
+
+Forever 1.60.1 (a hotfix, announced 2026-11-20) makes GetRealmName, GetRealmID and the C_BattleNet realm fields hand back "" or 0, and scrambles the realm, server and spawn parts of Creature, Vehicle, Pet and GameObject GUIDs (player GUIDs are not named). Every reader of a mob, vendor or trainer ID from a GUID takes any text in parts 2 to 5 (`[^%-]+`), never `%d+`; a new one must too. `Harvest.NpcID` is the one reader here. Old "Name-Realm" goals (`Goals:OldOwner`) can no longer be matched once the realm is blank; nearly all were retagged by GUID long ago. Tested in `tools/test_dungeonloot.lua`.
+
+A respawned mob can carry the guid its last corpse had (a player, 2026-11-22: the kill count stopped on one mob). Opened and area looted corpses are kept by guid for half an hour (`Harvest.opened`, `shown`, `Tracker.corpses`, `areaLooted`), so every later kill of that mob was taken for the old corpse opened again. Now `Harvest:NoteUnit` lets a remembered guid go when the client says that unit is alive (`Harvest.AliveNow`, `Harvest:Reborn`, `Tracker:Remembers`, `Tracker:Reborn`): a corpse is never alive, so the next opening is a new kill. Session memory only. Tested in `tools/test_respawnguid.lua`.
+
+## The tooltip block (shared item tooltip lines)
+
+The owner said build it (2026-11-21, from the UI pass mockup), in Farmer, Tradeskills, Equipment and Butler. Every Blackthornes line on an item tooltip goes on in one block: a blank row with a thin gold line of our own on it (a texture, hidden when the tooltip clears), then each line as a yellow name ending ":" on the left and a white answer on the right, no blank rows between addons, "Hold Shift for more." last and once. `UI/TooltipBlock.lua` is the same file in the four (FILE_VERSION 2; a fix belongs in all four). `_G.BlackthornesTooltipBlock` holds the parts and the one hook (the item post call, else OnTooltipSetItem on GameTooltip, ItemRefTooltip and the shopping tooltips); the newest copy's writer wins. Each addon works out its own lines and hands them over with `TooltipBlock:Provide(part, section, order, fn)`, `fn(tooltip, data)` returning lines and whether one was held for Shift; it no longer writes item lines itself.
+
+Order: price (Tradeskills `Tradeskills:price` 1, Butler vendor prices `Butler:price` 2), source (Farmer `Farmer:source` 1 "Farm At:", Equipment `Equipment:source` 2 "Drops From:"), advice (Equipment `Equipment:advice` 1 "For <spec>:", "For <alt>:", "Best Enchant:", "Weapon Master:", the suffix name or "Random Roll:", "Crafting:"; Butler `Butler:advice` 2 "Butler Says:"), holders (Butler `Butler:holders` 1 "You Have:", "Your Characters:"). Tradeskills maps its line names to the block's at write time (`ItemTooltip.BLOCK_LABELS`), so other windows keep "Demand" and the like; the stack count is read from the tooltip owner's bag slot. Pets' taming lines, Farmer's kill lines and Tradeskills' enchant spell lines are not item tooltips and are left alone. Tested in each addon's `tools/test_tooltipblock.lua`.
+
+Shift lines open at the bottom (the owner said build it, 2026-11-26, Tradeskills idea 8, a player asked). A line that shows only because Shift is held carries `shift = true`; the board writes every other line first, then a second blank row with its own thin gold line (`shared.shiftRules`, hidden on clear and at each write), then the Shift lines, each group in the block's order. Holding Shift adds to the bottom and nothing above moves. Each line keeps its Off, Shift or Always choice; a line on Always never gets `shift`. Detail lines that show only while Shift is held whatever the choice (Tradeskills' crate extras, Average Paid, Used In recipes) are always `shift`. The hook on OnTooltipCleared calls the newest copy's `Forget` (`shared.handlers.Forget`). No setting of its own: the hint shows only while a line is on Shift, so setting every line to Off or Always on the Tooltips page takes it away.
+## Panel Style (Like Quest List)
+
+The owner said build it (2026-11-21, from the mockup
+`Docs/mockups/ui-pass-3-quest-list-look.html` in the project files, Farmer
+first; Equipment's and Pets' trackers only after he tries this) and
+approved the words: "Panel Style:" on the WINDOWS page under Snap Panels,
+Boxed (the default) or Like Quest List, with the line "Kills & Loot and
+Goals as plain text under the game's quest list." Saved account wide as
+`panelStyle` ("boxed" or "quest"; nil reads as boxed), never rename it.
+`UI/PanelStyle.lua` (a new file in the TOC).
+
+Like Quest List, for Kills & Loot and the goals panel:
+
+- The box goes: every piece of glass is clear (`TrackerUI.glassBare`,
+  `SeeThrough` state `bare` for "goals"; floors such as the open card's
+  gold are ignored), and the rim, the header's fill, stripe, glow and
+  sheen, the rule and the tabs' edges are hidden (`PanelStyle.Chrome`
+  takes the header's textures right after `Theme.HouseHeader`, before its
+  words; only what was showing comes back). Cards lose their edges and
+  glow; the live row keeps its gold left edge. The edge glow's rest is set
+  to false, so `Motion:Open`, `TrackerFX:Flare` and `GoalsUI:Flare` skip
+  it, and is put back on Boxed.
+- Every word keeps a black shadow; lines made later too.
+- The heading is the game's yellow (`PanelStyle.YELLOW`) with a thin
+  yellow line under it.
+- The fold and close gems, Sort, Clear and Zone Board (and the goals
+  count chip and Set another) show only while the mouse is on the panel
+  (SetAlpha, a 0.1 second look while the panel shows). The Open button is
+  a secure button and is left alone.
+- Icons, bars, glows on rows and cheers are unchanged.
+- Transparent (see "The see-through panel") does nothing while it is on;
+  its saved levels stay and come back with Boxed.
+
+Where they sit: Kills & Loot still at its first spot (`TrackerUI:AtFirstSpot`,
+the defaults 8, -190 from TOPLEFT, never dragged or put back with Reset
+Spot) and with no spot picked for groups goes under the game's quest list,
+its right edge on the list's (`PanelStyle:PlaceUnderQuestList`). The goals
+panel docks under it as before; with Kills & Loot hidden and the goals
+panel never dragged, it takes that spot instead, so the column closes up.
+A dragged panel keeps its own spot. The quest list
+(`ObjectiveTrackerFrame`, `QuestWatchFrame`, `WatchFrame`) is only read
+inside a pcall, never moved, hidden, hooked or changed:
+`PanelStyle.QuestListEdge` takes the lowest frame showing inside it (three
+levels down), else its top while it shows nothing. A follower reads it
+once a second while the style is on and a panel shows, and places the
+panels again only when it moved; nothing is placed mid-drag. Boxed puts
+every piece back. Tested in `tools/test_panelstyle.lua`. Not yet seen in
+game.
+
+## The window key (2026-11-21)
+
+The owner said build it (UI pass, keys and Options line): every addon has
+one entry on the game's Key Bindings page, "Open or close the window", under
+its own header. It is the first binding in `Bindings.xml`
+(`<ADDON>_TOGGLE`, the header moved onto it) and runs `UI:Toggle()`, the
+same call as the slash command on its own, so with the one window on it
+opens or closes this addon's tab. No key is set for the player. The words
+are Tradeskills' (`BLACKTHORNESTS_TOGGLE`), the same in six languages.
+Tested in `tools/test_windowkey.lua`.
+## Warm glass (2026-11-21)
+
+The owner said build it from the UI pass mockup (ui-pass-1-warm-glass): the
+house palette moved from blue-black to warm brown-black in every addon's
+`UI/Theme.lua`, the same values in all five. `panel` #1A1611, `glass`
+#17130E, `glassAlt` and `well` #0F0C08, `glassHover` #201A12, `border`
+#4A3C24 (row lines at 0.6), `borderLit` #6B5A3A, `window`, `header` and
+the old `row` keys warmed to match; `glassActive` #241F14 is unchanged.
+Plain text (`text`) is white, `muted` #9B927C and `dim` #7A715E, and
+`ns.COLORS.muted` and `text` follow. A new key, `heading` (#FFD100, the
+game's yellow), colours column headings; the heading that sorts the list
+is `text` (white) with its arrow. Gold rim, buttons and gems are untouched,
+and so are the Blizzard window style (`UI/BlizzardLook.lua`) and the shared
+files' fallback palettes. New lists use these keys, never numbers.
+## Item rows answer the game's clicks
+
+The owner said build it (2026-11-21, from the UI pass mockup 5): every item
+row answers the clicks the game's bags do. `Widgets.ItemClick(itemID, link)`
+in `UI/Widgets.lua` (the same helper in all five addons): Shift-click
+(`IsModifiedClick("CHATLINK")`) puts the link in the chat box only while one
+is open (`Widgets.ChatBoxOpen`), so a row's own Shift job still runs when it
+is shut; Ctrl-click (`DRESSUP`) tries gear on, by `item:ID` while the item
+loads. The game's `HandleModifiedItemClick` does the work where it is there,
+else `ChatEdit_InsertLink` / `DressUpItemLink`, all in pcall.
+`Widgets.ItemLink` and `Widgets.ItemTooltip(owner, id, link)` go with it.
+`CreateRowList` takes `itemOf(data) -> itemID, link`, checked on a left click
+before `onClick`. Here: the search window's item bands (with the game's
+tooltip on hover), the Loot Table, the Kills & Loot panel's Loot tab lines
+and loot icons (game tooltip on both), goal cards (Shift with the chat box
+shut still aims the arrow) and the hidden list. The loot feed is left alone:
+its rows let clicks through to the world. Tested in `tools/test_itemclicks.lua`.
+
+## Grind to 60 (taken out)
+
+A test feature built 2026-11-22: a path of grind camps from level 1 to 60
+on the Grind tab, ticked on from an EXPERIMENTAL Settings page. The owner
+said remove it (2026-11-27). Gone with it: `Logic/GrindTo60.lua`,
+`UI/GrindTo60.lua`, the GRIND TO 60 chip and its tag, the EXPERIMENTAL
+page (ten pages again; a save left on it opens the first page through
+`SettingsUI.OLD_PAGES`), Home's Level Up card, the elite hook in
+`Harvest:NoteUnit` and the extra lines `HideMenu:Open` could take.
+
+Saves may still hold `grindTo60`, `grindTo60View`, `grindTo60Pick`,
+`grindTo60Areas`, `grindTo60Mobs` and `grindElites`. Nothing reads them
+and nothing deletes them; never reuse those names for something else. A
+mob hidden from the path is still on Farmer's hide list, and `/farm hidden`
+shows it again. Do not build it again unless the owner asks.
+
+## Near my level on Rankings
+
+The owner said build it (2026-11-23, from a mockup): a "Near my level" tick
+box on the Rankings tab, after "Vendor prices only", and "Near My Level:" on
+Settings' Farmer UI page. Ticked, the tab's board (`Rankings:Build`) keeps only
+mobs from `Rankings.NEAR_BELOW` (3) levels under the character to
+`NEAR_ABOVE` (2) over: Your Kills, Estimates and Not Ranked Yet alike, ranks
+counted from #1 inside the band. A mob stays when any level it was met at is
+in the band (`entry.minLevel`, `entry.maxLevel` from `Rankings:LevelFor`); one
+with no level is left out. A level the client won't read filters nothing.
+`PLAYER_LEVEL_UP` redraws the tab. Off unless ticked, kept in
+`rankingsNearLevel` (account wide, never rename it). `/farm rankings level
+[on|off]`. The rank-up pop-up and the top 15 after a scan rank every level, so
+`outsideVersion` does not move. Tested in `tools/test_rankingslevel.lua`.
+
+## The Farm HUD
+
+A player asked, the owner said build it (2026-11-26, from the mockup
+`farmer-improve-5-farm-hud`, whose words he approved): a see-through ring
+in the middle of the screen with your own saved herb, ore and fishing spots
+around you. `UI/FarmHUD.lua`, art from `tools/make_hud_art.py`
+(`Media/Frame/Hud*.tga`; rerun the script, never edit the TGAs).
+
+- A flat picture on the screen (strata BACKGROUND, so windows draw over
+  it). Nothing is drawn in the world. North is up; the gold arrow turns
+  with `GetPlayerFacing`. The rim is `FarmHUD.REACH` (250) yards.
+- Spots come from `MapMarkers:SpotsOn`, so My Professions Only counts. The
+  nearest `MAX_DOTS` (60).
+- Hollow until seen up (Trent, 2026-11-26): a dot fills only when the node
+  you face (`softinteract`, a GameObject, `PLAYER_SOFT_INTERACT_CHANGED`)
+  has the name of a saved spot within `SEEN_YARDS` (40) of you
+  (`FarmHUD:NoteFacing`, `FarmHUD.seen[spot]`, this session only). It
+  stays filled until you gather it (`spot.last` newer) or `SEEN_FOR` (15
+  minutes) passes (`FarmHUD.IsUp`). A grow-back time alone never fills it.
+  The game picks the node you face only when soft targeting is on, which
+  Sparkles turns on.
+- The Gather Route's next stop (`GatherRoute:Plan().nextStop`, the one the
+  Route list and minimap show; `run.aimed` only if the plan has none; the
+  plan can move on by itself before the aimed stop is reached) gets a gold dotted
+  line and "Name, N yards", held to the rim when it is past it.
+- Turn With You (Trent, 2026-11-26): `farmHudTurn` (true only when on; never
+  rename), the Map page row "Farm HUD Turns With You:" and `/farm hud turn
+  on|off`. On, `FarmHUD.Offset` turns each spot by `GetPlayerFacing` as the
+  turning minimap does, the arrow stays up and N moves round the rim
+  (`PlaceNorth`). Off, north stays up. The turn goes on every frame
+  (`FarmHUD:Spin`, only past `TURN_MOVE`), moving the dots `Draw` kept
+  unturned in `FarmHUD.placed` and `.route`; finding spots stays at `STEP`
+  (Trent: at 5 looks a second it jumped as you turned).
+- Off unless turned on: `farmHud` (true only when on) and `farmHudSize`
+  (nil is Medium; Small 300, Medium 420, Large 560 pixels). Never rename
+  either. Map page rows "Farm HUD:" and "Farm HUD Size:", `/farm hud
+  [on|off|size small|medium|large]`, and the key
+  `BLACKTHORNESFARMER_HUD` in `Bindings.xml` ("Show or Hide Farm HUD").
+- Clicks go through it; only its red close gem on the rim takes a click,
+  and turns it off. It hides in a fight (`PLAYER_REGEN_DISABLED`) and inside
+  dungeons and raids (`IsInInstance`).
+- Speed: nothing is built or run while it is off or hidden (its OnUpdate is
+  on its own frame). Each 0.2 second step builds a key from where you stand
+  and face, the spots version, the kinds shown, the aimed stop and a 5
+  second clock tick; a step with the same key does nothing. The list of
+  near spots is made again only after a 40 yard move or a change to the
+  spots.
+- Restore Defaults puts both keys back (`SettingsUI.SETTING_KEYS`).
+- Tested in `tools/test_farmhud.lua`. Not yet seen in game.
+
+## Restore Defaults (Farmer Settings: Set Default)
+
+The owner said build it, 2026-11-23 (a player asked how to reset settings),
+in all five addons, from `Docs/mockups/restore-defaults.html` in the project
+files. A row on the ALL ADDONS page under Window Locations (renamed from
+Window Spots the same day): "Farmer Settings:" with Set Default. The first
+click turns the words red and says Confirm; a second within
+`SettingsUI.CONFIRM_WAIT` (4 s) runs `SettingsUI:RestoreDefaults()`.
+
+It puts back every key in `SettingsUI.SETTING_KEYS` (to `ns.DEFAULTS[key]`,
+else nil), turns the loot beacon and Count Bank off through their own code
+first (the beacon changes game values), sets `settingsRestored` and reloads
+the interface; `SettingsUI:SayRestored()` at login prints "Every Farmer
+setting is back to how it started." once and clears it. Never touched: any
+data, window spots and sizes' spots, and the ALL ADDONS choices (text size,
+window style, effects, mute, combined buttons, One Window, sister note),
+since those are shared by all five. `tools/test_restoredefaults.lua` clicks
+every Settings control twice and fails if one writes a key that is neither
+in `SETTING_KEYS` nor in its kept list: a new setting must join the list.
+
+## The step box (Your Way There, 2026-11-24)
+
+The owner said build it, from the mockup `Docs/mockups/way-there-step-box.html`
+(project files). `UI/TravelCard.lua` (the same file in all five) is no longer
+a window of every step: it is one small row with the step you are on, its
+small line with how far (the arrow's `state.note`), and "Step 2 of 4 · About
+10 minutes". A small dial at the row's end uses the arrow's own art
+(`Media/Arrow/Blade`, frame by `state.turn`); with no way to point (mode
+`trip`: a Hearthstone or a ride) it shows a still gold dot. Stop and Show on
+Map show while the mouse is on it.
+
+It hangs under `Travel.Host.Hang()` when that frame shows (Equipment's small
+panel, as wide as it, no gem of its own), else under `Travel.Host.Dial()`'s
+`dial` (the arrow module: `frame` and `dial`), else where it was dragged
+(`travelCardX`/`travelCardY`, never rename) or on the right shelf; the red
+close gem sits in its corner whenever it is not under a panel (the owner
+asked). The gem hides it for this place only. Always see-through (the owner
+asked): glass at `GLASS_CLEAR`, solid on the mouse, every word outlined and
+shadowed. While it shows, each arrow's `ArrowUI.Words` asks
+`TravelCard:Words(state)` and keeps only its name. `travelCardScale` is no
+longer read (left in saves). Tested in `tools/test_stepbox.lua` (the same in
+all five). Not yet seen in game.
+
+## Tab switch speed (2026-11-25)
+
+Trent felt a hitch on each tab switch. Measured in the fake game with the
+shipped drop data: Rankings priced 11,417 drops a draw for 2,029 items, the
+Grind tab sorted all 4,269 mob spots again, and the empty Search tab walked
+every spot for its "Good at level" picks. Now:
+
+- `UI:ShowTab` and `Rankings:Build` each hold a `Value:BeginPass`, always
+  ended (pcall). Inside a pass `Value:UnitPrice` and `Value:WorthOf` work
+  each item out once. Nothing is kept past the pass, so a new price shows
+  at the next draw.
+- Kept for each layout of `DB:ByName` (a source added or the hide list
+  moved lays it out again): `Value:RatedRows(mob)` (the rows
+  `FromDatabase` prices) and `Rankings:Spot`.
+- `Grinding:SortedMobs()` is kept with the `Grinding:Mobs()` list it came
+  from; `DB:CountSources()` with `DB.changes`.
+- `Search:ForLevel` is kept until the level, `DB.changes`,
+  `DB.hiddenVersion`, Hide skinning or the `Spots.Skills` table moves.
+
+Tested in `tools/test_tabswitch.lua`.
+
+## Smoother kills and the hand-drawn scroll bar (2026-11-26)
+
+The owner said yes to both mockups (farmer-improve-6 and -7). No new
+words, settings or saved keys.
+
+- **Each mob's line is kept** (`Tracker:KeptSummary`, `summaryKept`, in
+  memory only). `SessionMobs` keeps each line's summary with what it was
+  worked out from: the tally table, kills, this session's kills, how many
+  drops and places and their counts, `DB.hiddenVersion` with Hide
+  Skinning, `looksVersion` and `iconsVersion` (bumped in `FillIcon` when an
+  icon arrives, since it decides which suffix stands in). Any of them
+  changing works the line out again; drops and places only add up, so a
+  kill or a late drop is always seen. The summaries it hands out are
+  shared: read them, never change them (`LootTable` builds its own).
+  `Reset` clears them. Fake game, 60 kinds of mob: about 268 KB and 3.1 ms
+  a kill down to 6 KB and 1.4 ms. Tested in `tools/test_perf.lua`.
+- **A pack of nameplates** (`NodeSparkle:OnPlateAdded`): the first plate in
+  a frame looks at once, so nothing flashes; the rest share one more look
+  on the next frame. With no `C_Timer` every plate looks for itself.
+  Tested in `tools/test_nodesparkle.lua`.
+- **The minimap key is numbers** (`MapMarkers:MinimapKey(into)` fills a
+  kept table, `MapMarkers.SameMinimapKey` compares it): standing still
+  builds no text and no table. Tested in `tools/test_markers.lua`.
+- **The hand-drawn scroll bar**: `UI/Widgets.lua`'s `CreateScrollbar` is
+  Butler's, word for word (a Frame, not the game's Slider, which runs
+  backward on Forever), and `Widgets.CreateScrollbar` is public. The lists
+  hear the player's moves through `scrollbar.onValueChanged`; `SetValue`
+  from code says nothing. The Export box wears it too (`UI/Export.lua`),
+  hidden when the text fits. Tested in `tools/test_scrollbar.lua`.
+
+## Look choices (Font, Colors, Fold Gem, 2026-11-26)
+
+The owner said build it (Equipment improvement idea 9, words from its
+mockup). Three rows on the All Addons page of every addon, picked once for
+all five: "Font:" House (the game's own, as before), Game (the game's plain
+chat font) or Clear (Liberation Sans, SIL Open Font License 1.1, shipped
+unchanged in `Media/Fonts` with its license; Chinese and Korean clients
+draw the house font for it, since it has no such letters); "Colors:" Warm
+(as before) or Darker (the warm tint taken out of the glass, gold kept);
+"Fold Gem:" Round Button (as before) or Small Bar (badge, title and the
+window's small number, along the window's top right corner).
+
+The logic is in `UI/SharedChoices.lua` (the same in all five): `Look`,
+`SetLook`, `Drawn`, `NeedsReload`, `FontPath`, `Recolor`. Picks are kept in
+every loaded addon's save as `lookChoices = { font, colors, fold, at }`
+(never rename it), the newest `at` winning, and Restore Defaults leaves it.
+Font and Colors are read once, the first time the addon draws after its
+save is in, so they wait for /reload (Settings shows Reload). `Theme.FONT`
+is looked up as read (`Theme.Font()`), and `Theme.Unpack`/`Theme.Font` put
+Darker into the palette in place, once. The fold pick counts from the next
+fold (`FoldWindow.Style`, `FoldWindow.Bar`, `FoldWindow.FitBar`). Font names
+use the keys `House##font`, `Game##font`, `Clear##font`, since "Clear" is a
+button's word elsewhere. Tested in `tools/test_housekit.lua` and
+`tools/test_foldwindow.lua`. Not yet seen in game.
+
+Blue (2026-11-28): a player asked for the old blue look back, and the owner
+said build it from `Docs/mockups/blue-colors-choice.html` in the project
+files, with its words. "Colors:" now steps Warm, Darker, Blue; Warm stays
+the default. `Shared.BLUE` is the cool blue grey every addon drew before
+the warm look went in on 2026-11-21 (read from Theme.lua's history), and it
+also recolors `border`, `borderLit`, `muted` and `dim`; the gold, white
+text and yellow headings stay. `Shared.PALETTES` maps each pick to its
+palette for `Recolor`. The pick's name uses the key `Blue##colors`, since
+"Blue" is a word elsewhere. No new save key. Tested in
+`tools/test_housekit.lua`. Not yet seen in game.
+
+## Slim Bar for Kills & Loot (2026-11-26)
+
+The owner said build it from the mockup
+`Docs/mockups/farmer-improve-1-slim-bar.html` in the project files, and
+approved its words. Under "Kills and Loot Size:" on the WINDOWS page, a
+choice of Full Panel (the default) or Slim Bar, with the line "One line
+with your gold per hour. Put your mouse on it to see the whole list."
+Saved account wide as `trackerSlimBar` (true, or nil for Full Panel),
+never rename it; it is in `SettingsUI.SETTING_KEYS`. `UI/SlimBar.lua`
+(a new file in the TOC, after `UI/Tracker.lua`).
+
+- Slim Bar is the panel's own frame folded to its title line
+  (`SlimBar.HEIGHT`, 28): the gold coin, "%s an hour" (once
+  `TrackerUI:PerHour` has one), "%s this run", kills and the clock. So it
+  keeps the panel's spot, drags, group dodge, Snap Panels, the goals
+  docked under it, Transparent and Panel Style with no code of its own.
+  `TrackerUI:Redraw` asks `SlimBar:Folded()` after the round-button
+  check and calls `SlimBar:Draw`; open, `SlimBar:Open` puts the bar's
+  words on the title line before the panel draws, and Full Panel runs
+  `SlimBar:Restore`.
+- The numbers are read only when the panel redraws (`ReadNumbers`, inside
+  `Value:BeginPass`). A watcher on the panel (only while Slim Bar is on and
+  the panel shows) writes the clock once a second (`SlimBar:Tick`, only
+  the title's words, never a price) and looks for the mouse every 0.1
+  second (`SlimBar:Look`): on the panel the list opens, off it for
+  `CLOSE_WAIT` (0.4 s) it folds, never mid-drag or while the right-click
+  menu is open. The bar only grows wider during a session (`wide`), so the
+  clock never makes it jump.
+- A left click on the title line keeps the list open until the next
+  (`pinned`); while only the mouse holds it, the second line says "Click
+  the bar to keep the list open." A drag is not a click. A right-click
+  opens Sort's orders, then Zone Board while it is ticked (`RowMenu`).
+  Clear stays on the toolbar, with its Confirm.
+- A green or better drop (`TrackerFX.QualityOf`) shows on the bar for
+  `FLASH` (5) seconds: icon, name in its colour, worth of one, "from %s".
+  Drops made while the list is open are not shown after.
+- Farmer's own minimap button now says "Middle-click for Kills & Loot."
+  With nothing to bring back and Slim Bar on, middle-click keeps the list
+  open or lets it fold (`UI:BringBackPanels`). The shared button's
+  tooltip is the shared file's and was left alone.
+- The fake game's frames have `HookScript` now, as the game's do.
+- Tested in `tools/test_slimbar.lua`. Not yet seen in game.
+
+## The run graph and a Run Recap that stays (2026-11-26)
+
+The owner said build it from the mockup
+`Docs/mockups/farmer-improve-4-run-graph-and-recap.html` in the project
+files, and approved its words.
+
+- **The run graph** (`UI/RunGraph.lua`, a new file in the TOC after
+  `UI/SlimBar.lua`): a strip under the title bar (under the session
+  timer's strip), `RunGraph.HEIGHT` tall, with gold an hour as the big
+  number ("%s an hour"), "%d%% over your usual here" or "under", and a
+  small graph: the line is gold an hour over the last `WINDOW` (10
+  minutes) at each point, a gold wash under it, a dashed line for your
+  usual here, a green dot for each green or better drop
+  (`SlimBar.BestNew`), and "Start", "- - your usual here" and "%d min"
+  under it. `TrackerUI:PlaceTimer` lays it out and `Top()` counts
+  `graphHeight`. Shown only while "Run Graph:" (Kills page, under Pause
+  When Away) is ticked (`runGraph`, false when off, never rename it), the
+  panel knows its gold an hour, and not in Slim Bar, Like Quest List or
+  while folded.
+- Points come from the panel's own numbers (`RunGraph.Read`: the panel's
+  value and clock, or the session timer's run while it is on), taken in
+  `TrackerUI:Redraw` at most once a minute, never on a timer. A drop in
+  value or clock (a Clear) starts the run again. The lines move only when
+  a point is added or the width changes (`RunGraph.drawn`).
+- **Your usual here:** each minute between points (gaps over `GAP`, 10
+  minutes, left out) adds its seconds and copper to the zone
+  (`GetRealZoneText`, in a pcall), account wide in `zonePace[zone] = { s,
+  c }` (never rename it). This session's share is kept apart in memory, so
+  the usual is the play before it, shown after `USUAL_AFTER` (20 minutes)
+  there.
+- **The Run Recap** (`UI/Recap.lua`): how long and where on top ("%s in
+  %s", with "(up %d%%)" or "(usual %s)"), then made, an hour and kills as
+  three big numbers, then the run's best drop first and the next by what
+  they came to (`Moments.TopItems`, `RECAP_ITEMS` 3, with "x46"), "Coin
+  and everything else" for the rest, Time paused, the lucky line, and a
+  Close button with Save This Farm left of it while Saved Farms is on.
+  The fold gem is hidden; the close gem closes it. `Moments` keeps
+  `run.items` and `run.zones` for it; a recap saved before them shows
+  its best drop.
+- "Run Recap Stays:" (Kills page) is on unless unticked (`recapStays`,
+  false when off, never rename it): no countdown, it stays until closed.
+  Unticked, it fades after `HOLD` as before. A saved spot for the recap is
+  left to the Move Windows work.
+- Tested in `tools/test_rungraph.lua` and `tools/test_moments.lua`. Not
+  yet seen in game.
+
+## Move Windows (2026-11-26)
+
+The owner said yes to the mockup (`Docs/mockups/farmer-improve-3-move-windows.html`
+in the project files) on 2026-11-26. `UI/MoveWindows.lua` shows a stand-in box
+for each Farmer piece at once (Goal Arrow, Notes, Run Recap, Rank Up, Kills &
+Loot, Goals, Loot Feed, Fishing Panel, Zone Board, XP Bar), even ones hidden
+now. Opened by "Move Windows:" Move at the top of the WINDOWS page and by
+`/farm move`; Escape or Done closes it, it won't open in a fight and a fight
+closes it.
+
+- Each drop saves at once in the key the piece already uses when dragged by
+  itself (`lootFeedX/Y`, `rankUpX/Y`, `goalsX/Y`, `arrowX/Y` (its middle),
+  `xpBarPoint/RelPoint/X/Y`, Kills & Loot through `TrackerUI:SavePosition`,
+  `windowSpots["farmer.fishingpanel"]` and the Zone Board's `SPOT_KEY`).
+  Boxes never dropped save nothing.
+- New spots, never rename: `windowSpots["farmer.recap"]` (Run Recap's top
+  left, read first by `RecapUI:Place`) and `windowSpots["shared.notice"]`
+  (the middle of the note stack's top, read by `Notice.Spot` in
+  `UI/Notice.lua`; while set, the stack leaves the top shelf). Both are
+  screen pixels like every window spot and go with Window Locations: Set
+  Default.
+- Boxes snap to the screen's middle lines and each other's edges within
+  `MoveWindows.SNAP` (12) and stay on screen (`MoveWindows.Snap`).
+- Put Everything Back is a Confirm button that runs
+  `SettingsUI:ResetAllWindows`, then lays the boxes again.
+- `UI/Notice.lua` is shared by all five addons. The other four still need
+  the `Notice.Spot` change; until then a note from them lays the stack out
+  on the top shelf again. `UI/SharedWindow.lua` is not changed.
+- Tested in `tools/test_movewindows.lua`.
+## The Home tab (taken out)
+
+Taken out 2026-11-27: the owner didn't care for it. `UI/Home.lua`,
+`tools/test_home.lua`, its strings in five languages and
+`Rankings.nearForNow` are gone. The window opens on Search again (the
+default `lastTab` is "search"); a save left on "home" opens on Search, and
+nothing saved is changed. The notes below are how it worked.
+
+The owner said build it from a mockup whose words he approved
+(`Docs/mockups/farmer-improve-2-home-tab` in the project files).
+`UI/Home.lua` (`ns.HomeUI`) is the first tab (`key = "home"` in Main's
+`TABS`): a search box ("Type an item, a mob or a zone", Enter or Search runs
+`UI:Search`), up to six cards and two boxes.
+
+- Cards (`HomeUI.Cards`, `HomeUI.GO`): Find an Item (Search, box focused),
+  Best Mobs for Me (Rankings with Near My Level ticked for this session
+  only: `Rankings.nearForNow`, never saved; the box or `/farm rankings
+  level` takes it back), Gather (Grind on your best of Herbalism, Mining,
+  Skinning; hidden when the client says you have none), Fish (Grind's Fish
+  page; only with Fishing), Repeat a Farm (Farms tab; only with Saved Farms
+  on). Level Up went with Grind to 60 (2026-11-27).
+  Picking a page writes `grindGives`, as the chips do.
+- HERE (`HomeUI.Here`): the Zone Board's list for the zone you stand in
+  (`ZoneBoard:List`, `:Rows`, `:Best`; read even with the Zone Board off):
+  Best mob with worth a kill, mobs under 20 kills (Zone Board button only
+  while it is on), and your herb and vein spots on this map (Show Route
+  only while the Gather Route is on: opens Grind on the page you have most
+  spots for and starts the route; Route Mode is left as it is). While the
+  list is still being laid out Home looks again `WAIT` seconds later, at
+  most `WAIT_TRIES` times.
+- LAST RUN (`HomeUI.LastRun`): the newer of your newest saved farm run
+  (`SavedFarms:LastFarm`, with Best drop, Where and Do It Again, which runs
+  `SavedFarms:Start`) and your newest finished Stats session of at least
+  `Stats.SESSION_MIN` (gold and gold an hour only).
+- New saves start on Home: the default `lastTab` is "home" (Core/Init.lua).
+  A save from before keeps the tab it had, so existing players open as
+  before. Home draws when it opens; nothing on it runs on a timer.
+- Tested in `tools/test_home.lua`. Not yet seen in game.
+
+## Names as you type (2026-11-26)
+
+The owner said build it (Farmer improvement #8, "search in your
+language", mockup Docs/mockups/farmer-improve-8 in the project files). The
+search already matched the client's item and zone names (see "German and
+other language clients"); what was missing was a way to see that. Under
+the Search tab's box (and Home's, until it was taken out), the best eight items, mobs and zones
+that match what you typed show as you type, tagged "Item", "Mob, <zone>"
+or "Zone", with "Arrow keys pick a line, Enter opens it." under them.
+
+- `Search:Suggest(query, max)` (Logic/Search.lua) finds them from
+  `Search:SuggestIndex()`, every item, mob and zone name in the data and
+  your own finds, built once a data version (`FoundVersion` plus
+  `DB.hiddenVersion`) and kept for the session; nothing is saved. An item
+  answers to the client's name (shown), the English name and its aliases;
+  a zone to its shown and English names. A hidden item or mob is never
+  offered. Two letters start it (`SUGGEST_LEAST`); a name that starts
+  with the word comes first, then a word inside it, then anywhere.
+- `UI/SearchSuggest.lua` draws it (`SuggestUI:Attach(holder, onPick)`):
+  dark glass lines, item icons in their rarity colour. Arrow keys pick,
+  Enter or a click opens (the box takes the name and searches it); Enter
+  with none picked does what it did before. It closes on a pick, Escape,
+  an empty box, focus lost (unless the mouse is on it) or its view
+  hiding. Drawn only when the typed word changes; nothing on a timer.
+- "Names As You Type:" on the Panels page under FARMER UI,
+  `searchNames` (false when off, nil on; never rename it), in
+  `SETTING_KEYS` for Set Default.
+- Mob names stay as the data has them (English) plus the names your own
+  loot records keep (the client's).
+- Tested in `tools/test_searchsuggest.lua`. Not yet seen in game.
+
+## The Rankings board over a few frames (2026-11-26)
+
+The owner: the game still stood still for a moment when the Rankings tab
+opened. The board prices every drop of every rated mob (about 3,000 mobs
+with the shipped data), and the first asking of a session reads each
+item's tooltip for its vendor price. In the fake game with the shipped
+data, opening the tab held one frame for about 76 ms; now about 10 ms,
+and no frame of the build runs past about 14 ms.
+
+- `Rankings:BuildSoon(done, each)` (`Logic/Rankings.lua`) builds the same
+  board as `Rankings:Build` a slice a frame: `SLICE_MS` (5) by
+  `debugprofilestop`, or `SLICE_MOBS` (60) a slice with no clock. The
+  first slice runs at once, so a short board is ready before it returns.
+  Asking again drops the build under way. With no `C_Timer.After` it is
+  `Build`, at once. `Build` is split into `Names`, `AddTo` and `Finish`
+  and gives what it always gave.
+- `RankingsUI:Render` draws the board kept from last time at once when the
+  tab opens or a chip is picked, then asks for a new one. When the new
+  rows would draw the same (`RankingsUI.SameRows`) nothing is drawn again,
+  so the bars finish growing; the columns are still fitted, since the
+  screen may have changed. A board that lands while another tab is up is
+  kept, not drawn. The first opening of a session has no board to show
+  and fills in a few frames later.
+- Text widths: `RankingsUI.Measure` measures each mob as the build adds
+  it (`each`), kept by board in `self.fitted`, and `SmallWidth` keeps
+  every measured text for the session. A draw measures no mob twice.
+- Not sliced: `DB:ByName()` lays out its index the first time anything
+  asks in a session (about 37 ms in the fake game), here or in the search.
+- Tested in `tools/test_rankingssoon.lua`, with timers that wait for the
+  test to let a frame pass.
+
+## Rares and Treasures (2026-11-27)
+
+The owner said build it from a mockup (2026-11-27). `Data/Data_Rares.lua`
+is written by `tools/make_rares.py <rare list> <Classic data> <Forever
+tables folder>` (never by hand): Forever's rare mobs (mob ID, name, levels,
+spots as map ID, x, y, the items they can drop) and treasure chests (object
+ID, name, spots, items), plus English item names. Only rows with a name and
+a spot on a zone map in `Data/Zones.lua`. Levels come from our looted rows,
+else Classic's. Each named drop of a rare with levels also gets a
+`searchOnly` row with `rare = true` and no `chance`, so the search names
+the rare; any other row for that mob in that zone wins (`DB:AddSource`).
+354 rares, 68 chests, 150 search rows at first.
+
+`Logic/Rares.lua` reads it (`Rares:Entries`, `List`, `SeenText`,
+`ShowWay`). Last seen and Killed are your own play only, account wide in
+`rareLog` (never rename): `seen[mob ID]` from target, mouseover and
+nameplates, `killed[mob ID]` from `Tracker:Record` on a looted kill,
+`opened[object ID]` from the loot window's sources. Days are calendar days
+from `Util.Noon`. No drop rate ever shows.
+
+The Grind tab has two more chips, Rares and Treasures (`grindGives`
+"rares", "treasures"; `Grinding.IsRareView`). `UI/RaresView.lua` draws over
+the list the way the Gather Route does: your zone's rares near your level
+first (every rare when the zone has none), chests nearest first, dark glass
+rows with Show Way; the one the arrow follows is lit. `UI/RarePins.lua`
+puts a skull or chest on the world map. Three Map settings, all off unless
+ticked: Rares on the Map (`rarePins`), Treasures on the Map
+(`treasurePins`), Rare Seen Sound (`rareSound`, once in
+`Rares.SOUND_GAP` for each rare, asks `ns.Muted()`). The world map gem
+switches the pins too. Tested in `tools/test_rares.lua`.
+
+
+## Data from another language's client (2026-11-28)
+
+A German player imported data and saw English and German rows side by
+side ("Copper Vein" beside "Kupfervorkommen", "Brachland" as its own
+zone). Every record is kept under the names the client shows, and imports
+and account sharing took a record in as it came. The owner said build the
+full fix. `Share.NamesHere` (called first in `Share.Canonical`, so by
+`Transfer:Measure` and `Share:Accept`; guild drops kept apart are left
+alone) names each record the way this client names things before it is
+merged:
+
+- zones through `ZONE_DATA.english` of any language, then `Spots.Show`
+  (`Share.EnglishZone`, `Share.ZoneHere`); kill tally places too;
+- items by ID (`Share.ItemHere`: the data's name on an English client,
+  `DB.ClientItemName` on others). A kill tally's items have no ID, so the
+  IDs are learned from the drop and gathering records read before it;
+- veins and herbs: a herb by its renamed item, else this side's own node
+  that gives the same top item (same zone first), else on an English
+  client the data's one node for that item (`DataNode`);
+- mobs by `npc`: this side's own record of that mob, else on English
+  `Harvest.KnownNpcName`; a kill tally by the ID its drop record carried;
+- fishing schools: this side's own school in that zone with that catch.
+
+Subzones have no table and stay as they came; the lists join by zone.
+Nothing this side kept is renamed. Each choice is remembered in the
+ledger as `shareIn[key].names` (never rename it; at most
+`Share.MAX_NAMES`), so a newer text or the next sync names the same
+record the same way and only the rise is added. `Transfer:Measure` copies
+it into the plan and `Apply` saves it. An import taken before this fix
+stays split until it is removed and taken again. `Share:OwnNames` reads
+this side's names once per `Share.OWN_NAMES_FOR` seconds. Tested in
+`tools/test_import_language.lua`.
+
+## Vendor pop-ups on top (2026-11-28)
+
+Two players saw the one window cover the game's stack split pop-up
+(shift-click an item at a vendor) and another addon's buy pop-up. The owner
+picked plan A from the mockup: no new words, no setting, no saved key
+changed. `UI/SharedWindow.lua` is FILE_VERSION 18, the same in all five.
+The window is still built at `HIGH` with toplevel. Docked at a place marked
+`below` (only the vendor), `SharedWindow.Strata()` gives the vendor
+window's own layer, read in a pcall: `MEDIUM` when it won't say or says one
+not under `HIGH` (the stack split pop-up is `HIGH`). A local `Stack` sets it
+from `Dock` and `Undock`, only when it changed (`frame.blackthornesStrata`),
+so leaving the vendor, or moving beside the mailbox or the character sheet,
+puts it back at `HIGH`. Clicking still brings it to the front of its layer.
+Tested in `tools/test_sharedwindow.lua` (18). Not yet seen in game.
+
+Forever check (Farmer has no findings file):
+- Not read from the client yet. Blizzard's own UI files for retail and
+  Classic both build `StackSplitFrame` at strata `HIGH`, toplevel, and
+  leave `MerchantFrame` at the default, `MEDIUM`. Forever runs a retail
+  engine, so it most likely matches.
+- So the one window, `HIGH` and toplevel too, covered the pop-up whenever
+  it was raised last. Docked at the vendor it now takes the vendor
+  window's layer (read in a pcall; `MEDIUM` when that fails or is not under
+  `HIGH`). See "Vendor pop-ups on top" above.
+- To check in game at a vendor: `/dump StackSplitFrame:GetFrameStrata()`
+  and `/dump MerchantFrame:GetFrameStrata()`.
+
+## Settings switches (2026-11-29)
+
+The owner said yes to the Settings makeover (mockups
+`settings-improve-1` to `5` in the project files); this is step 1, in all
+five addons. Every check box on the Settings pages is a switch
+(`Widgets.CreateSwitch`, the same calls as `CreateCheckbox`: SetChecked,
+GetChecked, SetDisabled, `.checked`, onToggle). Settings passes no word
+beside it (the old "On" and "Show" went). A settings row flips the first
+switch made on it when clicked anywhere (`row.flipsSwitch`, `rowSwitch`,
+OnMouseUp; right click does nothing). Rows that pick several things are
+chips (`Widgets.CreateToggleChip`, same calls; `Widgets.PlaceChips`).
+Two to four short choices show side by side in a pick bar:
+`Widgets.CreatePickBar` takes CreateChoice's opts and calls,
+`Widgets.CreatePickDropdown` takes CreateDropdown's; both keep the
+drop-down for more choices, headers, a multi pick or words wider than
+`Widgets.PICK_BAR_MAX` (150). A pick bar is as wide as its words and
+ignores SetWidth, so even-width checks skip `isPickBar`. The art is the
+goal arrow's `Media/Arrow/Pill*.tga` and the game's round mask; no file
+was added. The widget block is the same in all five `UI/Widgets.lua`
+files ("Switch, pick bar and toggle chips"); a fix to one belongs in all.
+Steps 2 to 5 (page list, one switch a group, changed marks, fewer words)
+build on these. Tested in `tools/test_switches.lua` (Tradeskills:
+`tools/test_uifit.lua`).
+
+## Click to target on the Zone Board (2026-11-29)
+
+The owner said build it from a mockup whose words he approved
+(`Docs/mockups/farmer-zone-board-click-target.*` in the project files).
+A left-click on a Zone Board row targets that mob, puts a skull on it and
+picks the row; double-click still goes there, right-click still opens the
+row's menu. `UI/ZoneBoardTarget.lua`.
+
+- Targeting is protected, so one secure action button
+  (`BlackthornesFarmerZoneTarget`, `SecureActionButtonTemplate`) lies over
+  the row under the mouse, set to `/cleartarget`, `/targetexact <name>`
+  and, with Ping It ticked and the game's ping there (`C_Ping` or
+  `SLASH_PING1`), `/ping [@target,exists] attack`. `/cleartarget` first so
+  a miss leaves no target and the chat line "No %s close enough to
+  target." can tell; `/cleartarget [dead]` after it lets a corpse go.
+- The skull is a macro line too: `/tm [@target,harm,nodead] !8` (the
+  client's word, `SLASH_TARGET_MARKER1`). "!8" sets it and never takes it
+  off; a party member who is not the leader gets "~8" (only a mob with no
+  mark); a raid member without lead or assist gets no line
+  (`ZoneTarget.MarkRight`). Fixed 2026-11-29: the first build called
+  `SetRaidTarget` from PostClick, and the game blocked the addon ("blocked
+  from an action only available to the Blizzard UI"). **No protected
+  function is ever called from our Lua after the click;** PostClick only
+  reads `UnitExists("target")`, picks the row and prints. The test fakes
+  `SetRaidTarget`, `TargetUnit`, `ClearTarget` and `TargetByName` and fails
+  if any is called.
+- The button takes press and release (`RegisterForClicks("AnyUp",
+  "AnyDown")`, `useOnKeyDown` false): the macro runs once, on the release,
+  whatever the key down setting; PostClick skips the press. The chat line
+  goes by "no target" (not by comparing names, which once said "not close
+  enough" with the mob targeted), skips a Shift, Ctrl or Alt click (no
+  macro ran), and shows once per mob in `ZoneTarget.QUIET` (2) seconds.
+- The button hangs from UIParent and is placed by screen spot, never
+  anchored to the row (as Tradeskills' `UI/ProfessionOpener.lua`): a
+  secure frame makes its parent and anchor protected, and the board could
+  not hide, fold or scroll in a fight. It stops short of the heat map eye,
+  passes the wheel on to the board, follows the row's mob after a redraw
+  (`ZoneTarget:Follow`, called at the end of `ZoneBoardUI:Draw`), and goes
+  away on leave, on the board's OnHide and on PLAYER_REGEN_DISABLED. It is
+  never touched in a fight; there a row click just picks, as before.
+- Settings, Map page, ZONE BOARD: "Click to Target:" (`zoneBoardTarget`,
+  on unless false), "Mark With a Skull:" (`zoneBoardSkull`, on unless
+  false), "Ping It:" (`zoneBoardPing`, true only; greyed with no ping).
+  Never rename the keys. Set Default clears them.
+- The macro uses the name the row shows. Own kills carry the client's
+  name, so it works in every language; a shipped English name on another
+  client finds nothing and says so.
+- Tested in `tools/test_zoneboardtarget.lua` (the fake secure frame there
+  refuses changes in a fight). Not yet seen in game: `/tm` with "!8" and
+  `/ping` from the addon's button on Forever.
+
+## Mob faces on the Zone Board (2026-11-29)
+
+The owner said build it from a mockup whose words he approved
+(`Docs/mockups/farmer-zone-board-faces.*` in the project files). Each
+Zone Board row, on FINISH and BEST, gets a round face of its mob left of
+the level: the game's own 3D model of the creature, zoomed in on the
+head. `UI/MobFaces.lua` (a new file in the TOC, before `UI/ZoneBoard.lua`).
+
+- One `PlayerModel` per row, made the first time it is needed and reused
+  as the board scrolls: `SetCreature(npcID)`, `SetPortraitZoom(1)`,
+  `SetKeepModelOnHide(true)`. A redraw of the same mob sets nothing again.
+  The face's state lives in `face.s` (name, look, waiting, since, drawn,
+  model), apart from the frame's own keys.
+- The model is set only once the client knows the creature:
+  `C_TooltipInfo.GetHyperlink("unit:Creature-0-0-0-0-<id>-0000000000")`
+  names it on its first line (not empty, not `RETRIEVING_DATA`). Asking
+  also makes the client fetch it. Until then the face is the flat portrait
+  of one close by (`SetPortraitTexture` on target, mouseover, focus or
+  nameplate1 to 40 with that name), else the empty ring with a "?"
+  (`Media/Frame/Portrait`).
+- No timer of its own: the board's once a second `Tick` calls
+  `MobFaces:Tick(rows, frame)`, which asks again only for faces waiting,
+  for `WAIT` (30) seconds, longer while one is close. Never while the board
+  is hidden or folded; only rows on screen are filled.
+- Mob IDs: `MobFaces:Note(name, id)` from `Harvest:NoteUnit` (the mob
+  seen), then an index made once from `Harvest.records[].npc`, `npcNames`,
+  `FOREVER_NPC_NAMES` and `NPC_NAMES`.
+- While a game window with its own model (`MobFaces.COVERS`: DressUpFrame,
+  CharacterFrame and the like) lies over the board, faces show the still
+  picture or ring, so two models never draw on each other; the model is
+  back once it goes.
+- Rows are `FACE_ROW_H` (40) with faces on, else `ROW_H` (36)
+  (`ZoneBoardUI:RowH()`). On BEST the face takes the drop icon's place.
+  The click to target button reads the row's size from the row itself, so
+  it still covers the taller rows.
+- Settings, Map page, ZONE BOARD: "Mob Faces:" with "Shows a small moving
+  face for each mob on the Zone Board." (`zoneBoardFaces`, on unless
+  false; never rename). A switch, greyed while the Zone Board is off. Set
+  Default clears it. Six languages.
+- Tested in `tools/test_mobfaces.lua`. Not yet seen in game: the model's
+  look at this size, and whether Forever answers the creature link.
+
+## Kill rings on the Zone Board (2026-11-29)
+
+The owner asked (2026-11-29) after Mob Faces made the rows tighter and names
+showed "...": each FINISH row's long kill bar became a small ring of 20 dots,
+one a kill, with "11/20" inside (`ZoneBoardUI.KillRing`, `row.ring`,
+`row.count` is its text; `KILL_RING` 34 px). It runs red, yellow, green as
+it fills (`ZoneBoardUI.RingColor(share)`). The name gets about 50 px more.
+A name still too long for its room (`ZoneBoardUI:NameRoom`) wraps to two
+lines and the place line and ALMOST tag step aside (`PlaceName`, `row.long`),
+on FINISH and BEST, never cut with "...". No new words. Mockup
+Docs/mockups/farmer-zone-board-rings in the project files. Tested in
+`tools/test_zoneboard.lua`. Not yet seen in game.
+
+## Zone Board click alert (2026-11-29)
+
+The owner said build it from a mockup whose words he approved
+(`Docs/mockups/farmer-zone-board-click-alert.*` in the project files).
+When a Zone Board click (see "Click to target on the Zone Board") really
+targets the mob, a short sound plays and a "Next target:" line names it.
+`UI/ZoneBoardTarget.lua`, `ZoneTarget:Alert`.
+
+- Only from the secure button's PostClick, only on a plain left-click
+  release, and only when `HasTarget()` is true after the macro ran. A miss
+  keeps "No %s close enough to target." with no sound. Shift, Ctrl and Alt
+  clicks and right-clicks send nothing. Once per mob in `ZoneTarget.QUIET`
+  (2) seconds (`alertName`, `alertAt`, apart from the miss line's hold).
+  Never in a fight (`InCombatLockdown`), though the button is put away
+  then anyway.
+- The sound is `ZoneTarget.SOUND` (3175, the map ping's) on "Master",
+  after `ns.Muted()`.
+- The line: "Only Me" prints through `ns.Print` with the skull icon
+  (`SKULL_ICON`, a texture escape). "My Group" sends to "RAID", else
+  "PARTY", else prints (`ZoneTarget.Channel`). "Say" sends to "SAY". A sent
+  line starts with `{rt8}`, the skull tag every client reads. Bars and new
+  lines are cut from the name first. `SendChatMessage` (or
+  `C_ChatInfo.SendChatMessage` when the global is missing) inside a pcall.
+  This is Farmer's first chat send; Forever blocked a send from a loot
+  event before (see `tools/test_celebrate.lua`), so it only ever runs from
+  the player's own click.
+- Settings, Map page, ZONE BOARD, after Ping It: "Alert Sound:"
+  (`zoneBoardAlertSound`, on unless false) and "Alert in Chat:"
+  (`zoneBoardAlertChat`: nil is Only Me, else "off", "group" or "say"; a
+  pick bar of Off, Only Me, My Group, Say). Both grey out when Zone Board
+  or Click to Target is off. Never rename the keys. Set Default clears them.
+- Tested in `tools/test_zoneboardtarget.lua` (part 7). Not yet seen in
+  game: the sound, and a party, raid or /say send from the click on Forever.
+
+## Every arrow can be put away
+
+The owner, 2026-11-29, after a player clicked Butler's Show the Way and could
+not make the arrow go away: every arrow must always have a way to go away.
+Butler was fixed first (its PR 414); this is the same fix. With TomTom,
+taking our waypoint off TomTom more than `TomTomLink.ARRIVED` (40) yards from
+it puts the arrow away (`Take` returns a second true and `ArrowUI:Draw` calls
+`ArrowUI:Close`, as the close gem does), where before the pill came back in its
+place. Closer than that, TomTom cleared it on arrival and the pill still
+shows the last steps. And putting the arrow away takes off the gold world map marker laid with it (`SpotMarker.current.arrow`), which before stayed until you stood on it; a marker laid by something else stays. Never bring back an arrow the player put away.
+Files: `Logic/TomTom.lua`, `UI/Arrow.lua`, `Logic/Arrow.lua`. Tested in `tools/test_arrow.lua`.
+
+More of the same rule (2026-11-30, from Butler's PR 416). TomTom's "Clear
+waypoint from crazy arrow" leaves our waypoint on its list, so it came back
+at a reload or dungeon: `TomTomLink:Listen` hears TomTom's public
+`ArrowTargetChanged` callback inside a pcall, `ArrowMoved` marks when its
+arrow goes from our waypoint to nothing, and `Take` then forgets the arrow.
+Another waypoint taking TomTom's arrow is not a clearing. This arrow walks a list of places (`TomTomLink.LIST = true`), so a waypoint TomTom clears on arrival within `ARRIVED` moves the arrow on to the next place.
+The close gem cancels what the arrow tracked, not only hides it (the owner,
+2026-11-30): it turns the arrow off and forgets the picked spot, zone, Grind camp and which goal to follow (`Arrow:SetOn(false)`); your goals stay, and a new goal does not turn it on again (`arrowTurnedOff`). Nothing brings it back but the player.
+
+A newer Blackthornes arrow takes over for good (the owner, 2026-11-30, same
+as Butler's PR 417): once this arrow has shown (`ArrowUI.shown`), another
+arrow aimed later puts it away and cancels what it tracked, in the "not
+Wins" branch of `ArrowUI:Draw`, where before it waited hidden and came back
+when the newer one went. One that never showed yet (another arrow already
+up at login) still waits, hidden.
+
+## Area loot counts every corpse (Retail)
+
+The owner asked (2026-10-24): Retail loots every corpse in reach in one
+window, and Farmer counted only the one clicked as a kill (the rest went
+into the session's loot only). Now each other corpse the window names
+(`GetLootSourceInfo`) is a kill and a drop-rate corpse of its own, with
+only its own share of each slot and its own coin: `Harvest:OtherCorpses`
+(a creature not still alive, named by `NoteUnit`'s seen-alive table, else
+`KnownNpcName`; one with no name stays out, never a guess),
+`Harvest:SlotShare`, `Harvest:RecordOther` and `Tracker:OtherShare`, which
+takes its share out of the haul so the session counts the window once.
+Not for skinning windows. Each is marked opened (`Harvest.opened`,
+`Tracker.corpses`), so opening it later is no new kill. The one you clicked
+is recorded last and stays on top of the panel. Saved data is not
+rewritten. Tested in `tools/test_aoeloot.lua`. Not yet seen in game.
+
+## Levels that follow you (Retail)
+
+The owner said build it (2026-10-24): Retail scales most open world mobs
+to the player's level within the zone's range, so the level a record saw
+was only the player's level that day (a camp met at 15 still read "15-17"
+at 40). `Harvest:NoteScaling` (from `GetRecord`) keeps the zone's range
+(`C_Map.GetMapLevels` on the map you stand in, `Harvest.ZoneScales`) in
+`record.scales = { low, high }` (never rename it) when the mob was within
+`SCALE_SLACK` (2) of your level. `Harvest.Levels(record)` gives the range
+when there is one, else the levels seen; the Grind tab, Rankings' level,
+the search, Where to farm and Goals read it (rows carry `scales`), and
+`UI.ColorLevel` colours a scaling row at your level held inside the range.
+`minLevel`/`maxLevel` are never rewritten: World drops and the export keep
+the level at the kill. Your own level is `Harvest.PlayerLevel`
+(`UnitEffectiveLevel` first, for Party Sync and Timewalking); the XP bar
+keeps the real level. Records from before have no `scales` until that mob
+is killed again; sharing does not carry it. Tested in
+`tools/test_scaledlevels.lua`. Not yet seen in game.

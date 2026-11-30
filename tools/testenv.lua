@@ -43,6 +43,15 @@ local function Stub(fields)
 
     function frame:SetScript(script, fn) self._scripts[script] = fn end
     function frame:GetScript(script) return self._scripts[script] end
+    -- As the game's: runs after the script already set, or alone.
+    function frame:HookScript(script, fn)
+        local old = self._scripts[script]
+        if old then
+            self._scripts[script] = function(...) old(...) fn(...) end
+        else
+            self._scripts[script] = fn
+        end
+    end
 
     function frame:GetPoint()
         local p = self._point
@@ -75,6 +84,13 @@ local function Stub(fields)
     function frame:SetMinMaxValues(low, high) self._min, self._max = low, high end
     function frame:SetValue(value) self._value = value end
     function frame:GetValue() return self._value or 0 end
+    function frame:SetAlpha(value) self._alpha = value end
+    function frame:GetAlpha() return rawget(self, "_alpha") or 1 end
+    -- A click runs OnClick, as the game's Button:Click does.
+    function frame:Click(button)
+        local fn = self._scripts.OnClick
+        if fn then fn(self, button or "LeftButton") end
+    end
 
     frame._scripts = frame._scripts or {}
     frame._events = frame._events or {}
@@ -151,6 +167,9 @@ function env.InstallClient()
     _G.PlaySound = nil
     _G.PlaySoundFile = nil
     _G.GetTime = nil
+    -- The client has `time`; a suite run on its own (runtests.py -q name)
+    -- must not lean on an earlier suite having set it.
+    _G.time = _G.time or os.time
     _G.SendChatMessage = nil
     -- The list the game closes with Escape.
     _G.UISpecialFrames = {}
@@ -292,6 +311,33 @@ function env.Secret(what)
     })
 end
 
+--- A secret string as the live game hands one out in a dungeon: type() says
+--- "string" and joining it works (the result is secret too), but indexing it,
+--- as `guid:match` does, raises. A real string stands in for it, and while
+--- the fake is on, `issecretvalue` names it and the string methods refuse it.
+--- Call the returned `undo` when done.
+function env.SecretString(what)
+    local value = "Creature-0-1-1-1-1-SECRET-" .. tostring(what)
+    local meta = getmetatable("")
+    local oldIndex, oldTest = meta.__index, _G.issecretvalue
+    _G.issecretvalue = function(v)
+        if type(v) ~= "string" then return false end
+        return string.find(v, "-SECRET-", 1, true) ~= nil
+    end
+    meta.__index = function(s, key)
+        if string.find(s, "-SECRET-", 1, true) then
+            error(("attempt to index local 'guid' (a secret string value, while "
+                .. "execution tainted by 'Blackthornes_Farmer')"), 0)
+        end
+        return string[key]
+    end
+    local function undo()
+        meta.__index = oldIndex
+        _G.issecretvalue = oldTest
+    end
+    return value, undo
+end
+
 --- Loot one corpse: point the target at `mob` and fire the loot event.
 function env.Loot(ns, mob, items)
     if mob then
@@ -332,6 +378,8 @@ local FILES = {
     "Data/Data_Misc.lua",
     "Data/Data_MobDrops.lua",
     "Data/Data_ClassicDrops.lua",
+    "Data/Data_KnownDrops.lua",
+    "Data/Data_Rares.lua",
     "Data/Harvest_Carryover.lua",
     "Logic/Search.lua",
     "Logic/Looted.lua",
@@ -368,11 +416,15 @@ local FILES = {
     "Logic/CampWorth.lua",
     "Logic/GatherToCap.lua",
     "Logic/RoadToMax.lua",
+    "Logic/GatherRoute.lua",
+    "Logic/Rares.lua",
     "Logic/Share.lua",
     "Logic/Transfer.lua",
     "Logic/GuildShare.lua",
     "Logic/Contribute.lua",
     "Logic/CSV.lua",
+    "Logic/SavedFarms.lua",
+    "Logic/ZoneBoard.lua",
 }
 
 -- Written by tools/harvest_import.py from a real session, so it is present on
@@ -405,7 +457,11 @@ local UI_FILES = {
     "UI/Export.lua",
     "UI/Import.lua",
     "UI/PanelSnap.lua",
+    "UI/PanelStyle.lua",
+    "UI/MapDock.lua",
     "UI/Tracker.lua",
+    "UI/SlimBar.lua",
+    "UI/RunGraph.lua",
     "UI/TrackerFX.lua",
     "UI/Goals.lua",
     "UI/LootTable.lua",
@@ -417,15 +473,28 @@ local UI_FILES = {
     "UI/Grinding.lua",
     "UI/GatherToCap.lua",
     "UI/RoadToMax.lua",
+    "UI/GatherRoute.lua",
+    "UI/RaresView.lua",
+    "UI/RouteWindow.lua",
+    "UI/MobFaces.lua",
+    "UI/ZoneBoard.lua",
+    "UI/ZoneBoardFX.lua",
+    "UI/ZoneBoardTarget.lua",
     "UI/Stats.lua",
+    "UI/SavedFarms.lua",
+    "UI/SearchSuggest.lua",
     "UI/MapMarkers.lua",
+    "UI/FarmHUD.lua",
     "UI/Heat.lua",
     "UI/GrindPins.lua",
+    "UI/RarePins.lua",
     "UI/MapToggle.lua",
     "UI/Arrow.lua",
     "UI/TravelCard.lua",
     "UI/TravelMap.lua",
+    "UI/RouteMap.lua",
     "UI/TooltipShift.lua",
+    "UI/TooltipBlock.lua",
     "UI/ItemTooltip.lua",
     "UI/KillTooltip.lua",
     "UI/NodeSparkle.lua",
@@ -444,6 +513,7 @@ local UI_FILES = {
     "UI/FishingBar.lua",
     "UI/FishingPanel.lua",
     "UI/OneKeyFishing.lua",
+    "UI/MoveWindows.lua",
     "UI/Settings.lua",
 }
 
@@ -461,6 +531,8 @@ env.FOREVER_DATA = {
     ["Data/Harvest_Carryover.lua"] = true,
     ["Data/Data_ClassicDrops.lua"] = true,
     ["Data/Data_Harvested.lua"] = true,
+    ["Data/Data_KnownDrops.lua"] = true,
+    ["Data/Data_Rares.lua"] = true,
 }
 
 --- Forever's features the Retail TOC leaves out: drop sending and Legacy
@@ -480,6 +552,9 @@ env.RETAIL_LEFT_OUT = {
     ["UI/FishingBar.lua"] = true,
     ["UI/FishingPanel.lua"] = true,
     ["UI/OneKeyFishing.lua"] = true,
+    ["Logic/Rares.lua"] = true,
+    ["UI/RaresView.lua"] = true,
+    ["UI/RarePins.lua"] = true,
 }
 
 --- Retail's own files, in place of Gather to cap: loaded only with

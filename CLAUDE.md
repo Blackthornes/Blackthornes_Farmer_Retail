@@ -34,7 +34,7 @@ ever touch the Forever addon. So:
   from Forever on purpose and whether a sync keeps Retail's lines or blends
   Forever's change in. Every Retail-only PR adds or updates its entry
   there. Last
-  caught up to Forever's `eb3d82d` (2026-11-15, Forever 1.18.0).
+  caught up to Forever's `113fb25` (2026-11-30, Forever 1.39.1).
 - The Retail TOC also leaves out these Forever features
   (`env.RETAIL_LEFT_OUT`, checked by `tools/test_retail.lua`): drop sending
   (`Logic/Contribute.lua`) and Legacy perks (`Logic/Legacy.lua`), both
@@ -44,10 +44,17 @@ ever touch the Forever addon. So:
   `UI/GatherToCap.lua`), built on Classic's 1 to 300 skill ladder; and
   the Fishing window (`UI/FishingBar.lua`, Cast and Add Lure), built for
   Classic lures on a main-hand pole, with One Key Fishing
-  (`UI/OneKeyFishing.lua`, its `Bindings.xml` left out of the zip) and
-  the Fishing Panel (`UI/FishingPanel.lua`). Their
-  Settings rows and commands show only where they are loaded. A Retail
-  version of either is its own job, on the owner's yes.
+  (`UI/OneKeyFishing.lua`) and
+  the Fishing Panel (`UI/FishingPanel.lua`); and Rares and Treasures
+  (`Data/Data_Rares.lua`, `Logic/Rares.lua`, `UI/RaresView.lua`,
+  `UI/RarePins.lua`) with `Data/Data_KnownDrops.lua`, lists of Forever's
+  own mobs, chests and drops. Their
+  Settings rows and commands show only where they are loaded. The
+  Gather Route came over (Forever 1.39.1 catch-up) without Leveling Mode
+  or its train line (`GatherRoute.LevelingAllowed`, false without Gather
+  to cap) and without herbs or ore picked off a corpse. `Bindings.xml`
+  ships, with the window and Farm HUD keys and no One Key Fishing line. A
+  Retail version of any of these is its own job, on the owner's yes.
 - Road to max (the owner approved the mockup and its words, 2026-10-24,
   and asked for the whole road "from lvl 1 to endgame"): Retail's Gather
   to cap, `Logic/RoadToMax.lua` and `UI/RoadToMax.lua`, in the Retail TOC
@@ -213,6 +220,18 @@ Sections there:
 - Simplified Chinese, French, Spanish and Russian
 - Zone names from the client
 - One look across the addons (the house kit)
+
+## Checking a change
+
+Before every PR, follow `.claude/skills/verify/SKILL.md`: a bug fix starts
+with a test that fails the way the game failed; act the steps out in the
+fake game; run `python tools/check_house_rules.py` (player words and dark
+glass, lines this change adds) and `python tools/checklist_for_change.py`
+(the items in `Docs/change-checklist.md` this change touches). Every PR
+body ends with `Checked:` and `Not checked:` lines. After three failed
+rounds, stop and ask the owner. A miss a diff could have shown gets a
+checklist item in the fix's PR. Details under "Checking a change" in
+`Docs/claude-notes.md`.
 
 ## One key per character
 

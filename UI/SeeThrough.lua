@@ -11,7 +11,10 @@
 -- Some, More or Most clear, an index into LEVELS: `goalsSeeThrough`,
 -- `goalSpotsSeeThrough`, `rankUpSeeThrough`, `recapSeeThrough`,
 -- `xpBarSeeThrough` and `lootFeedSeeThrough` (Some unless picked, since the
--- loot feed is new and off until ticked). Never rename them. Only each panel's own textures are
+-- loot feed is new and off until ticked), `routeWindowSeeThrough`, and the
+-- Zone Board's `zoneBoardSeeThrough` (the owner asked 2026-11-18). Never
+-- rename them; `zoneHuntSeeThrough` (the hunt window's, gone since the hunt
+-- moved into the board) is left in saves, unread. Only each panel's own textures are
 -- faded (texture SetAlpha), so no game frame is touched; gold edges, icons,
 -- bars and glows stay as they are. A shadow a label already had is put back
 -- when it is turned off.
@@ -39,8 +42,10 @@ SeeThrough.PANELS = {
     recap = { key = "recapSeeThrough", name = L["Run recap"] },
     xpbar = { key = "xpBarSeeThrough", name = L["XP bar"] },
     lootfeed = { key = "lootFeedSeeThrough", name = L["Loot Feed"] },
+    route = { key = "routeWindowSeeThrough", name = L["Route Window"] },
+    zoneboard = { key = "zoneBoardSeeThrough", name = L["Zone Board"] },
 }
-SeeThrough.ORDER = { "goals", "places", "rankup", "recap", "xpbar", "lootfeed" }
+SeeThrough.ORDER = { "goals", "places", "rankup", "recap", "xpbar", "lootfeed", "route", "zoneboard" }
 
 -- Each panel's state: { frame, parts, watch, shown, solid }.
 SeeThrough.states = {}
@@ -123,7 +128,7 @@ function SeeThrough:AddGlass(id, texture, floor)
     state.parts[#state.parts + 1] = { texture = texture, floor = floor or 0 }
     -- A line made while the panel is see-through starts that way.
     if state.shown < 1 then
-        pcall(texture.SetAlpha, texture, math.max(state.shown, floor or 0))
+        pcall(texture.SetAlpha, texture, math.max(state.shown, state.bare and 0 or floor or 0))
     end
     return texture
 end
@@ -131,7 +136,7 @@ end
 --- A row or card the panel made after it was built: its words get the
 --- shadow too while the panel is see-through.
 function SeeThrough:Grew(id, frame)
-    if self:On(id) then SeeThrough.ShadeAll(frame, true) end
+    if self:On(id) or self:Bare(id) then SeeThrough.ShadeAll(frame, true) end
 end
 
 --- Every piece of the panel's glass at `shown` (1 is the usual dark glass).
@@ -139,8 +144,13 @@ function SeeThrough:SetGlass(id, shown)
     local state = State(id)
     state.shown = shown
     for _, part in ipairs(state.parts) do
-        pcall(part.texture.SetAlpha, part.texture, math.max(shown, part.floor))
+        pcall(part.texture.SetAlpha, part.texture, math.max(shown, state.bare and 0 or part.floor))
     end
+end
+
+--- True while Panel Style's Like Quest List leaves this panel bare.
+function SeeThrough:Bare(id)
+    return ns.PanelStyle ~= nil and ns.PanelStyle:Covers(id) or false
 end
 
 local function MouseOn(state)
@@ -177,6 +187,21 @@ end
 function SeeThrough:Apply(id)
     local state = SeeThrough.states[id]
     if not state or not state.frame or not state.watch then return end
+
+    -- Panel Style's Like Quest List (UI/PanelStyle.lua): no glass at all,
+    -- the mouse brings none back, and every word keeps its shadow.
+    if self:Bare(id) then
+        state.watch:SetScript("OnUpdate", nil)
+        state.solid = nil
+        state.bare = true
+        ns.Motion:Stop(state, "seeThrough")
+        ns.Motion:SetValue(state, "seeThrough", 0)
+        SeeThrough.ShadeAll(state.frame, true)
+        self:SetGlass(id, 0)
+        return
+    end
+    state.bare = nil
+
     local on = self:On(id)
 
     SeeThrough.ShadeAll(state.frame, on)
@@ -226,7 +251,7 @@ local function Command(rest)
     local id, word = (rest or ""):lower():match("^(%a*)%s*(%a*)")
     if not SeeThrough.PANELS[id] then
         for _, each in ipairs(SeeThrough.ORDER) do Say(each) end
-        ns.Print(L["Type /farm transparent goals, places, rankup, recap, xpbar or lootfeed, then off, some, more or most."])
+        ns.Print(L["Type /farm transparent goals, places, rankup, recap, xpbar, lootfeed or route, then off, some, more or most."])
         return
     end
     if word == "" then
@@ -250,5 +275,5 @@ end
 
 -- Players see "Transparent" (the owner, 2026-10-16); the older word still
 -- works but is left out of the help list.
-ns.RegisterCommand("transparent", L["lets the world show through a panel: goals, places, rankup, recap, xpbar or lootfeed, then off, some, more or most"], Command)
+ns.RegisterCommand("transparent", L["lets the world show through a panel: goals, places, rankup, recap, xpbar, lootfeed or route, then off, some, more or most"], Command)
 ns.commands.seethrough = ns.commands.transparent

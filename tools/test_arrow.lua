@@ -284,6 +284,45 @@ suite.check("a place picked in the Where? panel goes first",
 suite.check("with its zone in the distance", state.distance:find("^Westfall, ") ~= nil, state.distance)
 Arrow:Follow("Copper Ore")
 
+-- A saved farm's Zone and Mob: that mob first, even on another continent
+-- or past the places the list keeps, and the rest kept to its zone.
+Arrow:Aim("Copper Ore", { name = "Saved Farm Mob", zone = "Durotar" }, true)
+state = Arrow:State(clock)
+suite.check("a saved farm's mob goes first, though far down the list",
+    Arrow.targets[1].name == "Saved Farm Mob" and Arrow.targets[1].zone == "Durotar", Arrow.targets[1].name)
+suite.check("the arrow follows it", state.target == Arrow.targets[1])
+local onlyDurotar = true
+for _, target in ipairs(Arrow.targets) do
+    if target.zone ~= "Durotar" and not Arrow:InZone(target, "Durotar", nil) then onlyDurotar = false end
+end
+suite.check("and the places after it stay in its zone", onlyDurotar and Arrow.pinnedZone == "Durotar")
+Arrow:NextSpot()
+Arrow:State(clock)
+suite.check("moving on lets the mob go but keeps the zone", Arrow.pinned == nil and Arrow.pinnedZone == "Durotar")
+Arrow:Follow("Copper Ore")
+suite.check("a Where? pick keeps no zone", (function()
+    Arrow:Aim("Copper Ore", { name = "Copper Vein", zone = "Westfall" })
+    return Arrow.pinnedZone == nil
+end)())
+Arrow:Follow("Copper Ore")
+
+-- A saved farm on Any Mob: only places in its zone, and moving on stays there.
+Arrow:AimZone("Copper Ore", "Westfall")
+state = Arrow:State(clock)
+local onlyWestfall = #Arrow.targets > 0
+for _, target in ipairs(Arrow.targets) do
+    if not Arrow:InZone(target, "Westfall", nil) and target.zone ~= "Westfall" then onlyWestfall = false end
+end
+suite.check("a whole zone farm keeps to its zone", onlyWestfall and state.target.zone == "Westfall", state.target.zone)
+Arrow:NextSpot()
+state = Arrow:State(clock)
+suite.check("and moving on stays there", state.target.zone == "Westfall", state.target.zone)
+Arrow:AimZone("Copper Ore", "Nowhere Vale")
+Arrow:State(clock)
+suite.check("a zone with no place keeps every place", #Arrow.targets > 1)
+Arrow:Follow("Copper Ore")
+suite.check("following again lets the zone go", Arrow.pinnedZone == nil)
+
 --------------------------------------------------------------------------------
 -- What the client will not say
 --------------------------------------------------------------------------------
@@ -328,23 +367,41 @@ suite.check("the goal on its plate", ArrowUI.title:GetText() == "Copper Ore  12 
 suite.check("and never the words Goal arrow", ArrowUI.title:GetText() ~= "Goal arrow")
 suite.check("the distance under it", ArrowUI.distance:GetText() == "150 yd", ArrowUI.distance:GetText())
 
-local coords
-ArrowUI.arrow.SetTexCoord = function(_, ...) coords = { ... } end
+local rotation
+ArrowUI.chevron.SetRotation = function(_, angle) rotation = angle end
 ArrowUI.shownTurn, ArrowUI.shownFrame = nil, nil
 ArrowUI:Draw(true)
 suite.check("the arrow is turned", near(ArrowUI.shownTurn, -math.pi / 2), ArrowUI.shownTurn)
--- A quarter turn right is frame 48 of 64: row 6, column 0 of the sheet.
-suite.check("the blade shows the frame for that turn", ArrowUI.shownFrame == 48, ArrowUI.shownFrame)
-suite.check("cut from its place on the sheet", coords and near(coords[1], 0) and near(coords[2], 1 / 8)
-    and near(coords[3], 6 / 8) and near(coords[4], 7 / 8))
-suite.check("frames wrap round both ways", ArrowUI.FrameFor(0) == 0 and ArrowUI.FrameFor(2 * math.pi) == 0
-    and ArrowUI.FrameFor(-2 * math.pi / 64) == 63 and ArrowUI.FrameFor(math.pi) == 32)
-coords = nil
+-- A quarter turn right is step 135 of 180, turned flat with SetRotation.
+suite.check("the chevron is on the step for that turn", ArrowUI.shownFrame == 135, ArrowUI.shownFrame)
+suite.check("turned flat to it", rotation and near(rotation, 1.5 * math.pi), rotation)
+suite.check("steps wrap round both ways", ArrowUI.FrameFor(0) == 0 and ArrowUI.FrameFor(2 * math.pi) == 0
+    and ArrowUI.FrameFor(-2 * math.pi / 180) == 179 and ArrowUI.FrameFor(math.pi) == 90)
+rotation = nil
 ArrowUI:Turn(ArrowUI.shownTurn)
-suite.check("the same frame touches nothing", coords == nil)
+suite.check("the same step touches nothing", rotation == nil)
+suite.check("the chevron shows while it points", ArrowUI.chevron:IsShown() and not ArrowUI.check:IsShown()
+    and not ArrowUI.dot:IsShown())
+
+-- The slim pill: no plate, no old dial art, two lines only.
+suite.check("no plate or ring left", ArrowUI.plate == nil and ArrowUI.ring == nil and ArrowUI.arrow == nil)
+suite.check("no place or note lines", ArrowUI.place == nil and ArrowUI.note == nil)
+suite.check("a slim pill", frame:GetHeight() <= 30 and frame:GetWidth() >= 140 and frame:GetWidth() <= 300,
+    tostring(frame:GetWidth()) .. " x " .. tostring(frame:GetHeight()))
+suite.check("the step box hangs under the pill", ArrowUI.dial == frame)
+for _, path in ipairs({ "Pill", "PillEdge", "Well", "WellEdge", "Chevron", "ChevronGlow", "Dot", "Check" }) do
+    local handle = io.open((rawget(_G, "lfs_cwd") or ".") .. "/Media/Arrow/" .. path .. ".tga", "rb")
+    suite.check("art " .. path .. " is there", handle ~= nil)
+    if handle then handle:close() end
+end
+for _, path in ipairs({ "Blade", "BladeGlow", "Ring" }) do
+    local handle = io.open((rawget(_G, "lfs_cwd") or ".") .. "/Media/Arrow/" .. path .. ".tga", "rb")
+    suite.check("old art " .. path .. " is gone", handle == nil)
+    if handle then handle:close() end
+end
 
 suite.check("wide enough for its words",
-    frame:GetWidth() >= ns.Theme.TextWidth("small", ArrowUI.place:GetText()))
+    frame:GetWidth() >= ns.Theme.TextWidth("small", ArrowUI.title:GetText()))
 
 -- The dial takes no clicks and shows no tooltip: it only moves and closes.
 suite.check("no click on the dial", frame:GetScript("OnMouseUp") == nil and ArrowUI.OnClick == nil)
@@ -368,8 +425,8 @@ suite.check("and comes back with one", frame:IsShown())
 -- The red gem turns it off.
 suite.check("it has a close gem", ArrowUI.close ~= nil)
 local gemPoint = ArrowUI.close._point or {}
-suite.check("beside the plate, not over its words",
-    gemPoint[1] == "LEFT" and gemPoint[2] == ArrowUI.plate and gemPoint[3] == "RIGHT", tostring(gemPoint[1]))
+suite.check("at the pill's right end, inside it",
+    gemPoint[1] == "RIGHT" and gemPoint[2] == frame and gemPoint[3] == "RIGHT", tostring(gemPoint[1]))
 ArrowUI.close:GetScript("OnClick")(ArrowUI.close)
 suite.check("the close gem turns it off", not Arrow.IsOn() and not frame:IsShown())
 ns.HandleSlash("arrow on")
@@ -426,21 +483,99 @@ do
     suite.check("on TomTom's arrow, not saved in its list",
         points[uid].crazy == true and points[uid].persistent == false)
     suite.check("this arrow still holds the screen over the others", _G.BlackthornesArrows.wants.Farmer)
+    suite.check("outside a route TomTom's minimap pin shows", points[uid].minimap == true)
+
+    -- While a Gather Route runs, TomTom's pin stays off the minimap so the
+    -- herb's blip under it shows; its arrow and world map pin stay.
+    do
+        local route = ns.GatherRoute
+        local hadRun = route.run
+        route.run = { map = 37, visited = {}, picked = {}, started = 0 }
+        ArrowUI:Draw(true)
+        local routeUid = TomTom.uid
+        suite.check("on a route TomTom gets the place again", routeUid ~= nil and routeUid ~= uid and Count() == 1)
+        suite.check("on a route TomTom's pin stays off the minimap", routeUid and points[routeUid].minimap == false
+            and points[routeUid].world == true and points[routeUid].crazy == true)
+        route.run = hadRun
+        ArrowUI:Draw(true)
+        uid = TomTom.uid
+        suite.check("after the route the minimap pin comes back", uid and points[uid].minimap == true and Count() == 1)
+    end
 
     ArrowUI:Draw(true)
     suite.check("drawn again, the same waypoint stays", TomTom.uid == uid and Count() == 1)
 
-    -- TomTom clears a waypoint on arrival (or the player removes it): the
-    -- dial comes back rather than leaving nothing pointing the way.
+    -- TomTom clears a waypoint on arrival: close by, the dial comes back
+    -- for the last steps rather than leaving nothing pointing the way.
     _G.TomTom.IsValidWaypoint = function(self, id) return points[id] ~= nil end
-    points[uid] = nil
+    env.world.position = { 0.493, 0.50 }
     ArrowUI:Draw(true)
-    suite.check("a waypoint TomTom dropped brings the dial back", frame:IsShown() and Count() == 0)
+    points[TomTom.uid] = nil
+    ArrowUI:Draw(true)
+    suite.check("a waypoint TomTom dropped on arrival brings the dial back",
+        Arrow.IsOn() and frame:IsShown() and Count() == 0)
     ArrowUI:Draw(true)
     suite.check("and it is not put back on TomTom for the same place", frame:IsShown() and Count() == 0)
-    _G.TomTom.IsValidWaypoint = nil
+    env.world.position = { 0.45, 0.50 }
     -- The arrow turned off and on again means try TomTom again.
     Arrow:SetOn(false)
+    Arrow:SetOn(true)
+    ArrowUI:Draw(true)
+    -- The player takes our waypoint off TomTom far from the place: the
+    -- arrow is put away, as its close gem does, never brought back as the
+    -- pill (every arrow can be put away, the owner 2026-11-29). The map
+    -- marker laid with it goes too.
+    suite.check("TomTom has it again", not frame:IsShown() and Count() == 1)
+    ns.SpotMarker:Show({ map = 37, x = 50, y = 50 }, { name = "Copper Vein", arrow = Arrow })
+    local markerLaid = ns.SpotMarker.current ~= nil
+    points[TomTom.uid] = nil
+    ArrowUI:Draw(true)
+    suite.check("removed from TomTom far away: the arrow is put away", not Arrow.IsOn())
+    suite.check("and the pill does not come back", not frame:IsShown())
+    ArrowUI:Draw(true)
+    suite.check("and no new waypoint is added", Count() == 0 and TomTom.uid == nil)
+    suite.check("and its map marker is taken off", markerLaid and ns.SpotMarker.current == nil)
+    ns.SpotMarker:Show({ map = 37, x = 50, y = 50 }, { name = "Elsewhere" })
+    Arrow:SetOn(true)
+    Arrow:SetOn(false)
+    suite.check("a marker laid by something else stays", ns.SpotMarker.current ~= nil)
+    ns.SpotMarker:Clear()
+    -- Cleared from TomTom's arrow but left on its list ("Clear waypoint
+    -- from crazy arrow"): put away too, or it came back on TomTom's arrow
+    -- at the next reload or dungeon (2026-11-30).
+    do
+        local listeners = {}
+        _G.TomTom.RegisterCallback = function(owner, event, fn) listeners[event] = fn end
+        local addWaypoint = _G.TomTom.AddWaypoint
+        _G.TomTom.AddWaypoint = function(self, map, x, y, opts)
+            local id = addWaypoint(self, map, x, y, opts)
+            if opts and opts.crazy and listeners.ArrowTargetChanged then
+                listeners.ArrowTargetChanged("ArrowTargetChanged", id)
+            end
+            return id
+        end
+        TomTom.listening = nil
+        Arrow:SetOn(true)
+        ArrowUI:Draw(true)
+        suite.check("TomTom tells where its arrow points", listeners.ArrowTargetChanged ~= nil
+            and TomTom.onArrow == true and Count() == 1)
+        -- Another waypoint taking TomTom's arrow is not the player putting ours away.
+        listeners.ArrowTargetChanged("ArrowTargetChanged", { 1, 0.1, 0.1 })
+        ArrowUI:Draw(true)
+        suite.check("another waypoint on TomTom's arrow leaves ours", Arrow.IsOn() and Count() == 1)
+        listeners.ArrowTargetChanged("ArrowTargetChanged", TomTom.uid)
+        listeners.ArrowTargetChanged("ArrowTargetChanged", nil)
+        ArrowUI:Draw(true)
+        suite.check("cleared from TomTom's arrow: the arrow is put away", not Arrow.IsOn())
+        suite.check("and our waypoint leaves TomTom's list", Count() == 0)
+        ArrowUI:Draw(true)
+        suite.check("and it does not come back", Count() == 0 and not frame:IsShown())
+        _G.TomTom.AddWaypoint = addWaypoint
+        _G.TomTom.RegisterCallback = nil
+        TomTom.listening = nil
+    end
+    _G.TomTom.IsValidWaypoint = nil
+    -- Turned on again means try TomTom again.
     Arrow:SetOn(true)
     ArrowUI:Draw(true)
     uid = TomTom.uid
@@ -472,9 +607,21 @@ do
     shared.wants.Pets, shared.claims.Pets = true, 1e12
     ArrowUI:Draw(true)
     suite.check("another addon's arrow aimed later takes it away", Count() == 0)
+    -- Having shown, it is put away for good, not brought back when the
+    -- newer one goes (the owner, 2026-11-30).
+    suite.check("and this arrow is put away for good", not Arrow.IsOn() and shared.wants["Farmer"] == nil)
     shared.wants.Pets, shared.claims.Pets = nil, nil
     ArrowUI:Draw(true)
-    suite.check("and it comes back once that one is put away", Count() == 1)
+    suite.check("and it does not come back once that one is put away", Count() == 0 and not Arrow.IsOn())
+    -- One that never showed yet (another arrow up at login) waits, then shows.
+    ArrowUI.shown = nil
+    shared.wants.Pets, shared.claims.Pets = true, 1e12
+    Arrow:SetOn(true)
+    ArrowUI:Draw(true)
+    suite.check("one that never showed waits behind the other", Arrow.IsOn() and Count() == 0)
+    shared.wants.Pets, shared.claims.Pets = nil, nil
+    ArrowUI:Draw(true)
+    suite.check("and shows once the other goes", Arrow.IsOn() and Count() == 1)
 
     -- Unticked: the dial, and no waypoint.
     ns.HandleSlash("arrow tomtom off")
@@ -588,21 +735,20 @@ do
 end
 
 -- Farmer's XP bar comes up after the arrow: the arrow hears it being built
--- and shown (no timer), moves below it, plate and close gem too, and leaves
--- a spot clear of it alone.
+-- and shown (no timer), moves below it, the whole pill, and leaves a spot
+-- clear of it alone.
 do
     local frame = ArrowUI:Build()
     frame:Show()
     local rects = {
-        [frame] = { 700, 860, 150, 130 },
-        [ArrowUI.plate] = { 700, 970, 150, 20 },
+        [frame] = { 700, 950, 150, 26 },
     }
     for part, rect in pairs(rects) do
         part.GetRect = function() return rect[1], rect[2], rect[3], rect[4] end
         part.IsShown = function() return true end
     end
     if ArrowUI.close then
-        ArrowUI.close.GetRect = function() return 854, 971, 18, 18 end
+        ArrowUI.close.GetRect = function() return 830, 956, 14, 14 end
         ArrowUI.close.IsShown = function() return true end
     end
 
@@ -634,10 +780,10 @@ do
     local point = frame._point
     suite.check("a spot clear of the bar stays", point[1] == "CENTER" and point[4] == 775, point[1])
 
-    rects[ArrowUI.plate][2] = 1005
+    rects[frame][2] = 985
     scripts.OnSizeChanged(bar)
     point = frame._point
-    suite.check("only the plate on the bar is enough to move it below",
+    suite.check("the pill's edge on the bar is enough to move it below",
         point[1] == "TOP" and point[2] == bar and point[3] == "BOTTOM", point[1])
 
     bar.IsShown = function() return false end
@@ -653,5 +799,126 @@ do
     _G.hooksecurefunc = hooksBefore
     ArrowUI.watchingBar, ArrowUI.watchedBar = nil, nil
 end
+
+--------------------------------------------------------------------------------
+-- The pill's three looks: pointing (above), there, and can't point
+--------------------------------------------------------------------------------
+
+do
+    local realState = Arrow.State
+    local goal = { item = "Copper Ore", have = 12, target = 40 }
+    local tints = {}
+    for _, texture in ipairs(ArrowUI.edge) do
+        texture.SetVertexColor = function(_, r, g, b) tints[texture] = { r, g, b } end
+    end
+    local function EdgeIs(color)
+        local tint = tints[ArrowUI.edge[2]]
+        return tint and near(tint[1], color[1]) and near(tint[2], color[2]) and near(tint[3], color[3])
+    end
+
+    -- Pointing first, so each look below is a change.
+    Arrow.State = function() return { mode = "point", goal = goal, distance = "150 yd", turn = 0 } end
+    ArrowUI:Draw(true)
+    Arrow.State = function() return { mode = "arrived", goal = goal, distance = "You're there" } end
+    ArrowUI:Draw(true)
+    suite.check("there: a green check in the well", ArrowUI.check:IsShown() and not ArrowUI.chevron:IsShown()
+        and not ArrowUI.dot:IsShown())
+    suite.check("there: the edge turns green", EdgeIs(ArrowUI.COLORS.edgeThere))
+    suite.check("there: You're there under the goal", ArrowUI.distance:GetText() == "You're there"
+        and ArrowUI.title:GetText() == "Copper Ore  12 / 40", ArrowUI.distance:GetText())
+
+    local trip = { index = 1, count = 3, plan = { steps = { {}, {}, {} } } }
+    Arrow.State = function() return { mode = "trip", goal = goal, trip = trip, distance = "" } end
+    ArrowUI:Draw(true)
+    suite.check("can't point: a dot in the well", ArrowUI.dot:IsShown() and not ArrowUI.chevron:IsShown()
+        and not ArrowUI.check:IsShown())
+    suite.check("can't point: the edge is gold again", EdgeIs(ArrowUI.COLORS.edge))
+    suite.check("can't point: the step under the goal", ArrowUI.distance:GetText() == "Step 1 of 3",
+        ArrowUI.distance:GetText())
+    suite.check("no ? mark any more", ArrowUI.mark == nil)
+
+    -- The dot pulses on Full and holds still otherwise.
+    local alphas = {}
+    ArrowUI.dot.SetAlpha = function(_, alpha) alphas[#alphas + 1] = alpha end
+    local level = ns.Motion.Level
+    ns.Motion.Level = function() return "full" end
+    ArrowUI:Breathe(0.1)
+    ArrowUI:Breathe(0.5)
+    suite.check("on Full the dot pulses", #alphas == 2 and not near(alphas[1], alphas[2]))
+    ns.Motion.Level = function() return "subtle" end
+    alphas = {}
+    ArrowUI:Breathe(0.1)
+    ArrowUI:Breathe(0.5)
+    suite.check("on Subtle it holds still", #alphas == 2 and near(alphas[1], alphas[2]))
+    ns.Motion.Level = level
+
+    Arrow.State = realState
+    ArrowUI:Draw(true)
+end
+
+--------------------------------------------------------------------------------
+-- Standing still, the dial is read about twice a second, not 33 times
+-- (each read made new tables and words; memory climbed while idle in town)
+--------------------------------------------------------------------------------
+
+do
+    local realDraw, realFrame, draws = ArrowUI.Draw, ArrowUI.frame, 0
+    local realMoving, realFacing = rawget(_G, "IsPlayerMoving"), rawget(_G, "GetPlayerFacing")
+    local moving, facing = false, 1.25
+    _G.IsPlayerMoving = function() return moving end
+    _G.GetPlayerFacing = function() return facing end
+    ArrowUI.frame = { IsShown = function() return false end }
+    ArrowUI.Draw = function() draws = draws + 1 end
+    ArrowUI.since, ArrowUI.restFor, ArrowUI.settled = 0, 0, false
+    for _ = 1, 100 do ArrowUI:Step(0.03) end
+    suite.check("standing still it looks about twice a second", draws >= 4 and draws <= 9, draws)
+    draws = 0
+    facing = 2.5
+    ArrowUI:Step(0.03)
+    suite.check("turning shows at once", draws == 1, draws)
+    draws, moving = 0, true
+    for _ = 1, 10 do ArrowUI:Step(0.03) end
+    suite.check("walking keeps up every step", draws == 10, draws)
+    draws, moving = 0, false
+    ArrowUI.Draw = function(self) draws = draws + 1; self.drawnKey = tostring(draws) end
+    for _ = 1, 10 do ArrowUI:Step(0.03) end
+    suite.check("words still changing keep up every step", draws == 10, draws)
+    draws = 0
+    _G.IsPlayerMoving = function() error("secret") end
+    ArrowUI.Draw = function() draws = draws + 1 end
+    for _ = 1, 10 do ArrowUI:Step(0.03) end
+    suite.check("a client that won't say keeps up every step", draws == 10, draws)
+    _G.IsPlayerMoving, _G.GetPlayerFacing = realMoving, realFacing
+    ArrowUI.Draw, ArrowUI.frame = realDraw, realFrame
+    ArrowUI.settled, ArrowUI.drawnKey, ArrowUI.drawnFacing = nil, nil, nil
+end
+
+
+
+-- The close gem cancels what the arrow tracked, with or without TomTom:
+-- the camp, the picked spot and goal, and the map marker laid with it.
+-- Nothing brings it back but the player (the owner, 2026-11-29).
+do
+    env.world.position = { 0.45, 0.50 }
+    Arrow:SetOn(true)
+    Arrow:Follow("Linen Cloth")
+    Arrow:Aim("Copper Ore", { name = "Copper Vein", zone = "Elwynn Forest" }, true)
+    Arrow:Grind({ zone = "Elwynn Forest", label = "Test Camp", count = 1, mobs = {
+        { name = "Near Bandit", zone = "Elwynn Forest", coords = { 50, 50 }, minLevel = 5, maxLevel = 6 } } })
+    ns.SpotMarker:Show({ map = 37, x = 50, y = 50 }, { name = "Near Bandit", arrow = Arrow })
+    ArrowUI:Close()
+    ArrowUI:Draw(true)
+    suite.check("the close gem puts the arrow away", not Arrow.IsOn() and ArrowUI.state.mode == "off")
+    suite.check("and cancels the camp it tracked", Arrow.grind == nil)
+    suite.check("and the spot and goal picked", Arrow.pinned == nil and Arrow.pinnedZone == nil
+        and Arrow:FollowStore()[ns.Goals:Owner() or "?"] == nil)
+    suite.check("and takes its map marker off", ns.SpotMarker.current == nil)
+    ns.db.goals.list[#ns.db.goals.list + 1] = { item = "Wool Cloth", target = 5, have = 0 }
+    Arrow:TurnOnForGoal()
+    ArrowUI:Draw(true)
+    suite.check("a new goal does not bring it back", not Arrow.IsOn() and ArrowUI.state.mode == "off")
+    table.remove(ns.db.goals.list)
+end
+
 
 suite.done()

@@ -19,7 +19,10 @@
 --
 -- The lure list is the lures in the bags, best first (LURES), each greyed
 -- with "Needs Fishing N" while the skill is short (read off the item's own
--- tooltip, kept per item). The time left is the game's
+-- tooltip, kept per item); the game paints that line red while short and
+-- its colour wins over the skill read either way. Add Lure names the best
+-- lure the skill reaches and glows only when there is one. The
+-- time left is the game's
 -- (GetWeaponEnchantInfo), read once a second only while shown and a lure
 -- is on; Legacy.LureOn reads the same call and is left as it was.
 --
@@ -61,6 +64,8 @@ FishingBar.LURES = {
     { id = 6533, bonus = 100, name = "Aquadynamic Fish Attractor" },
     { id = 6532, bonus = 75, name = "Bright Baubles" },
     { id = 7307, bonus = 75, name = "Flesh Eating Worm" },
+    -- From a camp's Fishing Rack or Fishing Hut; lasts 5 minutes.
+    { id = 291005, bonus = 60, name = "Camper's Lure" },
     { id = 6530, bonus = 50, name = "Nightcrawlers" },
     { id = 6811, bonus = 50, name = "Aquadynamic Fish Lens" },
     { id = 268880, bonus = 25, name = "\"Secret\" Bait" },
@@ -186,8 +191,12 @@ end
 local function SkillPattern()
     local format = rawget(_G, "ITEM_MIN_SKILL")
     if type(format) ~= "string" then format = "Requires %s (%d)" end
-    local pattern = format:gsub("([%(%)%.%[%]%+%-%*%?%^%$])", "%%%1")
-    pattern = pattern:gsub("%%%d?%$?s", ".+"):gsub("%%%d?%$?d", "(%%d+)")
+    -- Slots first ("%s", "%d", and numbered "%1$s", "%2$d" as the German
+    -- client writes them), held as stand-ins while every other character
+    -- the pattern reads as magic is escaped, then turned into captures.
+    local pattern = format:gsub("%%%d*%$?s", "\1"):gsub("%%%d*%$?d", "\2")
+    pattern = pattern:gsub("([%%%(%)%.%[%]%+%-%*%?%^%$])", "%%%1")
+    pattern = pattern:gsub("\1", ".+"):gsub("\2", "(%%d+)")
     return pattern
 end
 
@@ -204,14 +213,48 @@ function FishingBar:Needs(id)
 
     local pattern, need = SkillPattern(), false
     for _, line in ipairs(data.lines) do
-        local readable, text = pcall(function() return line.leftText .. "" end)
-        if readable and text then
+        local text = type(line) == "table" and ns.Harvest and ns.Harvest.Readable(line.leftText) or nil
+        if text then
             local number = text:match(pattern)
             if number then need = Number(number) or false break end
         end
     end
     self.needs[id] = need
     return need or nil
+end
+
+--- Is a tooltip line's colour the game's red (a need not met)? Nil when
+--- the colour can't be read.
+local function LineRed(line)
+    local ok, red, green, blue = pcall(function()
+        local color = line.leftColor
+        if type(color) ~= "table" then return nil end
+        if type(color.GetRGB) == "function" then return color:GetRGB() end
+        return color.r, color.g, color.b
+    end)
+    if not ok then return nil end
+    red, green, blue = Number(red), Number(green), Number(blue)
+    if not (red and green and blue) then return nil end
+    return red > 0.9 and green < 0.3 and blue < 0.3
+end
+
+--- Does the lure's own tooltip say the skill is short? The game paints its
+--- "Requires Fishing (N)" line red until the skill reaches it, in every
+--- language. Nil when there is no such line or its colour can't be read.
+--- Not kept, since the skill grows; read only to check a short skill.
+function FishingBar:Short(id)
+    local api = rawget(_G, "C_TooltipInfo")
+    local get = type(api) == "table" and api.GetItemByID or nil
+    if type(get) ~= "function" then return nil end
+    local ok, data = pcall(get, id)
+    if not ok or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+
+    local pattern = SkillPattern()
+    for _, line in ipairs(data.lines) do
+        local text = type(line) == "table" and ns.Harvest and ns.Harvest.Readable(line.leftText) or nil
+        if text and text:match(pattern) then return LineRed(line) end
+    end
+    return nil
 end
 
 --------------------------------------------------------------------------------
@@ -226,11 +269,17 @@ function FishingBar:Lures(skill)
         local count = ItemCount(lure.id)
         if count > 0 then
             local need = self:Needs(lure.id)
+            -- The game's own line wins: red is short, any other colour is
+            -- met (a skill read can come back wrong, as it did on a German
+            -- client with Nightcrawlers, or not at all). With no colour to
+            -- read, the skill read decides.
+            local red = need and self:Short(lure.id)
+            local short = red == true or (red == nil and need and skill and skill < need) or false
             found[#found + 1] = {
                 id = lure.id, bonus = lure.bonus, count = count,
                 name = ItemName(lure.id, lure.name),
                 need = need,
-                usable = not (need and skill and skill < need),
+                usable = not short,
             }
         end
     end
@@ -259,7 +308,12 @@ function FishingBar:LureText(lures)
         return left, "good", false
     end
     if #lures == 0 then return L["No lures in your bags"], "warn", false end
-    return L["None on"], "warn", on == false
+    -- Glows only when a lure the skill reaches is in the bags.
+    local any = false
+    for _, entry in ipairs(lures) do
+        if entry.usable ~= false then any = true break end
+    end
+    return L["None on"], "warn", on == false and any
 end
 
 --------------------------------------------------------------------------------
@@ -411,11 +465,8 @@ function FishingBar:Build()
     Tooltip(lure, L["Pick a lure to put on your pole."])
     self.lureButton = lure
 
-    -- No end gems here: the two buttons sit side by side and the gems
-    -- crowded the gap between them.
     for _, button in ipairs({ cast, lure }) do
         button.natural = self.BUTTON_HEIGHT
-        for _, gem in ipairs(button.gems or {}) do gem:Hide() end
     end
 
     local lureLabel = Theme.CreateLabel(frame, "small", "muted")
@@ -430,6 +481,7 @@ function FishingBar:Build()
 
     if ns.FoldWindow then
         ns.FoldWindow:Add(frame, {
+            key = "FishingBar",
             canFold = function() return not InCombat() end,
             onToggle = function(folded) if folded then FishingBar:HideList() end end,
         })
@@ -620,8 +672,7 @@ end
 function FishingBar:DrawList()
     local list = self.list
     if not (list and list:IsShown()) or InCombat() then return end
-    local skill = ns.GatherToCap and ns.GatherToCap.ReadSkill("Fishing") or nil
-    local lures = self:Lures(skill)
+    local lures = self:Lures(self.Skill())
 
     for index, data in ipairs(lures) do
         local row = self:Row(index)
@@ -679,24 +730,37 @@ end
 -- Drawing
 --------------------------------------------------------------------------------
 
+--- Your Fishing skill and its cap, or nil when the client won't say.
+function FishingBar.Skill()
+    local gather = ns.GatherToCap
+    if not (gather and type(gather.ReadSkill) == "function") then return nil end
+    local ok, skill, cap = pcall(gather.ReadSkill, "Fishing")
+    if not ok then return nil end
+    return skill, cap
+end
+
 function FishingBar:DrawLines()
     if not (self.frame and self.frame:IsShown()) then return end
-    local lures = self:Lures(nil)
+    local skill, cap = self.Skill()
+    local lures = self:Lures(skill)
+    self.shownLures = lures
     local text, color, glow = self:LureText(lures)
     self.lureValue:SetText(text)
     self.lureValue:SetTextColor(Theme.Unpack(color))
     self:Glow(glow)
-    local best = lures[1]
+    -- The best lure the skill reaches; one it's short for is never offered.
+    local best
+    for _, entry in ipairs(lures) do
+        if entry.usable then best = entry break end
+    end
     local button = self.lureButton
     -- With none in the bags it wears a lure's look, dimmed, never a "?".
     local looks = FishingBar.LURES[#FishingBar.LURES]
     button:SetIcon(ItemIcon(best and best.id or looks.id))
     button:SetLines(L["Add Lure"], best and L.Format("%s, %d left", best.name, best.count) or nil)
-    button:SetAlpha(#lures == 0 and 0.55 or 1)
+    button:SetAlpha(best and 1 or 0.55)
 
     -- The skill sits on the Cast plaque.
-    local skill, cap
-    if ns.GatherToCap then skill, cap = ns.GatherToCap.ReadSkill("Fishing") end
     self.cast:SetLines(L["Cast"], skill and L.Format("Fishing %d / %d", skill, cap or skill) or nil)
 
     -- The time left moves once a second, only while a lure is on.
@@ -710,7 +774,7 @@ function FishingBar:StartClock()
             FishingBar:StopClock()
             return
         end
-        local text, color, glow = FishingBar:LureText(FishingBar:Lures(nil))
+        local text, color, glow = FishingBar:LureText(FishingBar.shownLures or {})
         FishingBar.lureValue:SetText(text)
         FishingBar.lureValue:SetTextColor(Theme.Unpack(color))
         FishingBar:Glow(glow)

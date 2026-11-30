@@ -464,7 +464,9 @@ function FishingPanel:Build()
     local frame = CreateFrame("Frame", name, UIParent)
     frame:SetSize(self.WIDTH, self.HEIGHT)
     frame:SetPoint("CENTER", 220, 40)
-    frame:SetFrameStrata("DIALOG")
+    -- A panel that stays up while you play sits under the game's windows
+    -- (bags, the map), as Kills & Loot and Goals do.
+    frame:SetFrameStrata("LOW")
     frame:SetToplevel(true)
     frame:SetClampedToScreen(true)
     frame:EnableMouse(true)
@@ -475,7 +477,7 @@ function FishingPanel:Build()
     self.frame = frame
 
     Dress(frame, L["Fishing"], function() frame:Hide() end)
-    if ns.FoldWindow and ns.FoldWindow.Add then ns.FoldWindow:Add(frame, {}) end
+    if ns.FoldWindow and ns.FoldWindow.Add then ns.FoldWindow:Add(frame, { key = "FishingPanel" }) end
 
     local PAD = 14
     local view = Widgets.CreateViewTabs(frame, {
@@ -584,6 +586,18 @@ function FishingPanel:Build()
     end)
     if ns.SharedWindow and ns.SharedWindow.KeepSpot then ns.SharedWindow.KeepSpot(frame, "farmer.fishingpanel") end
     return frame
+end
+
+--- Back to its first spot (Settings, the Windows page). Its size stays.
+function FishingPanel:ResetPlace()
+    if ns.db and type(ns.db.windowSpots) == "table" then
+        ns.db.windowSpots["farmer.fishingpanel"] = nil
+    end
+    local frame = rawget(self, "frame")
+    if frame then
+        frame:ClearAllPoints()
+        frame:SetPoint("CENTER", 220, 40)
+    end
 end
 
 function FishingPanel:Toggle()
@@ -755,3 +769,8 @@ ns.RegisterCommand("fishpanel", L["Show what you catch while you fish."], functi
     FishingPanel:SetEnabled(on)
     ns.Print(L["Fishing Panel:"] .. " " .. (on and L["On"] or L["Off"]))
 end)
+
+-- Kept folded through a /reload, its round button opens it (UI/FoldWindow.lua).
+if ns.FoldWindow and ns.FoldWindow.Opener then
+    ns.FoldWindow:Opener("FishingPanel", { open = function() FishingPanel:Show() end })
+end
