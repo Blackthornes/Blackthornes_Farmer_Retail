@@ -23,6 +23,23 @@ tell a friend: no hype, no questions to the reader, no exclamation marks
 outside the thanks line, no dashes as punctuation, no "now you can". The
 tool prints a note for a shipped line that reads like an advert.
 
+## 0.51.0
+
+- Settings open in one window. All Addons and Farmer are in the left column, with Farmer's pages next to them.
+- Buttons are dark metal plates with gold words. The main button is bronze.
+- Windows no longer have the pointed name plate on top. The name sits in the top left corner.
+- While a see-through panel has no mouse on it, its words get a thin black outline and grey words turn light parchment.
+- Mob tooltips show how long you take to kill that mob, once you have five fights on it. Rankings has a Kill Time column. Pick Off, Shift or Always in Kill Time: on the Tooltips page of Settings.
+- Rankings has a My Data Only box that counts only kills you made yourself. It starts off.
+- Run Recap can show as a card, as one chat line, or not at all. Pick it in Run Recap: on the Kills & Loot page of Settings.
+- The Kills & Loot panel can keep its bottom edge where you put it and grow up as it fills. Switch on Grow Upward: on the Panels page. It starts off.
+- The Zone Board starts short. Show More opens the whole board and Show Less folds it back.
+- The goal arrow shows "You're there" for about 3 seconds after you arrive, then puts itself away. On a gathering walk it moves on to the next spot.
+- Type /farm charts reset to clear the Stats tab. Kill tallies and drop records stay.
+
+Fixes and changes:
+- Various bug fixes.
+
 ## 0.50.0
 
 - Gather Route plans a short loop through the herb and ore spots you have mapped in your zone. The arrow leads you from stop to stop. To turn it on: 1. Open Farmer. 2. Click Settings. 3. Open the Map & goals page and find Gather Route. 4. Switch on Gather Route:. It starts off. With it on, the Grind tab's Herbs and Ore pages get a Route Mode: tick that swaps the list for your route.

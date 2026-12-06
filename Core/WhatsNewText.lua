@@ -5,6 +5,19 @@
 local _, ns = ...
 
 ns.WHATS_NEW = {
+    { version = "0.51.0", lines = {
+        "Settings open in one window. All Addons and Farmer are in the left column, with Farmer's pages next to them.",
+        "Buttons are dark metal plates with gold words. The main button is bronze.",
+        "Windows no longer have the pointed name plate on top. The name sits in the top left corner.",
+        "While a see-through panel has no mouse on it, its words get a thin black outline and grey words turn light parchment.",
+        "Mob tooltips show how long you take to kill that mob, once you have five fights on it. Rankings has a Kill Time column. Pick Off, Shift or Always in Kill Time: on the Tooltips page of Settings.",
+        "Rankings has a My Data Only box that counts only kills you made yourself. It starts off.",
+        "Run Recap can show as a card, as one chat line, or not at all. Pick it in Run Recap: on the Kills & Loot page of Settings.",
+        "The Kills & Loot panel can keep its bottom edge where you put it and grow up as it fills. Switch on Grow Upward: on the Panels page. It starts off.",
+        "The Zone Board starts short. Show More opens the whole board and Show Less folds it back.",
+        "The goal arrow shows \"You're there\" for about 3 seconds after you arrive, then puts itself away. On a gathering walk it moves on to the next spot.",
+        "Type /farm charts reset to clear the Stats tab. Kill tallies and drop records stay.",
+    } },
     { version = "0.50.0", lines = {
         "Gather Route plans a short loop through the herb and ore spots you have mapped in your zone. The arrow leads you from stop to stop. To turn it on: 1. Open Farmer. 2. Click Settings. 3. Open the Map & goals page and find Gather Route. 4. Switch on Gather Route:. It starts off. With it on, the Grind tab's Herbs and Ore pages get a Route Mode: tick that swaps the list for your route.",
         "Route Window puts a small window on screen while a route runs, with your next stops, Skip Stop and Stop. Switch on Route Window: under Gather Route. It starts off.",
@@ -44,13 +57,5 @@ ns.WHATS_NEW = {
         "Windows remember where you drag them. A button on the General page puts every window back where it started.",
         "There's a new box that mutes every sound from the Blackthornes add-ons at once. It starts off.",
         "Hover a row in the loot feed to see the item's tooltip.",
-    } },
-    { version = "0.48.0", lines = {
-        "The Grind tab shows what each camp earns you an hour. A new Best Worth sort puts the best camps on top.",
-        "Map markers show only the herbs, ore and fish spots your character can gather. You can turn this off under Markers in Settings.",
-        "Item icons have quality rings and counts in the corner.",
-        "You can drag the Top 15 window where you want it. Set Default in Settings, on the Kills page, puts it back.",
-        "Drop rates on a mob's loot table count your guild's kills too, once you've killed that mob 20 times yourself. Guild sharing has to be on.",
-        "You can turn off the beam over your fishing bobber if it hides the bob. It is in Settings, on the Map & goals page, under Sparkles.",
     } },
 }

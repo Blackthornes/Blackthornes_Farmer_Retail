@@ -4,6 +4,23 @@ Versions follow [semantic versioning](https://semver.org): the middle number
 moves for new behaviour, the last for fixes alone. The newest version goes at
 the top; a release is refused if its version has no section here.
 
+## 0.51.0
+
+For WoW Retail (interface 120105). A full restart is needed after updating.
+
+- **One Settings window.** Settings open in one window. All Addons and Farmer are in the left column, with Farmer's pages next to them.
+- **Bronze Plate buttons.** Buttons are dark metal plates with gold words. The main button is bronze.
+- **Windows.** Windows no longer have the pointed name plate on top. The name sits in the top left corner.
+- **See-through panels.** While a see-through panel has no mouse on it, its words get a thin black outline and grey words turn light parchment.
+- **Kill Time.** Mob tooltips show how long you take to kill that mob, once you have five fights on it. Rankings has a Kill Time column. Pick Off, Shift or Always in Kill Time: on the Tooltips page of Settings.
+- **My Data Only.** Rankings has a My Data Only box that counts only kills you made yourself. It starts off.
+- **Run Recap.** Run Recap can show as a card, as one chat line, or not at all. Pick it in Run Recap: on the Kills & Loot page of Settings.
+- **Grow Upward.** The Kills & Loot panel can keep its bottom edge where you put it and grow up as it fills. Switch on Grow Upward: on the Panels page. It starts off.
+- **Compact Zone Board.** The Zone Board starts short. Show More opens the whole board and Show Less folds it back.
+- **Arrow.** The goal arrow shows "You're there" for about 3 seconds after you arrive, then puts itself away. On a gathering walk it moves on to the next spot.
+- **Clear the Stats tab.** Type /farm charts reset to clear the Stats tab. Kill tallies and drop records stay.
+- Various bug fixes.
+
 ## 0.50.0
 
 For WoW Retail (interface 120105). A full restart is needed after updating.
