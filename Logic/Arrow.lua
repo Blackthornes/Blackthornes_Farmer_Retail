@@ -105,10 +105,12 @@ local function ClearMarker(arrow)
     end
 end
 
-function Arrow:SetOn(on)
+--- `arrived` (off only): it put itself away on arrival, so a new goal may
+--- turn it on again; the player putting it away stops that.
+function Arrow:SetOn(on, arrived)
     ns.db.arrowShown = on and true or false
     -- The player put it away: a new goal never turns it on again.
-    if not on then ns.db.arrowTurnedOff = true end
+    if not on and not arrived then ns.db.arrowTurnedOff = true end
     if not on then
         -- Put away: it cancels what it was tracking, the picked spot, zone
         -- or Grind camp and which goal to follow, and the map marker laid
@@ -380,6 +382,19 @@ function Arrow:NoteArrivals(here, now)
     return any
 end
 
+--- The pill showed "You're there" a moment at `target` (UI/Arrow.lua).
+--- A node spot is one stop of a walk: the list is worked out again, so the
+--- next spot comes up, and false. Anywhere else the arrow puts itself away
+--- as its close gem does, the goals kept (the owner, 2026-12-05), and true.
+function Arrow:Arrived(target)
+    if type(target) == "table" and NODE_KINDS[target.kind or ""] then
+        self.listedAt = nil
+        return false
+    end
+    self:SetOn(false, true)
+    return true
+end
+
 --- Something the arrow shows changed: work it out again on the next draw.
 function Arrow:Changed(reset)
     self.listedAt = nil
@@ -632,7 +647,7 @@ function Arrow:Sources(item, player)
     local key = table.concat({ tostring(item), tostring(player.zone), tostring(player.level),
         tostring(Gathering.spotsVersion or 0), tostring(Harvest and Harvest.changes or 0) }, "|")
     local kept = self.sources
-    if kept and kept.key == key then return kept.mine, kept.ranked end
+    if kept and kept.key == key then return kept.mine, kept.ranked, kept.pick end
 
     local mine = {}
     local nodes = NodesFor(item)
@@ -648,11 +663,12 @@ function Arrow:Sources(item, player)
         end
     end
 
-    local ok, ranked = pcall(ns.Spots.For, ns.Spots, item, player)
+    local ok, ranked, _, pick = pcall(ns.Spots.For, ns.Spots, item, player)
     ranked = ok and ranked or {}
+    pick = ok and pick or nil
 
-    self.sources = { key = key, mine = mine, ranked = ranked }
-    return mine, ranked
+    self.sources = { key = key, mine = mine, ranked = ranked, pick = pick }
+    return mine, ranked, pick
 end
 
 --- Every place to point at for `item`, from `here`, best first.
@@ -665,7 +681,7 @@ function Arrow:Targets(item, here)
 
     local player = ns.Spots:Player()
     if here and here.zone then player.zone = here.zone end
-    local mine, ranked = self:Sources(item, player)
+    local mine, ranked, pick = self:Sources(item, player)
 
     -- Your own spots.
     local own = {}
@@ -744,6 +760,13 @@ function Arrow:Targets(item, here)
     -- place known yet points at its zone.
     local first
     local pinned = self.pinned
+    -- Nothing picked: a goal leads with the best drop chance in reach
+    -- (Spots.GoalPick, the owner 2026-12-06). Only a mob: a node walk
+    -- keeps going to the nearest node.
+    local lead
+    if not pinned and not self.pinnedZone and type(pick) == "table" and (pick.kind or "mob") == "mob" then
+        pinned, lead = pick, true
+    end
     if pinned then
         local want = ns.Spots.ZoneOf(pinned.zone) or pinned.zone
         for _, group in ipairs({ exact, areas, far }) do
@@ -756,7 +779,9 @@ function Arrow:Targets(item, here)
             end
             if first then break end
         end
-        if not first and type(pinned.name) == "string" and type(pinned.zone) == "string" then
+        if not first and lead then
+            first = self:SpotTarget(pinned, here, 1)
+        elseif not first and type(pinned.name) == "string" and type(pinned.zone) == "string" then
             first = self:SpotTarget({ name = pinned.name, zone = pinned.zone, kind = "mob" }, here, 1)
         end
     end
@@ -902,7 +927,7 @@ function Arrow:State(clock)
 
     -- A place in another zone or on the other continent: the way there,
     -- step by step, the arrow on the next stop (Logic/Travel.lua).
-    local trip = ns.Travel and ns.Travel:Use(target, here, clock)
+    local trip = ns.Travel and not (ns.Polestar and ns.Polestar.Wants(target)) and ns.Travel:Use(target, here, clock)
     if trip then return self:TripState(state, trip, here) end
 
     if target.far then
@@ -978,6 +1003,8 @@ function Arrow:TripState(state, trip, here)
         state.facing = facing ~= nil
         state.mode = "point"
         trip.point = Arrow.MapPos(trip.continent, trip.north, trip.west)
+        -- The corpse run: "Your body" and how far.
+        if trip.corpse then state.distance = Arrow.Yards(yards) end
         if not trip.atStop then
             local far = Arrow.Yards(yards)
             state.note = state.note ~= "" and (state.note .. ", " .. far) or far
@@ -1023,6 +1050,10 @@ function Arrow:Check()
     local inside = ns.Tracker and ns.Tracker.InInstance and ns.Tracker.InInstance()
     ns.PrintRaw(("  in an instance: %s"):format(inside and "yes, so the arrow hides" or "no"))
     if ns.TomTom then ns.PrintRaw(ns.TomTom.CheckLine()) end
+    if ns.Polestar then ns.PrintRaw(ns.Polestar.CheckLine()) end
+    if ns.Travel and ns.Travel.CorpseCheck then ns.PrintRaw(ns.Travel.CorpseCheck(self:Here())) end
+    if ns.Travel and ns.Travel.RideCheck then ns.PrintRaw(ns.Travel:RideCheck()) end
+    if ns.Travel and ns.Travel.PathCheck then ns.PrintRaw(ns.Travel:PathCheck()) end
     if ns.Travel then
         local known, count = ns.Travel:KnownFlights(), 0
         for _ in pairs(known or {}) do count = count + 1 end

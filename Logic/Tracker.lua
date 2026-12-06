@@ -47,11 +47,12 @@ Tracker.CHAMPION_KILLS = CHAMPION_KILLS
 local BANE_KILLS = 1000
 Tracker.BANE_KILLS = BANE_KILLS
 -- On the way between them (2026-10-15, kept quiet the same way): a moment
--- of baby talk at 200, a silver laurel round the crown at 250, Slayer at
--- 500 with the laurel turning gold, a dark laugh at a beast's 666th, and
--- at 750 the mob trembles when you hover it.
+-- of baby talk at 200, a silver laurel round the crown at 300 (250 until
+-- 2026-12-02), Slayer at 500 with the laurel turning gold, a dark laugh at
+-- any mob's 666th (beasts only until 2026-12-02), and at 750 the mob
+-- trembles when you hover it.
 local CUTE_KILLS = 200
-local LAUREL_KILLS = 250
+local LAUREL_KILLS = 300
 local SLAYER_KILLS = 500
 local BEAST_KILLS = 666
 local FEAR_KILLS = 750
@@ -439,27 +440,124 @@ function Tracker:Tally(key)
     if type(name) ~= "string" then return nil end
     local mob = self:Store()[name]
     if type(mob) ~= "table" then return nil end
-    if not zone then return mob end
+    if not zone then
+        local mine = self.mineOnly
+        if not mine then return mob end
+        if not mine[name] then mine[name] = self:Mine(name, mob) end
+        return mine[name]
+    end
     local tally = type(mob.zones) == "table" and mob.zones[zone]
     return type(tally) == "table" and tally or nil
+end
+
+--------------------------------------------------------------------------------
+-- My data only
+--------------------------------------------------------------------------------
+
+-- The owner said build it (2026-12-03, from a mockup): Rankings can count
+-- only the kills the player made. Kills pasted in with Take are added to
+-- the same tally, and each paste's ledger (shareIn["import:<id>"], kind
+-- "import") says what it added. Inside Tracker:MineOnly a mob's whole
+-- tally reads less every such ledger's counts. It is a copy, kept for that
+-- one call: the saved counts never change. A zone's line holds no pasted
+-- counts (a paste adds to the mob's whole tally only), so it reads as is.
+-- Other ledgers (the player's other account, the guild) are left in.
+local MINE_ADD = { "kills", "copper", "coinKills" }
+local MINE_MAPS = { "items", "qty", "stacks", "places" }
+
+--- Every pasted-in ledger's counts for one mob, or nil when none has any.
+function Tracker.PastedIn(name)
+    local found
+    local shareIn = ns.db and ns.db.shareIn
+    if type(shareIn) ~= "table" then return nil end
+    for key, held in pairs(shareIn) do
+        if type(key) == "string" and type(held) == "table" and held.kind == "import"
+            and type(held.credit) == "table" and type(held.credit.k) == "table" then
+            local credit = held.credit.k[name]
+            if type(credit) == "table" then
+                found = found or {}
+                found[#found + 1] = credit
+            end
+        end
+    end
+    return found
+end
+
+--- A copy of `mob` less every pasted-in count; `mob` itself when nothing
+--- was pasted in for it. Never below zero.
+function Tracker:Mine(name, mob)
+    local credits = Tracker.PastedIn(name)
+    if not credits then return mob end
+    local copy = {}
+    for field, value in pairs(mob) do copy[field] = value end
+    for _, field in ipairs(MINE_ADD) do
+        local left = tonumber(mob[field])
+        if left then
+            for _, credit in ipairs(credits) do left = left - (tonumber(credit[field]) or 0) end
+            copy[field] = math.max(0, left)
+        end
+    end
+    for _, field in ipairs(MINE_MAPS) do
+        if type(mob[field]) == "table" then
+            local map = {}
+            for key, count in pairs(mob[field]) do map[key] = count end
+            for _, credit in ipairs(credits) do
+                for key, taken in pairs(type(credit[field]) == "table" and credit[field] or {}) do
+                    if tonumber(map[key]) and tonumber(taken) then
+                        map[key] = math.max(0, map[key] - taken)
+                        if map[key] == 0 then map[key] = nil end
+                    end
+                end
+            end
+            copy[field] = map
+        end
+    end
+    return copy
+end
+
+--- Call `fn(...)` with every tally read as the player's own kills only.
+--- Returns what `fn` returns (two values at most).
+function Tracker:MineOnly(fn, ...)
+    if self.mineOnly then return fn(...) end
+    self.mineOnly = {}
+    local ok, first, second = pcall(fn, ...)
+    self.mineOnly = nil
+    if not ok then error(first, 0) end
+    return first, second
+end
+
+--- Call `fn(key, tally)` for every line: each mob by name, or by zone once
+--- split (IsSplit). Builds no table, for a reader that only looks.
+function Tracker:EachLine(fn)
+    for name, mob in pairs(self:Store()) do
+        if type(name) == "string" and type(mob) == "table" then
+            local zones = type(mob.zones) == "table" and mob.zones or nil
+            local lines = 0
+            if zones then
+                for zone, tally in pairs(zones) do
+                    if type(zone) == "string" and type(tally) == "table" and (tonumber(tally.kills) or 0) > 0 then
+                        lines = lines + 1
+                        if lines > 1 then break end
+                    end
+                end
+            end
+            if lines > 1 then
+                for zone, tally in pairs(zones) do
+                    if type(zone) == "string" and type(tally) == "table" and (tonumber(tally.kills) or 0) > 0 then
+                        fn(Tracker.ZoneKey(name, zone), tally)
+                    end
+                end
+            else
+                fn(name, mob)
+            end
+        end
+    end
 end
 
 --- Every line's tally by key: each mob by name, or by zone once split.
 function Tracker:Tallies()
     local out = {}
-    for name, mob in pairs(self:Store()) do
-        if type(name) == "string" and type(mob) == "table" then
-            if self:IsSplit(name) then
-                for zone, tally in pairs(mob.zones) do
-                    if type(zone) == "string" and type(tally) == "table" and (tonumber(tally.kills) or 0) > 0 then
-                        out[Tracker.ZoneKey(name, zone)] = tally
-                    end
-                end
-            else
-                out[name] = mob
-            end
-        end
-    end
+    self:EachLine(function(key, tally) out[key] = tally end)
     return out
 end
 
@@ -668,6 +766,11 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
     if newKill and ns.ZoneBoard and not skinning then
         local ok, err = pcall(ns.ZoneBoard.Killed, ns.ZoneBoard, mobName, corpse[2])
         if not ok then ns.Debug("zone board:", tostring(err)) end
+    end
+    -- The Level Up view's kills moved (Logic/LevelUp.lua).
+    if newKill and ns.LevelUp and not skinning then
+        local ok, err = pcall(ns.LevelUp.Killed, ns.LevelUp, mobName, corpse[2])
+        if not ok then ns.Debug("level up:", tostring(err)) end
     end
     -- The kill goal counts it, with what it gave (Logic/KillGoal.lua). A
     -- skinning window is never a kill and its leather never a drop there.
@@ -893,15 +996,8 @@ function Tracker.ParseMoneyLine(message)
     for _, pattern in ipairs(Tracker.MoneyPatterns()) do
         local ok, coin = pcall(string.match, message, pattern)
         if ok and type(coin) == "string" then
-            local copper, found = 0, false
-            for amount, unit in coin:gmatch("(%d+)%s+(%a+)") do
-                local value = ns.Harvest.CoinValue(unit)
-                if value then
-                    copper = copper + tonumber(amount) * value
-                    found = true
-                end
-            end
-            if found and copper > 0 then return copper end
+            local copper = ns.Harvest.ReadCoins(coin)
+            if copper and copper > 0 then return copper end
         end
     end
     return nil
@@ -1611,12 +1707,7 @@ end
 function Tracker.CoinCopper(name)
     if not ns.Harvest:NameLooksLikeMoney(name) then return nil end
 
-    local copper = 0
-    for amount, unit in name:gmatch("(%d+)%s+(%a+)") do
-        copper = copper + tonumber(amount) * (ns.Harvest.CoinValue(unit) or 0)
-    end
-
-    return copper
+    return (ns.Harvest.ReadCoins(name))
 end
 
 --- Is a loot slot locked? Only a plain true says so. Anything else, a value
@@ -2025,22 +2116,11 @@ function Tracker:Bane(mobName, preview)
         "bane")
 end
 
---- A beast, by its type as seen in game or in the data. Nil until known.
-function Tracker.IsBeast(mobName)
-    local Grinding = ns.Grinding
-    if not (Grinding and Grinding.TypeOf) then return false end
-    local ok, kind = pcall(Grinding.TypeOf, mobName)
-    return ok and kind == "Beast"
-end
-
 --- The kills between the 100th and the 1000th that have a show of their
---- own. The 666th only for a beast.
-function Tracker.IsMilestone(kills, mobName)
-    if kills == CUTE_KILLS or kills == LAUREL_KILLS or kills == SLAYER_KILLS
-        or kills == FEAR_KILLS then
-        return true
-    end
-    return kills == BEAST_KILLS and Tracker.IsBeast(mobName)
+--- own. The 666th for every mob (the owner, 2026-12-02).
+function Tracker.IsMilestone(kills)
+    return kills == CUTE_KILLS or kills == LAUREL_KILLS or kills == SLAYER_KILLS
+        or kills == BEAST_KILLS or kills == FEAR_KILLS
 end
 
 --- Any kill with a fanfare of its own, so nothing else plays a sound over it.

@@ -34,7 +34,9 @@ ever touch the Forever addon. So:
   from Forever on purpose and whether a sync keeps Retail's lines or blends
   Forever's change in. Every Retail-only PR adds or updates its entry
   there. Last
-  caught up to Forever's `113fb25` (2026-11-30, Forever 1.39.1).
+  caught up to Forever's `7135811` (2026-12-06, Forever 1.46.0); left
+  out that time: Grind to 60, the Polestar hand-off, the trip's learned
+  roads and minimap trail, and Forever's tag-on-merge workflow.
 - The Retail TOC also leaves out these Forever features
   (`env.RETAIL_LEFT_OUT`, checked by `tools/test_retail.lua`): drop sending
   (`Logic/Contribute.lua`) and Legacy perks (`Logic/Legacy.lua`), both
@@ -220,13 +222,66 @@ Sections there:
 - Simplified Chinese, French, Spanish and Russian
 - Zone names from the client
 - One look across the addons (the house kit)
+- One key per character
+- Mute All Sounds
+- Fold in fresh data at each release
+- Window spots
+- Standing rules in full
+- Where to Farm on the map's edge
+- Shelves, dock places and the All Addons page
+- Ten Settings pages and the Windows table
+- Saved Farms
+- The Zone Board
+- The swap gem (One Window toggle, 2026-11-19)
+- The tooltip block (shared item tooltip lines)
+- Panel Style (Like Quest List)
+- Grind to 60 (taken out)
+- The Farm HUD
+- Restore Defaults (Farmer Settings: Set Default)
+- Smoother kills and the hand-drawn scroll bar
+- Slim Bar for Kills & Loot (2026-11-26)
+- The run graph and a Run Recap that stays (2026-11-26)
+- Move Windows (2026-11-26)
+- The Home tab (taken out)
+- Names as you type (2026-11-26)
+- The Rankings board over a few frames (2026-11-26)
+- Rares and Treasures (2026-11-27)
+- Data from another language's client (2026-11-28)
+- Vendor pop-ups on top (2026-11-28)
+- Click to target on the Zone Board (2026-11-29)
+- Mob faces on the Zone Board (2026-11-29)
+- Kill rings on the Zone Board (2026-11-29)
+- Zone Board click alert (2026-11-29)
+- Every arrow can be put away
+- Steady routes (2026-12-01)
+- The tram and teleports on a trip (2026-12-01)
+- Walking around danger (2026-12-01)
+- The corpse run and the minimap trail (2026-12-01)
+- Boat and zeppelin waits (2026-12-01)
+- Work kept out of one frame (2026-12-01)
+- Looting kept light (2026-12-05)
+- Grind to 60 on the Zone Board (taken out 2026-12-01)
+- Compact Zone Board with Show More (2026-12-01)
+- The window stays on screen (2026-12-01)
+- Mobs pulled over a zone line (2026-12-01)
+- Learned paths (2026-12-01)
+- Tags from a merged release PR (2026-12-02)
+- Run Recap: Card, Chat Line or Off (2026-12-03)
+- My data only on Rankings (2026-12-03)
+- Kill Time (2026-12-03)
+- Bronze Plate buttons (2026-12-04)
+- One Settings window (2026-12-04)
+- Screens with less clutter (2026-12-04)
+- The Polestar tab (2026-12-05)
+- Level Up tab (2026-12-05)
 
 ## Checking a change
 
 Before every PR, follow `.claude/skills/verify/SKILL.md`: a bug fix starts
 with a test that fails the way the game failed; act the steps out in the
-fake game; run `python tools/check_house_rules.py` (player words and dark
-glass, lines this change adds) and `python tools/checklist_for_change.py`
+fake game; run `python tools/check_house_rules.py` (player words, labels, dots,
+dark glass, colors, Settings switches, muted sounds and German lines, on
+lines this change adds) and `python tools/checklist_for_change.py`
 (the items in `Docs/change-checklist.md` this change touches). Every PR
 body ends with `Checked:` and `Not checked:` lines. After three failed
 rounds, stop and ask the owner. A miss a diff could have shown gets a
@@ -275,59 +330,67 @@ Equipment. The rule, in every addon:
 
 ## Mute All Sounds
 
-A player asked, the owner said build it (2026-11-12), in all five addons:
-one box quiets every sound every Blackthornes addon plays. "Mute All
-Sounds:" on the General page under Effects and `/farm mute [on|off]`; off unless ticked. It lives on
-the shared choices board (`UI/SharedChoices.lua`, the same file in all
-five): `SharedChoices:SetMute(on)` sets it and tells the others,
-`ns.Muted()` answers every play call, and each addon keeps it in its own
-account save as `muteSounds` and `muteSoundsAt` (never rename them). Each
-joins with a reader of those two (`Join(name, write, readMute)`), read at
-the first sound after its save loads, the newest winning, so an addon that
-was off when the box was ticked still goes quiet. Every `PlaySound` and
-`PlaySoundFile` asks `ns.Muted()` first, fallbacks too; a new sound must
-as well. Warnings still show on screen and in chat. Tested in
-`tools/test_housekit.lua`.
+`check_house_rules.py` flags a new sound that skips `ns.Muted()`. Saved as `muteSounds` and `muteSoundsAt`
+(never rename them). Details under "Mute All Sounds" in
+`Docs/claude-notes.md`.
 
 ## Writing for players
 
-Every word a player reads (labels, buttons, tooltips, Settings rows and
-their descriptions, empty lists, chat lines, slash command help) reads the
-way a friend who plays would say it: plain, warm and human. Write it at a sixth grade reading level. Short
-sentences in everyday words, contractions welcome. Say what the player
-sees or does, not how the addon works inside. No hype or sales words
-("seamlessly", "effortlessly", "now you can", "powerful"), no filler, no
-em-dashes, and no questions to the reader. The German in
-`Locale/deDE.lua` changes with the English, in the same informal "du"
-voice. Farmer's play cheers keep their "!" (drop-quality cheers, goal
-marks, streaks, "Up to #N!", "Goal done: X!"), and `About.NOTE` is the
-owner's own wording. This rule is in every addon's notes; keep them the
-same.
+Every word a player reads is plain, warm and human, at a sixth grade
+reading level: short sentences, everyday words, what the player sees or
+does. No hype, no filler, no em-dashes, no questions to the reader. deDE
+changes with the English, in the "du" voice. Farmer's play cheers keep
+their "!", and `About.NOTE` is the owner's own wording. Full wording under
+"Standing rules in full" in `Docs/claude-notes.md`.
+A hover says only what the player needs: no second sentence that
+restates the first or says why (the owner, 2026-12-03).
+Cut taglines, helper text and secondary labels. If a screen needs them
+to make sense, fix the layout. Keep a one-sentence hover where a control
+can't explain itself. This covers new and changed screens only; do not
+sweep old ones (the owner, 2026-12-04).
+
+Plain prose everywhere (the owner, 2026-11-21): notes, commits, PRs and
+replies too. Say plainly what you mean, no stock figures of speech. Short
+words. Cut every word you can, keeping the context the reader needs.
+Active voice. Everyday words or the reader's own term, not jargon or words
+made up during the work. Defaults, not hard limits. Check all prose against
+them before handing it over. Full wording under "Standing rules in full".
 
 ## The owner's standing rules (all the addons)
 
-- **Every list is dark glass** (the owner, 2026-10-12: "keep this as the
-  standard across all Blackthornes addons", after Farmer's Kills & Loot
-  panel was given the look of Tradeskills' queue). Rows or lines take
-  `glass` and `glassAlt` in turn, by place, with a 1 px `border` line
-  (alpha 0.6) under each; under the mouse `glassHover` and a gold edge,
-  only on that row; the row picked or open is `glassActive` with a bright
-  gold edge down its left. Never the older `row`/`rowAlt` bands for a
-  list, a panel's lines or cards. A gradient fades through
-  `Theme.LightGradient` or is hidden, never with SetAlpha alone (it stayed
-  lit on Forever). This rule is in every addon's notes; keep them the same.
-- **"Always check that it's clear to post."** Anything public is checked for
-  private or unexpected content first, and nothing is published or uploaded
-  without the owner's go-ahead. He tags releases himself.
-- **Changelogs come from git history,** never from asking the owner. Claude drafts
-  the CHANGELOG section in a PR; the owner merges, pulls `main`, tags and pushes.
-- **A checkout shows the real version number** (the owner,
-  2026-10-12). `ns.RELEASED_VERSION` in `Core/Init.lua` is the newest
-  `## X.Y.Z` in CHANGELOG.md, shown when the packager has not filled in the
-  TOC's `@project-version@` (he plays from a clone). The release PR that
-  writes the CHANGELOG section changes it too; `tools/check_release.py`
-  refuses a tag it does not match, and `tools/test_check_release.py` fails
-  while the two disagree. This rule is in every addon's notes.
+Short forms. The full wording of each, with dates and reasons, is under
+"Standing rules in full" in `Docs/claude-notes.md`; read a rule there
+before work that leans on it.
+
+- **Every list is dark glass:** rows take `glass` and `glassAlt` in turn
+  with a 1 px `border` line under each, `glassHover` and a gold edge under
+  the mouse, `glassActive` and a gold left edge when picked. Never
+  `row`/`rowAlt`. Gradients fade through `Theme.LightGradient` or are
+  hidden, never SetAlpha alone.
+- **Bronze Plate buttons** (the owner, 2026-12-04): every button is a dark
+  metal face in a 1 px edge with gold words; the main one is bronze. Drawn
+  by `Widgets.CreateButton` from Theme keys. See "Bronze Plate buttons
+  (2026-12-04)" in Docs/claude-notes.md.
+- **Every arrow can be put away** (the owner, 2026-11-29): the red close
+  gem cancels what the arrow tracked and takes its map marker off, and
+  taking its waypoint off TomTom (or off TomTom's arrow) does the same,
+  with or without TomTom. A newer Blackthornes arrow taking over puts an
+  arrow that has shown away for good. Never bring back an arrow the player
+  put away. By default an arrow that arrives shows "You're there" about
+  3 seconds, then puts itself away with its map marker (the owner,
+  2026-12-05); a walk list moves on to its next stop instead.
+- **No red gems on a rim's ends** (the owner, 2026-11-22): never put red
+  circles on the left and right of a window, plaque or pop-up, in any
+  addon. The red close gem (the X) and the corner gems stay.
+- **No title plate across a window's top** (the owner, 2026-12-02): the
+  house frame names a window in plain gold words inside its top left
+  corner, never on a pointed plate over the top edge.
+- **"Always check that it's clear to post."** Nothing is published or
+  uploaded without the owner's go-ahead. He tags releases himself.
+- **Changelogs come from git history,** never from asking the owner.
+- **A checkout shows the real version number:** `ns.RELEASED_VERSION` in
+  `Core/Init.lua` matches the newest `## X.Y.Z` in CHANGELOG.md; the
+  release PR changes both.
 - **Every reply that ships code says the PR is ready and whether the game
   needs `/reload` or a full restart** (a full restart when a file is added,
   removed or renamed, or the TOC changes). Merging, pulling and tagging go
@@ -335,30 +398,17 @@ same.
   GitHub Desktop.
 - **Grey (poor quality) items are priced at vendor only;** everything else is
   max(auction, vendor).
-- **CurseForge descriptions are features only:** no privacy notes and no
-  explanation of public emotes or their switches.
-- **Smooth play comes first, but never at the cost of looks** (the owner,
-  2026-10-09, after a hitch while crafting). Nothing on a timer or
-  OnUpdate rebuilds or re-places a whole list, map or set of markers when
-  only one thing moved: keep what is drawn, and redo only rows or pins
-  whose inputs changed (a per-row key, a version number). Bag, loot,
-  cast, skill and profession-list events arrive in bursts, several per
-  craft or loot: coalesce them, read only what they changed, and skip
-  work for windows that are hidden. Work over hundreds of items (recipes,
-  sources, saved spots) is spread over frames (a worker with a small
-  per-frame budget) rather than done in one frame, and shown when done.
-  Clicks and typing still answer at once. The two causes found: Farmer's
-  minimap markers gathered, sorted and re-placed every saved spot once a
-  second because the clock second was in their redraw key (now only the
-  fade moves, `MapMarkers:FadeMinimap`); and on every craft Tradeskills
-  re-read every recipe in the profession window and repriced the whole
-  craft pane in one frame (now `Recipes:NothingNewMidCraft` skips the
-  re-read mid-run and `CraftPanel:RefreshInSlices` spreads the pane over
-  frames). Visuals and usability are never traded away for speed. This
-  rule is in every addon's notes; keep them the same.
-- **The client is WoW: Forever, a retail engine** (`## Interface: 16001`,
-  modern Lua), not 1.12. Read client values inside a pcall; instances hand out
-  secret values that raise when touched.
+- **CurseForge descriptions are features only.**
+- **Smooth play comes first, but never at the cost of looks:** nothing on
+  a timer or OnUpdate rebuilds a whole list, map or set of markers when one
+  thing moved; coalesce event bursts; skip work for hidden windows; spread
+  work over hundreds of items across frames.
+- **Made for Forever** (the owner, 2026-12-02): no badge, tag, note,
+  filter or sort sets Forever's content apart as "Forever" or "Forever's
+  own". `tools/test_noforeverlabel.lua` guards player text.
+- **The client is WoW: Forever, a retail engine** (`## Interface: 16001`),
+  not 1.12. Read client values inside a pcall; instances hand out secret
+  values that raise when touched.
 
 ## Fold in fresh data at each release
 
@@ -392,6 +442,31 @@ and beasts read `Data/Data_Harvested.lua`:
 - `tools/forever_npc_names.py <save> <creaturecache.wdb>`
   (`Data/ForeverNpcNames.lua`).
 
+## Rules every job follows
+
+These hold for every job in every addon, so a brief need not repeat them
+(the owner, 2026-12-06). Keep this section the same in all five files.
+
+- **These repos are public.** Code, notes, commits and PR titles, bodies
+  and comments never name the owner, a player or a data site. Write "the
+  owner". A PR has no "Requested by" line. The only other addons named are
+  TomTom, TradeSkillMaster and Auctionator.
+- **A bug fix ships with a test that fails without the fix,** and the test
+  stays as a guard (the owner, 2026-11-27).
+- **Fix and build PRs merge once the work is done and every check passes**
+  (the owner, 2026-12-01). A PR titled "Changelog for X.Y.Z" is a release:
+  never open or merge one before the owner's word.
+- **A new screen starts as a mockup,** drawn over a real game screenshot at
+  real size, and is built on the owner's yes. New player words need his
+  yes too.
+- **UI work starts with the `blackthornes-house-look` skill.**
+- **All six languages change together:** English, Deutsch, Français,
+  Español, Русский and 简体中文.
+- **Big features start switched off.** Never change a player's settings,
+  overwrite saved data, rename a saved variable or delete an item.
+- **Commit and push each step,** so a new session can pick up from the
+  branch.
+
 ## Big files (read these in pieces)
 
 Reading a huge file whole fills the context and the thread dies. Sizes are
@@ -417,14 +492,14 @@ Code over 1500 lines:
 - `Logic/Harvest.lua` 2345 lines, 92 KB: drop records.
 - `UI/Main.lua` 2119 lines, 79 KB: main window and its tabs.
 - `UI/Goals.lua` 2100 lines, 79 KB: goals panel.
-- `UI/Settings.lua` 1944 lines, 86 KB: Settings pages.
+- `UI/Settings.lua` about 1320 lines: saved keys, Set Default, window sizes, slash commands and Farmer's pages in the one Settings window.
 - `Logic/Tracker.lua` 1824 lines, 72 KB: kill tally.
 - `UI/TrackerFX.lua` 1830 lines, 68 KB: panel effects.
 - `UI/Grinding.lua` 1743 lines, 71 KB: Grind tab.
 
-Over 800 lines or 30 KB, same rule: `UI/Rankings.lua`, `UI/Stats.lua`, `UI/XPBar.lua`, `UI/NodeSparkle.lua`, `UI/WhatsNew.lua`, `UI/MapMarkers.lua`, `UI/SharedWindow.lua`, `UI/LootTable.lua`, `UI/Heat.lua`, `UI/SettingsPages.lua`, `UI/FishingBar.lua`, `Logic/Share.lua`, `Logic/Arrow.lua`, `Logic/Search.lua`, `Logic/Gathering.lua`, `Logic/Stats.lua`, `Logic/Travel.lua`, `Logic/Value.lua`, `Logic/Fishing.lua`, `CHANGELOG.md` (1169 lines).
+Over 800 lines or 30 KB, same rule: `UI/Rankings.lua`, `UI/Stats.lua`, `UI/XPBar.lua`, `UI/NodeSparkle.lua`, `UI/WhatsNew.lua`, `UI/MapMarkers.lua`, `UI/SharedWindow.lua`, `UI/LootTable.lua`, `UI/Heat.lua`, `UI/FishingBar.lua`, `Logic/Share.lua`, `Logic/Arrow.lua`, `Logic/Search.lua`, `Logic/Gathering.lua`, `Logic/Stats.lua`, `Logic/Travel.lua`, `Logic/Value.lua`, `Logic/Fishing.lua`, `CHANGELOG.md` (1169 lines).
 
-The same file lives in several addons: `UI/SharedWindow.lua`, `UI/WhatsNew.lua`, `UI/SettingsPages.lua`, `Logic/Travel.lua`. A fix to one belongs in all.
+The same file lives in several addons: `Logic/Polestar.lua` (FILE_VERSION 1, the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (FILE_VERSION 4, see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets). A fix to one belongs in all.
 
 ## Window spots
 

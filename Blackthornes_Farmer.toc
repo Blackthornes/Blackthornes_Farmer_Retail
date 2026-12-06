@@ -52,6 +52,7 @@ Logic\SessionTimer.lua
 Logic\Session.lua
 Logic\XP.lua
 Logic\Stats.lua
+Logic\KillTime.lua
 Logic\KillGoal.lua
 Logic\Moments.lua
 Logic\Butler.lua
@@ -88,9 +89,9 @@ UI\Notice.lua
 UI\SharedChoices.lua
 UI\About.lua
 UI\WhatsNew.lua
-UI\SettingsPages.lua
 UI\SharedMinimap.lua
 UI\SharedWindow.lua
+UI\OneSettings.lua
 UI\Main.lua
 UI\Export.lua
 UI\Import.lua

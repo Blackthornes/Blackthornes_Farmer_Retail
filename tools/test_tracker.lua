@@ -20,6 +20,8 @@ ns.TrackerUI:OnEnable()
 local function Line(left)
     for index, line in ipairs(ns.TrackerUI.shown or {}) do
         if line.left == left then return line, index end
+        -- A countdown sits on its bar's hover (2026-12-04).
+        if line.tip == left then return line, index end
     end
 end
 
@@ -153,15 +155,16 @@ suite.check("one mark passed at 6 of 20", boarBar and boarBar.milestone == 1,
     boarBar and boarBar.milestone)
 suite.check("not yet the last stretch", boarBar and not boarBar.final)
 suite.check("the band itself has no thin bar now", boarLine and boarLine.bar == nil)
-suite.check("the countdown comes straight after the bar",
-    UI.shown[boarBandAt + 2] and UI.shown[boarBandAt + 2].left == "14 more kills for drop rates",
-    UI.shown[boarBandAt + 2] and UI.shown[boarBandAt + 2].left)
+suite.check("the countdown is on the bar's hover",
+    boarBar and boarBar.tip == "14 more kills for drop rates", boarBar and boarBar.tip)
+suite.check("not a line of its own under the bar",
+    not (UI.shown[boarBandAt + 2] and UI.shown[boarBandAt + 2].left == "14 more kills for drop rates"))
 
 local barRow = UI.lines[boarBandAt + 1]
 suite.check("the bar row shows its bar", barRow and barRow.progress.track:IsShown())
 suite.check("and the row above it does not", not UI.lines[boarBandAt].progress.track:IsShown())
 
-local session = Line("THIS SESSION")
+local session = Line("This Session")
 suite.check("the session heading totals kills",
     session and session.right == "6 kills", session and session.right)
 
@@ -268,9 +271,8 @@ local wolfBar = UI.shown[wolfBandAt + 1]
 suite.check("at 19 of 20 the bar is in its last stretch",
     wolfBar and wolfBar.style == "progress" and wolfBar.final == true)
 suite.check("with every mark passed", wolfBar and wolfBar.milestone == 3)
-suite.check("and the countdown says so in green",
-    UI.shown[wolfBandAt + 2].left == "1 more kill for drop rates!"
-    and UI.shown[wolfBandAt + 2].leftColor == "good", UI.shown[wolfBandAt + 2].left)
+suite.check("and the countdown on its hover says so in green",
+    wolfBar.tip == "1 more kill for drop rates!" and wolfBar.tipColor == "good", wolfBar.tip)
 
 ns.HandleSlash("report on")
 mark = #env.chat
@@ -649,5 +651,66 @@ suite.check("a panel saved from its centre is pinned by its top where it sits",
     point[1] == "TOPLEFT" and point[4] == 40 and point[5] == 650, point[1])
 suite.check("and saved that way", ns.db.trackerPoint == "TOPLEFT" and ns.db.trackerY == 650,
     ns.db.trackerPoint)
+
+-- Grow Upward: off by default; on, the bottom edge stays put as the panel
+-- grows, so the top moves (a player asked, 2026-11-30).
+do
+    local ui = ns.TrackerUI
+    local frame = ui.frame
+    suite.check("grow upward is off by default", ns.db.trackerGrowUp ~= true)
+
+    local height, left = 100, 40
+    frame.GetBottom = function() return 500 end
+    frame.GetLeft = function() return left end
+    frame.GetHeight = function() return height end
+    frame.GetTop = function() return 600 end
+    ui:SetGrowUp(true)
+    suite.check("the bottom is saved", ns.db.trackerBottom == 500, tostring(ns.db.trackerBottom))
+
+    height = 250
+    ui:KeepBottom()
+    suite.check("taller, the top rises and the bottom stays",
+        frame._point[1] == "TOPLEFT" and frame._point[5] == 750, tostring(frame._point[5]))
+
+    height = 120
+    ui:KeepBottom()
+    suite.check("shorter, the top drops", frame._point[5] == 620, tostring(frame._point[5]))
+
+    ui:SetGrowUp(false)
+    ns.db.trackerBottom = 500
+    height = 250
+    ui:KeepBottom()
+    suite.check("off, the top is left alone", frame._point[5] ~= 750, tostring(frame._point[5]))
+
+    -- Window Locations: Set Default with Grow Upward on (bug pass,
+    -- 2026-12-01): the old bottom edge was kept, so the panel went back to
+    -- its old height on screen and not to where it started.
+    -- The frame answers from where it was last put, as the game's does
+    -- (a 768 high screen).
+    local function Top()
+        local p = frame._point
+        return p[3] == "BOTTOMLEFT" and p[5] or 768 + p[5]
+    end
+    frame.GetLeft = function() return frame._point[4] end
+    frame.GetTop = Top
+    frame.GetBottom = function() return Top() - height end
+    ui:SetGrowUp(true)
+    height = 250
+    ui:KeepBottom()
+    ns.SettingsUI:ResetPositions()
+    suite.check("put back with Grow Upward on, it goes where it started",
+        frame:GetLeft() == 8 and frame:GetTop() == 768 - 190, tostring(frame:GetLeft()), tostring(frame:GetTop()))
+    ui:SetGrowUp(true)
+    ui:KeepBottom()
+    ns.SettingsUI:ResetTrackerSpot()
+    suite.check("and with Kills & Loot's own Set Default",
+        frame:GetLeft() == 8 and frame:GetTop() == 768 - 190, tostring(frame:GetTop()))
+    -- From there it grows up from its new bottom edge (768 - 190 - 250).
+    ui:KeepBottom()
+    height = 400
+    ui:KeepBottom()
+    suite.check("then it grows up from the new spot", frame:GetTop() == 328 + 400, tostring(frame:GetTop()))
+    ui:SetGrowUp(false)
+end
 
 suite.done()

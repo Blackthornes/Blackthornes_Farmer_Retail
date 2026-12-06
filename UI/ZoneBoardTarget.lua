@@ -73,6 +73,15 @@ end
 
 local function UI() return ns.ZoneBoardUI end
 
+--- The window a row belongs to: the Zone Board, or another list that
+--- handed itself in through Watch (the Level Up view and its mini panel,
+--- 2026-12-05). A host has `frame`, and may have Pick(name), Go(),
+--- RowMenu(data), Stripe(row), RowPlace(row) and Wheel(delta).
+local function Host(row)
+    local host = type(row) == "table" and rawget(row, "targetHost")
+    return host or UI()
+end
+
 --------------------------------------------------------------------------------
 -- Settings (account wide; never rename the keys)
 --------------------------------------------------------------------------------
@@ -333,12 +342,12 @@ function ZoneTarget:OnClicked(mouse, down)
     local row = self.row
     local data = row and row.data
     if not data then return end
-    local board = UI()
+    local board = Host(row)
     if mouse == "RightButton" then
-        if board then board:RowMenu(data) end
+        if board and board.RowMenu then board:RowMenu(data) end
         return
     end
-    if board then board:Pick(data.name) end
+    if board and board.Pick then board:Pick(data.name) end
     -- "type1" answers only a plain left click: with Shift, Ctrl or Alt held
     -- no macro ran, so there is nothing to report.
     local mod = rawget(_G, "IsModifierKeyDown")
@@ -355,10 +364,10 @@ end
 function ZoneTarget:OnDoubleClicked()
     local row = self.row
     local data = row and row.data
-    local board = UI()
+    local board = Host(row)
     if data and board then
-        board:Pick(data.name)
-        board:Go()
+        if board.Pick then board:Pick(data.name) end
+        if board.Go then board:Go() end
     end
 end
 
@@ -369,15 +378,66 @@ end
 local function Hover(row, on)
     if not row then return end
     row.hover = on or nil
-    local board = UI()
+    local board = Host(row)
     if board and board.Stripe then board.Stripe(row) end
+end
+
+-- How often the hover checks that the mouse is still on the button.
+ZoneTarget.TIP_CHECK = 0.1
+
+--- Whether the mouse is on the button now. Unreadable counts as on.
+function ZoneTarget:MouseOnButton()
+    local button = self.button
+    if not (button and button:IsShown()) then return false end
+    local over = button.IsMouseOver
+    if type(over) ~= "function" then return true end
+    local ok, value = pcall(over, button)
+    if not ok then return true end
+    return value and true or false
+end
+
+--- Takes our hover off: the tooltip, if it is still ours, and the row's
+--- hover look. Fine in a fight (neither is a secure frame).
+function ZoneTarget:HideTip()
+    local row = self.tipRow
+    self.tipRow = nil
+    if self.watch then self.watch:SetScript("OnUpdate", nil) end
+    if row then Hover(row, false) end
+    local tip = rawget(_G, "GameTooltip")
+    if not tip then return end
+    local owner = type(tip.GetOwner) == "function" and select(2, pcall(tip.GetOwner, tip)) or nil
+    if owner == nil or owner == self.button then tip:Hide() end
+end
+
+--- While the hover is up, check a few times a second that the mouse is
+--- still on the button. In game the button can be hidden or moved with the
+--- mouse on it (a fight starting, the list redrawing), and then no OnLeave
+--- comes, so the tooltip stayed up (2026-12-06).
+function ZoneTarget:WatchTip()
+    if not self.watch then
+        local fn = rawget(_G, "CreateFrame")
+        if type(fn) ~= "function" then return end
+        self.watch = fn("Frame")
+    end
+    local since = 0
+    self.watch:SetScript("OnUpdate", function(_, elapsed)
+        since = since + (elapsed or 0)
+        if since < ZoneTarget.TIP_CHECK then return end
+        since = 0
+        if not ZoneTarget:MouseOnButton() then ZoneTarget:HideTip() end
+    end)
 end
 
 function ZoneTarget:ShowTip()
     local tip, button, row = rawget(_G, "GameTooltip"), self.button, self.row
     if not (tip and button and row and row.data) then return end
+    self.tipRow = row
+    self:WatchTip()
     tip:SetOwner(button, "ANCHOR_RIGHT")
     tip:AddLine(row.data.name, 1, 1, 1)
+    local board = Host(row)
+    local place = board and board.RowPlace and board.RowPlace(row)
+    if place then tip:AddLine(place, ns.Theme.Unpack("muted")) end
     tip:AddLine(L["Click to target it."], 1, 1, 1, true)
     tip:AddLine(L["Double-click to go there. Right-click for more."], 1, 0.82, 0, true)
     tip:Show()
@@ -401,13 +461,13 @@ function ZoneTarget:MakeButton()
     end)
     button:SetScript("OnLeave", function()
         Hover(ZoneTarget.row, false)
-        local tip = rawget(_G, "GameTooltip")
-        if tip then tip:Hide() end
+        ZoneTarget:HideTip()
         ZoneTarget:Disarm()
     end)
     pcall(button.EnableMouseWheel, button, true)
     button:SetScript("OnMouseWheel", function(_, delta)
-        local board = UI()
+        local board = Host(ZoneTarget.row)
+        if board and board.Wheel then board.Wheel(delta) return end
         local frame = board and board.frame
         local wheel = frame and frame:GetScript("OnMouseWheel")
         if wheel then wheel(frame, delta) end
@@ -441,7 +501,7 @@ end
 function ZoneTarget:Ready(row)
     if not (row and row.data and row:IsShown()) then return false end
     if not self.IsOn() or Fighting() then return false end
-    local board = UI()
+    local board = Host(row)
     local frame = board and board.frame
     if not (frame and frame:IsShown()) then return false end
     if ns.FoldWindow and ns.FoldWindow.IsFolded and ns.FoldWindow:IsFolded(frame) then return false end
@@ -462,6 +522,7 @@ end
 
 --- Put the button away (never in a fight; it was put away as it began).
 function ZoneTarget:Disarm()
+    self:HideTip()
     if Fighting() then return false end
     if self.button then self.button:Hide() end
     self.row, self.name = nil, nil
@@ -473,8 +534,11 @@ end
 function ZoneTarget:Follow()
     local button, row = self.button, self.row
     if not (button and button:IsShown() and row) then return end
-    if not self:Ready(row) then self:Disarm(); return end
-    if row.data.name ~= self.name then self:SetMacro(row.data.name) end
+    if not self:Ready(row) or row.data.away then self:Disarm(); return end
+    if row.data.name ~= self.name then
+        self:SetMacro(row.data.name)
+        if self.tipRow then self:ShowTip() end
+    end
     self:Place(row)
 end
 
@@ -482,8 +546,12 @@ end
 -- Hooks into the board
 --------------------------------------------------------------------------------
 
---- Called by the board for each row it makes.
-function ZoneTarget:Watch(row)
+--- Called by the board for each row it makes. Another window hands itself
+--- in as `host`; `armOnly` leaves the OnEnter to the caller, who calls Arm
+--- itself (a row list that sets its own OnEnter after the row is made).
+function ZoneTarget:Watch(row, host, armOnly)
+    if host then row.targetHost = host end
+    if armOnly then return end
     row:HookScript("OnEnter", function(self) ZoneTarget:Arm(self) end)
 end
 

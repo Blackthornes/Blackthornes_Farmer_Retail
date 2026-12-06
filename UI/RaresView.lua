@@ -8,6 +8,12 @@
 -- The rares of your zone are listed, near your level first; a zone with
 -- none lists every one. Chests are nearest first. No drop rates.
 --
+-- With Mob Faces on (UI/MobFaces.lua; the owner said build it,
+-- 2026-12-01), a rare's row shows its round moving face in the icon's
+-- place, as the Zone Board does. One model per row, reused as the list
+-- scrolls; faces still waiting on the client ask again once a second
+-- while the view shows, and nothing runs while it is hidden.
+--
 -- Drawn over the Grind tab's list the way UI/GatherRoute.lua is, and only
 -- while the view shows; the rows are filled again only when the list or
 -- your log moved (a key per draw).
@@ -27,6 +33,8 @@ RaresView.ICON = 22
 RaresView.LEVEL_W = 58
 RaresView.SEEN_W = 120
 RaresView.BUTTON_GAP = 8
+RaresView.FACE_X = 6        -- the face's left edge in a row
+RaresView.LOOK = 1          -- seconds between looks for waiting faces
 
 RaresView.ICONS = {
     rare = [[Interface\TargetingFrame\UI-TargetingFrame-Skull]],
@@ -47,17 +55,14 @@ local function Rares() return ns.Rares end
 -- Words
 --------------------------------------------------------------------------------
 
---- The line on top.
+--- The line on top: the zone's name alone where you are (2026-12-04); the
+--- list's order speaks for itself.
 function RaresView.HeadText(kind, zone, level, here)
     local shown = zone and ns.Spots.Show(zone) or nil
+    if here and shown then return shown end
     if kind == "treasure" then
-        if here then return L.Format("%s. Treasures nearest you first.", shown) end
         if shown then return L.Format("No treasures known in %s. Every treasure we know, by zone.", shown) end
         return L["Every treasure we know, by zone."]
-    end
-    if here then
-        if level then return L.Format("%s, your level %d. Rares near your level first.", shown, level) end
-        return L.Format("%s. Rares near your level first.", shown)
     end
     if shown then return L.Format("No rares known in %s. Rares near your level first.", shown) end
     return L["Rares near your level first."]
@@ -140,7 +145,6 @@ function RaresView:Build(panel)
         return label
     end
     self.nameHeading = Heading()
-    self.nameHeading:SetPoint("LEFT", 10 + self.ICON + 8, 0)
     self.levelHeading = Heading("CENTER")
     self.levelHeading:SetWidth(self.LEVEL_W)
     self.seenHeading = Heading()
@@ -174,6 +178,15 @@ function RaresView:Build(panel)
     empty:Hide()
     self.empty = empty
 
+    -- Faces still waiting on the client ask again, only while shown.
+    local since = 0
+    frame:SetScript("OnUpdate", function(_, elapsed)
+        since = since + (elapsed or 0)
+        if since < RaresView.LOOK then return end
+        since = 0
+        RaresView:LookAgain()
+    end)
+
     -- A kill, a sighting or a chest opened moves a row's LAST SEEN.
     Rares().onChange = function()
         if RaresView.frame and RaresView.frame:IsShown() then
@@ -190,8 +203,40 @@ function RaresView:ShowWay(entry)
     if self.list then self.list:Refresh() end
 end
 
---- Place the level and seen headings over the rows' columns.
+--- Mob Faces on for this view: rares only, never chests.
+function RaresView:FacesOn()
+    return self.kind == "rare" and ns.MobFaces ~= nil and ns.MobFaces.IsOn()
+end
+
+--- Where a row's name starts: right of the face, else of the icon.
+function RaresView:NameLeft(faced)
+    if faced then return self.FACE_X + ns.MobFaces.SIZE + 6 end
+    return 10 + self.ICON + 8
+end
+
+--- Place and fill a row's face; true when it shows.
+function RaresView:Face(row, entry)
+    local faces = ns.MobFaces
+    if not faces then return false end
+    local name = self:FacesOn() and entry.kind == "rare" and entry.name or nil
+    if name and entry.id then faces:Note(name, entry.id) end
+    local face = faces:Fill(row, name)
+    if not face:IsShown() then return false end
+    face:ClearAllPoints()
+    face:SetPoint("LEFT", self.FACE_X, 0)
+    return true
+end
+
+--- The once a second look: faces still waiting ask the client again.
+function RaresView:LookAgain()
+    if not (self:FacesOn() and self.list and self.frame and self.frame:IsShown()) then return end
+    ns.MobFaces:Tick(self.list.rows, self.frame)
+end
+
+--- Place the name, level and seen headings over the rows' columns.
 function RaresView:PlaceHeadings()
+    self.nameHeading:ClearAllPoints()
+    self.nameHeading:SetPoint("LEFT", self:NameLeft(self:FacesOn()), 0)
     local right = self.buttonW + self.BUTTON_GAP + 22
     self.seenHeading:ClearAllPoints()
     self.seenHeading:SetPoint("RIGHT", self.headings, "RIGHT", -right, 0)
@@ -226,15 +271,22 @@ function RaresView:CreateRow(row)
     row.level:SetPoint("RIGHT", row.seen, "LEFT", -6, 0)
 
     row.name = Theme.CreateLabel(row, "small", "text")
-    row.name:SetPoint("TOPLEFT", 10 + self.ICON + 8, -4)
-    row.name:SetPoint("RIGHT", row.level, "LEFT", -6, 0)
     row.name:SetHeight(14)
+    self:PlaceName(row, false)
 
+    -- Where it is and what it drops are on the row's hover, not a second
+    -- line under the name (2026-12-04).
     row.sub = Theme.CreateLabel(row, "tiny", "muted")
-    row.sub:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-    row.sub:SetPoint("RIGHT", row.level, "LEFT", -6, 0)
-    row.sub:SetHeight(14)
-    if row.sub.SetWordWrap then row.sub:SetWordWrap(false) end
+    row.sub:Hide()
+end
+
+--- The name sits right of the face or the icon; the line under follows it.
+function RaresView:PlaceName(row, faced)
+    if row.faced == faced then return end
+    row.faced, row.nameLeft = faced, self:NameLeft(faced)
+    row.name:ClearAllPoints()
+    row.name:SetPoint("LEFT", row, "LEFT", row.nameLeft, 0)
+    row.name:SetPoint("RIGHT", row.level, "LEFT", -6, 0)
 end
 
 function RaresView:FillRow(row, entry)
@@ -243,6 +295,9 @@ function RaresView:FillRow(row, entry)
     row.active:SetShown(followed)
     if followed then row.stripe:SetColorTexture(Theme.Unpack("glassActive")) end
     row.icon:SetTexture(self.ICONS[entry.kind])
+    local faced = self:Face(row, entry)
+    row.icon:SetShown(not faced)
+    self:PlaceName(row, faced)
     row.name:SetText(Rares().Name(entry))
     row.sub:SetText(RaresView.SubText(entry, self.zone))
     row.level:SetText(RaresView.LevelText(entry))
@@ -268,7 +323,7 @@ function RaresView:Toggle(grinding, layout)
     self.kind = layout == "treasures" and "treasure" or (on and "rare" or nil)
     if grinding and (on or wasOn) then
         -- The Gather Route covers the list too: leave it hidden for it.
-        local listOn = not on and not grinding.routeShown
+        local listOn = not on and not grinding.routeShown and not grinding.levelUpShown
         for _, piece in ipairs({ grinding.list, grinding.rule }) do
             if type(piece) == "table" and piece.SetShown then piece:SetShown(listOn) end
         end
@@ -310,12 +365,8 @@ function RaresView:Update()
     self.empty:SetShown(#list == 0)
     self.empty:SetText(#list == 0 and L["Nothing known yet."] or "")
 
-    if self.kind == "treasure" then
-        self.footer = L["Tick Treasures on the Map in Settings to see them on your world map."]
-    else
-        self.footer = L["Tick Rares on the Map in Settings to see them on your world map."]
-    end
-    if Rares().PinsOn(self.kind) then self.footer = "" end
+    -- No footer (2026-12-04): Rares on the Map stays in Settings.
+    self.footer = ""
     return self.footer
 end
 

@@ -151,7 +151,7 @@ function ns.KeepCheck(name, fn, ...)
             version = ns.VERSION,
             lines = lines,
         }
-        ns.Print(L["Saved for Claude, /reload to write it."])
+        ns.Print(L["Saved. /reload to write it."])
     end
     if not ok then error(err, 0) end
 end
@@ -440,6 +440,7 @@ local DEFAULTS = {
     xpBarSeeThrough = 0,
     routeWindowSeeThrough = 0,
     zoneBoardSeeThrough = 0,
+    levelUpMiniSeeThrough = 0,
     zoneHuntSeeThrough = 0,
     -- No longer read: the milestone emote went (2026-10-13). Kept so a
     -- saved value is never dropped.
@@ -449,6 +450,7 @@ local DEFAULTS = {
     trackerY = -190,
     -- In a party or raid, step aside from the group frames.
     trackerDodgeGroup = true,
+    trackerGrowUp = false,
 
     -- Markers where herbs and ore were gathered, on the world map and the
     -- minimap. Each can be turned off on its own.
@@ -494,6 +496,9 @@ local DEFAULTS = {
     -- The three drops worth most a kill under that count (the owner asked
     -- 2026-10-14). Never rename it.
     killTooltipDrops = true,
+    -- How long this character takes to kill a mob, on its tooltip
+    -- (Logic/KillTime.lua; the owner said build it 2026-12-03). Never rename it.
+    killTimeTooltip = true,
     questMobCount = true,
     questMobCountSide = "right",
     questMobCountMine = false,       -- only your own quests, not the group's

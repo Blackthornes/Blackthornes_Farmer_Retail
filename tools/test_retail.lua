@@ -48,6 +48,29 @@ local ok, err = pcall(function()
 end)
 suite.check("it loads and logs in", ok, err)
 
+-- Sixth catch-up (Forever 1.46.0): no Polestar hand-off or Grind to 60, and
+-- the one Settings window shows no row for a feature Retail leaves out.
+suite.check("no Polestar hand-off", ns.Polestar == nil and ns.PolestarGoals == nil)
+suite.check("no Grind to 60", ns.LevelUp == nil and ns.LevelUpUI == nil and ns.LevelUpMini == nil)
+local leftOutRows = { "Lead Me There:", "Use Teleports:", "Walk Around Danger:", "Trail on Minimap:",
+    "Lead Me to My Body:", "Rare Seen:", "Rare Pins:", "Treasure Pins:", "Fishing Buttons:",
+    "One Key Fishing:", "Fishing Panel:", "Grind to 60 Tab:", "Move On Alert:", "Grind to 60",
+    "Arrow:" }
+local pages = {}
+for _, key in ipairs({ "visual", "panels", "arrows", "tooltips", "sounds", "sharing", "whatsnew", "about" }) do
+    pages[#pages + 1] = { "all", key }
+end
+for _, page in ipairs(ns.SettingsUI.ONE_PAGES) do pages[#pages + 1] = { "farmer", page.key } end
+for _, page in ipairs(pages) do
+    local built, rows = pcall(env.SettingsRows, ns, page[1], page[2])
+    suite.check("Settings page " .. page[1] .. "/" .. page[2] .. " draws", built, rows)
+    if built then
+        for _, label in ipairs(leftOutRows) do
+            suite.check(page[2] .. " has no " .. label .. " row", rows[label] == nil)
+        end
+    end
+end
+
 local found, results = pcall(function() return ns.Search:Run("copper ore") end)
 suite.check("a search answers without shipped data", found, results)
 

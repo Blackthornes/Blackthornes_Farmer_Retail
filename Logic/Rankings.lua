@@ -44,13 +44,16 @@ function Rankings:Spot(mobName)
     local byName = ns.DB:ByName()
     local kept = self.spots
     if not kept or kept.from ~= byName then
-        kept = { from = byName, spot = {} }
+        kept = { from = byName, spot = {}, at = {} }
         self.spots = kept
     end
+    -- A row added or taken out under this name (the guild's drops) works
+    -- only this mob out again.
+    local moved = ns.DB.rowsMoved and ns.DB:RowsMoved((ns.Tracker.SplitKey(mobName))) or 0
     local found = kept.spot[mobName]
-    if found == nil then
+    if found == nil or kept.at[mobName] ~= moved then
         found = self:SpotNow(mobName, byName) or false
-        kept.spot[mobName] = found
+        kept.spot[mobName], kept.at[mobName] = found, moved
     end
     return found or nil
 end
@@ -188,6 +191,32 @@ function Rankings:NearYou(entry, level)
     local low, high = entry.minLevel, entry.maxLevel or entry.minLevel
     if not low then return false end
     return high >= level - self.NEAR_BELOW and low <= level + self.NEAR_ABOVE
+end
+
+--------------------------------------------------------------------------------
+-- My data only
+--------------------------------------------------------------------------------
+
+-- The owner said build it (2026-12-03, from a mockup): a tick box on
+-- Rankings that counts only the kills the player made. Kills pasted in
+-- from a friend are left out of each mob before the MIN_KILLS check and the
+-- worth (Tracker:MineOnly); a mob that falls under MIN_KILLS goes to the
+-- list of mobs not ranked yet. Estimates and World Drops are unchanged.
+-- Off unless ticked, kept in `rankingsMineOnly` (account wide, never
+-- rename it). Only the tab's board follows it, as with Near my level.
+function Rankings.MineOnly()
+    return ns.db ~= nil and ns.db.rankingsMineOnly == true
+end
+
+function Rankings:SetMineOnly(on)
+    if not ns.db then return end
+    on = on and true or false
+    if (ns.db.rankingsMineOnly == true) == on then return end
+    ns.db.rankingsMineOnly = on
+    -- Rankings:Entry follows the tick wherever it is asked, so the rank-up
+    -- order (the cards' ranks, the pop-up) is laid out again too.
+    self.outsideVersion = self.outsideVersion + 1
+    if ns.RankingsUI then ns.RankingsUI:Refresh() end
 end
 
 --------------------------------------------------------------------------------
@@ -458,6 +487,10 @@ end
 
 --- One entry for a mob, or nil when it is on no list.
 function Rankings:Entry(mobName)
+    local Tracker = ns.Tracker
+    if self.MineOnly() and Tracker and Tracker.MineOnly and not Tracker.mineOnly then
+        return Tracker:MineOnly(self.Entry, self, mobName)
+    end
     local value, details = ns.Value:ForMob(mobName)
     local excludeFrom = self.EXCLUDE_FROM[self.Exclude()]
     if value and excludeFrom then value, details = self.WithoutQuality(value, details, excludeFrom) end
@@ -611,6 +644,9 @@ function Rankings:BuildSoon(done, each)
         at = 1,
         board = { measured = {}, estimate = {}, pending = {} },
         level = self.NearLevel() and self.PlayerLevel() or nil,
+        -- Each item's price, kept for the whole build: the slices share it.
+        units = {},
+        worth = {},
     }
     self.job = job
     local sliced = type(after) == "function"
@@ -637,10 +673,17 @@ function Rankings:BuildSoon(done, each)
     local function Step()
         if self.job ~= job then return end
 
-        -- Each slice is a pass of its own (Value:BeginPass): an item is
-        -- priced once a slice, and no pass is left open between frames.
+        -- Each slice is a pass of its own (Value:BeginPass), so no pass is
+        -- left open between frames. The prices it learns are the build's,
+        -- handed to the next slice: an item is priced once a build, not
+        -- once a slice. With small slices Linen Cloth was priced again
+        -- every frame, and the board took seconds to come in (2026-12-05).
         local Value = ns.Value
         local mine = Value and Value.BeginPass and Value:BeginPass()
+        if mine and type(Value.pass) == "table" then
+            Value.pass.units = job.units
+            Value.pass.worth = job.worth
+        end
         local ok, err = pcall(Slice)
         if mine then Value:EndPass() end
         if not ok then

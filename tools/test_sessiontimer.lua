@@ -148,7 +148,7 @@ ns.RecapUI.Show = function(_, summary, title) shown = { summary = summary, title
 local stopped, summary = T:Stop()
 suite.check("Stop ends the run", stopped == true and T.state == "ready")
 suite.check("Stop shows Your Run with the time paused",
-    shown and shown.title == "YOUR RUN" and shown.summary.paused > 0)
+    shown and shown.title == "Your Run:" and shown.summary.paused > 0)
 suite.check("Stop on ready does nothing", T:Stop() == false)
 ns.RecapUI.Show = oldShow
 
@@ -172,12 +172,11 @@ command.fn("off")
 suite.check("/farm timer off", not T.On())
 
 -- Settings.
-ns.SettingsUI:Show()
-local controls = ns.SettingsUI.controls
-suite.check("Settings has the Session Timer box, unticked",
-    controls.sessionTimer ~= nil and not controls.sessionTimer:GetChecked())
-suite.check("Settings has Pause When Away, ticked",
-    controls.sessionTimerAutoPause ~= nil and controls.sessionTimerAutoPause:GetChecked())
+local timerSwitch = env.SettingsControl(ns, "farmer", "tally", "Session Timer:")
+local pauseSwitch = env.SettingsControl(ns, "farmer", "tally", "Pause When Away:")
+suite.check("Settings has the Session Timer switch, off", timerSwitch ~= nil and not timerSwitch:GetChecked())
+suite.check("Settings has Pause When Away, on", pauseSwitch ~= nil and pauseSwitch:GetChecked())
+ns.SettingsUI:Hide()
 
 -- In PvP the client hands back a secret answer for "on a flight?" and
 -- "away?" (reported 2026-11-17: SessionTimer.lua:252 "attempt to compare

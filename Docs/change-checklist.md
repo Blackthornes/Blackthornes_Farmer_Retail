@@ -29,6 +29,17 @@ Check: Nothing places the window while it is dragged, a spot is saved only
 Why: The one window snapped back under the cursor mid-drag (2026-11-16),
   with every test green.
 
+## The one window's size or place
+Files: ^tools/test_windowonscreen\.lua$
+Lines: SharedWindow\.(Fit|Room|Reach|KeepOnScreen|Settle)|one:SetHeight|one:SetWidth|OnSizeChanged
+Check: All of the one window stays on screen: its height is capped to
+  `SharedWindow.Room` and `KeepOnScreen` moves it up when its bottom would
+  leave the screen. Keep the `OnSizeChanged` hook and the move in `Fit`;
+  `tools/test_windowonscreen.lua` must pass.
+Why: The window hung off the bottom four times (last 2026-12-01). Each
+  fix capped only the height, so a low saved top, or an addon that grew it
+  without asking, ran it off the screen again.
+
 ## A saved key
 Lines: muteSounds|muteSoundsAt|windowSpots|oneWindowDockSpots|formerCharacters|retiredInto|SavedVariables
 Check: Never rename or drop a saved key. Old saves must still load: read the
@@ -150,3 +161,72 @@ Check: Days on the calendar are stepped from `Util.Noon(at)`, never from the
 Why: A saved farm run yesterday morning read "2 days ago" at night, the Stats
   days counted one day twice the night the clocks went back, and Near my
   level kept the old band after a level up (2026-11-26).
+
+## Our frames on nameplates
+Lines: GetNamePlateForUnit|NAME_PLATE_UNIT_ADDED
+Check: In a fight a plate's edges are secret and the game can refuse a
+  SetPoint without a word. The frame stands on one point that each move
+  replaces, never ClearAllPoints; check GetNumPoints after placing, keep
+  a placed frame where it is in a fight, and try a refused spot again on
+  PLAYER_REGEN_ENABLED. Hiding keeps the spot.
+Why: The quest count (1.9.2) and later the kill count (2026-11-30) went
+  missing over plates that showed up mid-fight, most of all in a group.
+
+## Patterns over the client's words
+Lines: %a|%w|%l|%u
+Check: Lua's letter classes know A to Z only. A word the client gives
+  (a coin, a skill, a zone) in Russian or Chinese has none of those
+  letters and may have no space beside it. Match it as plain text.
+Why: Coin words read with `%a+` after a space were never read on Russian
+  and Chinese clients, so a group's coin share never counted (2026-12-01).
+
+## A kept list and what makes it stale
+Lines: CountCorpses|Harvest.changes|DB.changes|CountSources
+Check: A list kept until a number moves is laid out again each time it
+  does. A number every kill moves (corpses, harvest changes) or every row
+  added moves (DB.changes) must not stand over work that walks the whole
+  data in one frame: lay it out over frames (Grinding:MobsSoon,
+  DB:ByNameSoon), put the one change in (the index by name), or let a list
+  a few kills old stand in (Grinding:Kept). Time it against a save with a
+  thousand mobs, not the fake game's empty one.
+Why: With the Zone Board on, a new zone after any kill laid 33,000 rows
+  out in one frame (110 to 145 ms), and the guild's drops arriving laid the
+  index by name out again (35 to 42 ms) (2026-12-01).
+
+## A hover color on the HIGHLIGHT layer
+Lines: CreateTexture\([^)]*"HIGHLIGHT"
+Check: The game draws HIGHLIGHT above every layer, labels too. A solid
+  color there (`glassHover` and the like, alpha 1) hides the words under the
+  mouse. Put the hover light on BACKGROUND (sublevel 1) and show it on
+  OnEnter, hide it on OnLeave; keep HIGHLIGHT for faint glows or ADD blends.
+Why: The Fishing window's Caught and Gold an Hour strip went blank under the
+  mouse (2026-12-03). Guarded by `tools/test_fishinghover.lua`.
+
+## Work that runs on every kill or loot
+Lines: TrackerUI:Refresh|ui\.Refresh, ui\)|:Needs\(|TextWidth\(|OnLootWindow\(|"CHAT_MSG_LOOT"|"LOOT_CLOSED"
+Check: A redraw after a kill works out only what the kill changed. Nothing
+  measures, prices or looks up every line of the session again, and the
+  panel is not drawn a second time for the same kill. Count it in a test
+  (`TrackerUI.linesMeasured`, `Theme.measuredTexts`, `DB.hiddenLooks`).
+Why: Each kill drew the Kills & Loot panel twice and measured every line
+  of the session, about 9,200 calls to the game a kill late in a session
+  (2026-12-05). Guarded by `tools/test_loothitches.lua`.
+
+## A kept number and what it hangs on
+Lines: Rankings:Entry|Rankings\.Entry|outsideVersion|worthVersion|CachedPerKill
+Check: A number kept from Rankings:Entry is asked again when a Rankings
+  choice moves (`Rankings.outsideVersion`), not only on a kill or an
+  auction scan. A window's stamp carries the same parts.
+Why: Grind to 60 kept the old Per Kill and order after Vendor Prices,
+  Exclude Rarity or My Data Only was ticked (2026-12-06). Guarded by
+  `tools/test_levelupsync.lua`.
+
+## Two windows asking one once-a-second look
+Lines: :Tick\(\)|:Look\(\)
+Check: When a look changes what several open windows show, it draws them
+  all; an answer handed only to the first window to ask leaves the others
+  stale. A count of seconds between looks allows for the slowest caller.
+Why: The mini panel and the Grind tab's view fell out of step on a Move On
+  reached (2026-12-06, `tools/test_levelupsync.lua`); the hidden arrow,
+  drawn a second apart, never counted its 3 seconds there
+  (`tools/test_arrowhidden.lua`).

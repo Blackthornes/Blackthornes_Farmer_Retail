@@ -421,9 +421,10 @@ function RankUpUI:DrawRow(row, item, slot, dx, value, alpha)
         if medal then
             row.medal:SetColorTexture(medal[1], medal[2], medal[3], 0.95)
             row.medal:Show()
-            row.rank:SetTextColor(0.06, 0.06, 0.07)
+            Theme.MedalNumber(row.rank, true)
         else
             row.medal:Hide()
+            Theme.MedalNumber(row.rank, false)
             if item.picked then row.rank:SetTextColor(Theme.Unpack("accentHi"))
             else row.rank:SetTextColor(Theme.Unpack("dim")) end
         end
