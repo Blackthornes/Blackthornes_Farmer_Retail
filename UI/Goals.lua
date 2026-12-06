@@ -125,11 +125,11 @@ function GoalsUI:List()
     return list
 end
 
-local function IconOf(name)
+local function IconOf(name, itemID)
     local look = ns.Tracker and ns.Tracker:LookOf(name) or {}
     if look.icon then return look.icon end
 
-    local id = ns.Value and ns.Value:ItemID(name)
+    local id = tonumber(itemID) or (ns.Value and ns.Value:ItemID(name))
     if id and type(C_Item) == "table" and type(C_Item.GetItemIconByID) == "function" then
         local ok, icon = pcall(C_Item.GetItemIconByID, id)
         if ok and icon then
@@ -140,6 +140,7 @@ local function IconOf(name)
 
     return FALLBACK_ICON
 end
+GoalsUI.IconOf = IconOf
 
 --------------------------------------------------------------------------------
 -- The clock
@@ -665,7 +666,7 @@ local function SpotText(goal)
     if kept and kept.key == key then return kept.text end
 
     local text = ""
-    local ok, spots = pcall(ns.Spots.For, ns.Spots, item)
+    local ok, spots, _, pick = pcall(ns.Spots.For, ns.Spots, item)
     local spot
     if pinned or pinnedZone then
         local want = ns.Spots.ZoneOf((pinned and pinned.zone) or pinnedZone)
@@ -677,7 +678,8 @@ local function SpotText(goal)
         end
         if not spot and pinned then spot = { name = pinned.name, zone = pinned.zone } end
     end
-    spot = spot or (ok and spots and spots[1])
+    -- The place the arrow leads with: the best drop chance in reach.
+    spot = spot or (ok and (pick or (spots and spots[1])))
     if spot then
         local distance = ns.Spots.DistanceText(spot.hops, spot.zone, spot.travel)
         if distance == L["you are here"] then
@@ -704,7 +706,7 @@ function GoalsUI:DrawCard(card, goal)
     card.goal = goal
 
     local kill = IsKill(goal)
-    card.icon:SetTexture(kill and KILL_ICON or IconOf(goal.item))
+    card.icon:SetTexture(kill and KILL_ICON or IconOf(goal.item, goal.id))
 
     -- The name in its quality colour where the tracker has seen it.
     local look = (not kill and ns.Tracker and ns.Tracker:LookOf(goal.item)) or {}
@@ -712,8 +714,7 @@ function GoalsUI:DrawCard(card, goal)
     -- measured: a width picked by eye let a long name run into "23 / 40".
     local countText = GoalsUI.CountText(goal.have or 0, goal.target or 0)
     local maxName = self:BarWidth() - ICON - 8 - Theme.TextWidth("large", Util.StripColor(countText)) - 10
-    local tagText = goal.done and L["DONE"]
-        or ((goal.milestone or 0) > 0 and Goals.MILESTONES[goal.milestone].tag) or nil
+    local tagText = goal.done and L["DONE"] or nil
     if tagText then maxName = maxName - Theme.TextWidth("tiny", tagText) - 16 end
     -- Past the panel's widest, a long name steps down a size or two, and
     -- at the smallest wraps onto a second line: never cut to "...".
@@ -740,13 +741,10 @@ function GoalsUI:DrawCard(card, goal)
     card.count:SetText(GoalsUI.CountText(goal.have or 0, goal.target or 0))
     pcall(card.count.SetFont, card.count, Theme.FONT, COUNT_SIZE, "OUTLINE")
 
-    -- The tag: the last milestone passed, or DONE.
+    -- The tag: DONE only. The milestone pill went (2026-12-04): the ticks
+    -- on the bar mark 25%, halfway and 75%, and the cheer still plays.
     local tag
-    if goal.done then
-        tag = L["DONE"]
-    elseif (goal.milestone or 0) > 0 then
-        tag = Goals.MILESTONES[goal.milestone].tag
-    end
+    if goal.done then tag = L["DONE"] end
     card.tag:SetText(tag or "")
     card.tag:SetShown(tag ~= nil)
     card.tagBack:SetShown(tag ~= nil)
@@ -796,8 +794,8 @@ function GoalsUI:DrawCard(card, goal)
             card.left:SetText(left == 1 and L["1 more!"] or L.Format("%d more!", left))
             card.left:SetTextColor(Theme.Unpack("good"))
         else
-            card.left:SetText(L.Format("|c%s%d|r left", ns.COLORS.text, left))
-            card.left:SetTextColor(Theme.Unpack("muted"))
+            -- "17 left" went (2026-12-04): the count already says 23 / 40.
+            card.left:SetText("")
         end
 
         local eta = Goals.Eta(goal)
@@ -1540,7 +1538,7 @@ end
 
 local SPOTS_WIDTH = 300
 local SPOT_ROW = 36
-local SPOTS_TOP = 44
+local SPOTS_TOP = 34
 -- The gold rim round the panel reaches this far in; its rows stop short.
 local SPOTS_EDGE = 6
 
@@ -1650,6 +1648,8 @@ function GoalsUI:BuildSpots()
     -- TOPRIGHT, not RIGHT: a RIGHT point pins the label's middle to the
     -- panel's, which stretched it down and drew the line mid-panel.
     from:SetPoint("TOPRIGHT", title, "BOTTOMRIGHT", 20, -4)
+    -- The "Nearest first" line was cut: the numbers already say the order.
+    from:Hide()
     panel.from = from
 
     local rule = Theme.CreateDivider(panel, "borderLit")
@@ -1665,8 +1665,9 @@ function GoalsUI:BuildSpots()
     local hint = Theme.CreateLabel(panel, "tiny", "dim")
     hint:SetPoint("BOTTOMLEFT", 12, 6)
     hint:SetPoint("BOTTOMRIGHT", -10, 6)
-    hint:SetText(L["Click a place to put it in chat. If it's in this zone, it gets a pin on your map too. Shift-click points the goal arrow there."])
-    hint:SetWordWrap(true)
+    -- What a click does sits on the row hover now.
+    hint:SetText("")
+    hint:Hide()
     panel.hint = hint
 
     if type(UISpecialFrames) == "table" then
@@ -1733,8 +1734,19 @@ function GoalsUI:SpotRow(index)
     row.zone:SetPoint("RIGHT", row.note, "LEFT", -8, 0)
 
     local function Lit(value) Widgets.SetRowLight(row, value) end
-    row:SetScript("OnEnter", function(self) ns.Motion:Blend(self, "hover", 1, 0.12, Lit) end)
-    row:SetScript("OnLeave", function(self) ns.Motion:Blend(self, "hover", 0, 0.18, Lit) end)
+    row:SetScript("OnEnter", function(self)
+        ns.Motion:Blend(self, "hover", 1, 0.12, Lit)
+        if self.spot and GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(L["Click: put it in chat."], 1, 1, 1)
+            GameTooltip:AddLine(L["Shift-click: point the goal arrow there."], 1, 1, 1)
+            GameTooltip:Show()
+        end
+    end)
+    row:SetScript("OnLeave", function(self)
+        ns.Motion:Blend(self, "hover", 0, 0.18, Lit)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     -- Closed with Escape under the mouse, no leave may come: let go, or the
     -- row is lit when the panel opens again.
     row:SetScript("OnHide", function(self)
@@ -1841,7 +1853,6 @@ function GoalsUI:OpenSpots(item, anchor)
 
     -- Wide enough for every row's text, measured.
     local needs = Theme.TextWidth("normal", Util.StripColor(panel.title:GetText())) + 42
-    needs = math.max(needs, Theme.TextWidth("tiny", panel.from:GetText()) + 22)
     -- The rows stop short of the rim either side.
     for index = 1, #spots do
         local row = panel.rows[index]
@@ -1853,10 +1864,7 @@ function GoalsUI:OpenSpots(item, anchor)
     panel:SetWidth(math.min(480, math.max(SPOTS_WIDTH, math.ceil(needs))))
 
     panel.empty:SetShown(#spots == 0)
-    -- The hint under the places wraps (German runs longer); the panel
-    -- grows to hold it so it never sits on the last place.
-    local hintTall = Theme.WrappedHeight(panel.hint, "tiny", (tonumber(panel:GetWidth()) or SPOTS_WIDTH) - 22)
-    panel:SetHeight(SPOTS_TOP + math.max(1, #spots) * SPOT_ROW + math.max(44, hintTall + 8))
+    panel:SetHeight(SPOTS_TOP + math.max(1, #spots) * SPOT_ROW + 14)
 
     panel.anchor = anchor
     self:PlaceSpots()

@@ -63,7 +63,7 @@ UI.WIDEST_KEPT = 1600
 function UI:WindowWidth()
     local width = math.max(WIDTH, ns.GrindingUI and ns.GrindingUI.WIDTH or 0,
         ns.StatsUI and ns.StatsUI.WIDTH or 0, self.widest or 0,
-        tonumber(ns.db and ns.db.windowWidth) or 0, UI.SettingsNeed(1))
+        tonumber(ns.db and ns.db.windowWidth) or 0)
     width = math.min(width, UI.WIDEST_KEPT)
     local room = self.ScreenRoom and self:ScreenRoom()
     if room then width = math.max(WIDTH, math.min(width, room)) end
@@ -72,7 +72,7 @@ end
 
 --- The height every tab draws at: the Stats tab's charts want the most.
 function UI:WindowHeight()
-    local want = math.max(HEIGHT, ns.StatsUI and ns.StatsUI.HEIGHT or 0, UI.SettingsNeed(2))
+    local want = math.max(HEIGHT, ns.StatsUI and ns.StatsUI.HEIGHT or 0)
     local room = UI:ScreenHeightRoom()
     if room then want = math.min(want, math.max(room, HEIGHT)) end
     return want
@@ -88,12 +88,6 @@ function UI:ScreenHeightRoom()
         return nil
     end
     return math.floor(height / scale) - 80
-end
-
---- What the Settings tab needs at least (1 its width, 2 its height), or 0.
-function UI.SettingsNeed(index)
-    local need = ns.SettingsUI and rawget(ns.SettingsUI, "need")
-    return type(need) == "table" and tonumber(need[index]) or 0
 end
 
 --- A tab needs this much room: the shared width grows to it (and is kept)
@@ -149,8 +143,6 @@ function UI.Tabs() return TABS end
 --- window's tabs and Settings' (the window leaves it if it showed).
 function UI:RefreshTabs()
     if self.tabStrip and self.tabStrip.Relayout then self.tabStrip:Relayout() end
-    local settings = ns.SettingsUI and rawget(ns.SettingsUI, "tabStrip")
-    if settings and settings.Relayout then settings:Relayout() end
     if self.tab == "farms" and not (ns.SavedFarms and ns.SavedFarms.On()) and self.frame then
         self:ShowTab("search")
     end
@@ -161,8 +153,8 @@ UI.TAB_INSET = TAB_INSET
 -- Column widths, left to right, at their narrowest. The source, where and
 -- drop columns widen to fit what a search turns up, and the window with them:
 -- the game's font runs wider than widths picked by eye, and names were being
--- cut off. The last slot holds the [Forever] badge, as wide as its text when
--- a row has one, so a long "needs" in the drop column never runs under it.
+-- cut off. The badge slot is a small gap before the map slot (no row shows a
+-- badge since 2026-12-02: every spot is treated the same).
 -- The map slot holds a mob's Map button (Show on Map), only while the kill
 -- heat map is on the world map; otherwise it takes no room at all.
 local COLUMN_ORDER = { "kind", "name", "where", "level", "drop", "value", "badge", "map" }
@@ -176,10 +168,6 @@ local MAX_WIDTH = { name = 320, where = 520, drop = 220, value = 140 }
 local COLUMN_GAP = 6
 
 local DROP_BAR_WIDTH = 46
-local BADGE_TEXT = "Forever"
--- Retail shows no [Forever] badge: every row there is your own play, so it
--- said "Forever" on nearly every row (the owner, 2026-10-27).
-UI.SHOW_BADGE = false
 
 -- A row is this much narrower than the window: the window's padding, the
 -- list's inset in its panel, and the scrollbar beside the rows.
@@ -472,13 +460,13 @@ function UI:BuildBody()
 
     -- Section each item's spots by zone (a player's request, 2026-10-05).
     -- A toggle on the right of the chip row, kept in `searchByZone`.
-    local byZone = Widgets.CreateChip(filters, L["BY ZONE"], function(clicked)
+    local byZone = Widgets.CreateChip(filters, L["By Zone"], function(clicked)
         if ns.db then ns.db.searchByZone = not (ns.db.searchByZone == true) end
         clicked:SetSelected(ns.db and ns.db.searchByZone == true)
         UI:Render()
     end)
     byZone:SetPoint("RIGHT", filters, "RIGHT", 0, 0)
-    byZone:SetWidth(math.max(64, Theme.TextWidth("tiny", L["BY ZONE"]) + 22))
+    byZone:SetWidth(math.max(64, Theme.TextWidth("tiny", L["By Zone"]) + 22))
     byZone:SetSelected(ns.db and ns.db.searchByZone == true)
     byZone:HookScript("OnEnter", function(self)
         if not GameTooltip then return end
@@ -752,9 +740,6 @@ function UI:FitColumns(rows)
             local worth = self:WorthText(row.source)
             if worth then
                 widths.value = math.max(widths.value, Theme.TextWidth("small", worth) + 6)
-            end
-            if UI.SHOW_BADGE and row.source.provenance == "forever" then
-                widths.badge = math.max(widths.badge, Theme.TextWidth("tiny", BADGE_TEXT))
             end
             if UI.MapsMob(row.source) then widths.map = MAP_BUTTON_WIDTH end
         elseif row.type == "zone" then
@@ -1301,11 +1286,6 @@ function UI:UpdateRow(row, data, index)
         row.value:Show()
     end
 
-    if UI.SHOW_BADGE and source.provenance == "forever" then
-        row.badge:SetText(BADGE_TEXT)
-        row.badge:Show()
-    end
-
     local mapKind, mapName = UI.MapTarget(data)
     if mapKind and (self.columns or COLUMN).map.w > 0 then
         row.map:ClearAllPoints()
@@ -1746,17 +1726,6 @@ function UI:Show()
         return
     end
 
-    -- Settings up as the window's tab: it steps aside, and this opens in its
-    -- place (the same spot keys, size and scale), without the opening rise.
-    local settings = ns.SettingsUI and rawget(ns.SettingsUI, "frame")
-    local switching = settings and settings:IsShown()
-    if switching then
-        ns.SettingsUI.switching, FarmerTabs.switching = true, true
-        pcall(ns.SettingsUI.SavePosition, ns.SettingsUI)
-        settings:Hide()
-        ns.SettingsUI.switching, FarmerTabs.switching = false, false
-    end
-
     if FarmerTabs.area then
         FarmerTabs:LayIn(self)
         self:ApplySize()
@@ -1765,7 +1734,7 @@ function UI:Show()
         self:ApplySize()
         self:RestorePosition()
         self.frame:Show()
-        if not switching then ns.Motion:Open(self.frame) end
+        ns.Motion:Open(self.frame)
     end
     -- A light runs round the portrait as it opens.
     if ns.Titanforged then ns.Titanforged:Opened(self.frame) end
@@ -1790,13 +1759,6 @@ function UI:Toggle()
 
     if self.frame:IsShown() then
         self:Hide()
-        return
-    end
-
-    -- Settings showing is the window too: the button closes it.
-    local settings = ns.SettingsUI and rawget(ns.SettingsUI, "frame")
-    if settings and settings:IsShown() then
-        ns.SettingsUI:Hide()
         return
     end
 
@@ -2091,9 +2053,9 @@ FarmerTabs.wanted = nil
 FarmerTabs.leaving = false
 FarmerTabs.switching = false
 
--- Farmer's two windows: the main one and Settings.
+-- Farmer's window in the one window (Settings has its own window now).
 local function Windows()
-    return { UI, ns.SettingsUI }
+    return { UI }
 end
 
 local function FrameOf(window)
@@ -2301,7 +2263,7 @@ end
 
 --- The tab up now, Settings included, or nil when no window shows.
 function FarmerTabs:SwapTab()
-    if Shown(FrameOf(ns.SettingsUI)) then return "settings" end
+    if ns.SettingsUI and ns.SettingsUI:IsShown() then return "settings" end
     if Shown(FrameOf(UI)) then return rawget(UI, "tab") end
     return nil
 end
@@ -2313,11 +2275,11 @@ function FarmerTabs:SwapShow(key)
     FarmerTabs:Open(key)
 end
 
---- Close Farmer's own windows.
+--- Close Farmer's own window (Settings is the one Settings window, which
+--- stays as it is).
 function FarmerTabs:SwapHide()
     if self.area then return end
     UI:Hide()
-    if ns.SettingsUI then ns.SettingsUI:Hide() end
 end
 
 -- Kept folded through a /reload, its round button opens it (UI/FoldWindow.lua).

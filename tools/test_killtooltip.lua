@@ -206,12 +206,11 @@ suite.check("the count itself stays on", ns.db.killTooltip == true)
 ns.HandleSlash("killcount drops on")
 suite.check("and on again", ns.db.killTooltipDrops == true)
 
-ns.SettingsUI:Show()
-local box = ns.SettingsUI.controls.killTooltipDrops
+local box = env.SettingsControl(ns, "all", "tooltips", "Best Drops:")
 suite.check("the settings page shows Best drops on (Always)", box:GetValue() == 2)
-box:SetValue(0)
+box.choose(0)
 suite.check("Off turns them off", ns.db.killTooltipDrops == false)
-box:SetValue(2)
+box.choose(2)
 suite.check("Always brings them back", ns.db.killTooltipDrops == true)
 ns.SettingsUI:Hide()
 suite.check("on by default", ns.DEFAULTS.killTooltipDrops == true)
@@ -263,11 +262,11 @@ suite.check("and nothing is added", Hover({ name = "Kobold Miner" }) == "quiet")
 ns.HandleSlash("killcount")
 suite.check("and on again", ns.db.killTooltip == true)
 
-ns.SettingsUI:Show()
-suite.check("the settings page shows it on (Always)", ns.SettingsUI.controls.killTooltip:GetValue() == 2)
-ns.SettingsUI.controls.killTooltip:SetValue(0)
+local countRow = env.SettingsControl(ns, "all", "tooltips", "Kill Count:")
+suite.check("the settings page shows it on (Always)", countRow:GetValue() == 2)
+countRow.choose(0)
 suite.check("Off turns it off", ns.db.killTooltip == false)
-ns.SettingsUI.controls.killTooltip:SetValue(2)
+countRow.choose(2)
 suite.check("and Always back on", ns.db.killTooltip == true)
 ns.SettingsUI:Hide()
 
@@ -284,7 +283,7 @@ suite.check("from the 100th the kill line wears the crown",
 ns.db.tracker.mobs["Crowned Boar"].kills = 500
 KillTooltip.ForgetKept()
 local _, laurelLine = Hover({ name = "Crowned Boar" })
-suite.check("and its laurel from 250", (laurelLine or ""):find("Laurel", 1, true) ~= nil, laurelLine)
+suite.check("and its laurel from 300", (laurelLine or ""):find("Laurel", 1, true) ~= nil, laurelLine)
 ns.db.tracker.mobs["Crowned Boar"] = nil
 
 suite.done()

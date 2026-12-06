@@ -90,9 +90,10 @@ suite.check("a long item name widens the loot table",
 suite.check("to its cap at most",
     LTU:WidthFor({ { name = string.rep("W", 400) } }, "") == 760)
 
+-- The status is the Rate heading's hover now (2026-12-04), so it never
+-- widens the window.
 local status = string.rep("word ", 40)
-suite.check("a long status widens it to fit in two lines",
-    LTU:WidthFor({}, status) >= Theme.TextWidth("small", status) / 2)
+suite.check("a long status leaves the width alone", LTU:WidthFor({}, status) == fixed)
 LTU:Hide()
 
 --------------------------------------------------------------------------------
@@ -136,23 +137,14 @@ UI:FitColumns({ { type = "source", source = far } })
 suite.check("the where column grows past 400 for a long place", UI.columns.where.w > 400,
     UI.columns.where.w)
 
--- Retail shows no badge: its slot stays narrow.
+-- The badge slot sits after the drop column. A row players have seen gets
+-- no "Forever" badge (the owner, 2026-12-02), so the slot stays small.
 UI:FitColumns({ { type = "source", source = { kind = "node", name = "Copper Vein",
     zone = "Durotar", requires = "Mining 1", provenance = "forever" } } })
-suite.check("Retail keeps no room for a badge", UI.columns.badge.w < Theme.TextWidth("tiny", "Forever"),
-    UI.columns.badge.w)
-
--- The [Forever] badge sat over the end of the drop column, on a long
--- "needs" text; it has a slot of its own now, as wide as its text.
--- (Forever's layout, checked with the badge on.)
-UI.SHOW_BADGE = true
-UI:FitColumns({ { type = "source", source = { kind = "node", name = "Copper Vein",
-    zone = "Durotar", requires = "Mining 1", provenance = "forever" } } })
-UI.SHOW_BADGE = false
 columns = UI.columns
 suite.check("the badge's slot starts after the drop column",
     columns.badge.x >= columns.drop.x + columns.drop.w, columns.badge.x)
-suite.check("and holds its text", columns.badge.w >= Theme.TextWidth("tiny", "Forever"),
+suite.check("and takes no room for a Forever badge", columns.badge.w < Theme.TextWidth("tiny", "Forever"),
     columns.badge.w)
 suite.check("inside the row", columns.badge.x + columns.badge.w <= RowWidth(),
     columns.badge.x + columns.badge.w)

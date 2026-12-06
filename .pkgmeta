@@ -61,6 +61,13 @@ ignore:
   - Logic/Rares.lua
   - UI/RaresView.lua
   - UI/RarePins.lua
+  - Data/TravelPaths.lua
+  - UI/TravelTrail.lua
+  - Logic/Polestar.lua
+  - Logic/PolestarGoals.lua
+  - Logic/LevelUp.lua
+  - UI/LevelUpView.lua
+  - UI/LevelUpMini.lua
 
 license-output: LICENSE
 

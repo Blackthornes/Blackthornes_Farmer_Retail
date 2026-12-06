@@ -38,6 +38,9 @@ local function Stub(fields)
     function frame:SetText(value) self._text = tostring(value or "") end
     function frame:SetTextColor(r, g, b) self._color = { r, g, b } end
     function frame:GetText() return self._text end
+    -- Recorded; the game's labels wrap unless told not to.
+    function frame:SetWordWrap(value) self._wrap = value and true or false end
+    function frame:GetWordWrap() return rawget(self, "_wrap") ~= false end
     -- About as wide as the game's small font: 6 pixels a character.
     function frame:GetStringWidth() return #(self._text or "") * 6 end
 
@@ -69,8 +72,26 @@ local function Stub(fields)
 
     -- Recorded so a test can check where something was anchored.
     function frame:SetPoint(...) self._point = { ... } end
-    function frame:SetParent(parent) self._parent = parent end
+    -- Children, in the order made or moved in, as the game's GetChildren
+    -- gives them.
+    function frame:SetParent(parent)
+        local before = rawget(self, "_parent")
+        if before == parent and rawget(self, "_adopted") then return end
+        if type(before) == "table" and rawget(before, "_children") then
+            for i, child in ipairs(before._children) do
+                if child == self then table.remove(before._children, i) break end
+            end
+        end
+        self._parent = parent
+        self._adopted = true
+        if type(parent) == "table" then
+            local kids = rawget(parent, "_children") or {}
+            rawset(parent, "_children", kids)
+            kids[#kids + 1] = self
+        end
+    end
     function frame:GetParent() return rawget(self, "_parent") end
+    function frame:GetChildren() return unpack(rawget(self, "_children") or {}) end
     function frame:GetCenter() return self._cx or 0, self._cy or 0 end
     function frame:GetEffectiveScale() return 1 end
 
@@ -147,7 +168,8 @@ function env.InstallClient()
     }
 
     _G.CreateFrame = function(_, name, parent)
-        local frame = Stub({ _parent = parent })
+        local frame = Stub()
+        frame:SetParent(parent)
         if name then _G[name] = frame end
         return frame
     end
@@ -402,6 +424,7 @@ local FILES = {
     "Logic/Session.lua",
     "Logic/XP.lua",
     "Logic/Stats.lua",
+    "Logic/KillTime.lua",
     "Logic/KillGoal.lua",
     "Logic/Moments.lua",
     "Logic/Butler.lua",
@@ -410,6 +433,8 @@ local FILES = {
     "Logic/Spots.lua",
     "Logic/Arrow.lua",
     "Logic/TomTom.lua",
+    "Logic/Polestar.lua",
+    "Logic/PolestarGoals.lua",
     "Logic/Travel.lua",
     "Logic/Grinding.lua",
     "Logic/GrindGather.lua",
@@ -425,6 +450,7 @@ local FILES = {
     "Logic/CSV.lua",
     "Logic/SavedFarms.lua",
     "Logic/ZoneBoard.lua",
+    "Logic/LevelUp.lua",
 }
 
 -- Written by tools/harvest_import.py from a real session, so it is present on
@@ -450,9 +476,9 @@ local UI_FILES = {
     "UI/SharedChoices.lua",
     "UI/SharedMinimap.lua",
     "UI/SharedWindow.lua",
+    "UI/OneSettings.lua",
     "UI/About.lua",
     "UI/WhatsNew.lua",
-    "UI/SettingsPages.lua",
     "UI/Main.lua",
     "UI/Export.lua",
     "UI/Import.lua",
@@ -480,6 +506,8 @@ local UI_FILES = {
     "UI/ZoneBoard.lua",
     "UI/ZoneBoardFX.lua",
     "UI/ZoneBoardTarget.lua",
+    "UI/LevelUpView.lua",
+    "UI/LevelUpMini.lua",
     "UI/Stats.lua",
     "UI/SavedFarms.lua",
     "UI/SearchSuggest.lua",
@@ -555,6 +583,16 @@ env.RETAIL_LEFT_OUT = {
     ["Logic/Rares.lua"] = true,
     ["UI/RaresView.lua"] = true,
     ["UI/RarePins.lua"] = true,
+    -- Sixth catch-up (Forever 1.46.0): the trip's learned roads and
+    -- minimap trail (Guide Me), the Polestar hand-off, and Grind to 60
+    -- (the Level Up view), each left out on the owner's yes.
+    ["Data/TravelPaths.lua"] = true,
+    ["UI/TravelTrail.lua"] = true,
+    ["Logic/Polestar.lua"] = true,
+    ["Logic/PolestarGoals.lua"] = true,
+    ["Logic/LevelUp.lua"] = true,
+    ["UI/LevelUpView.lua"] = true,
+    ["UI/LevelUpMini.lua"] = true,
 }
 
 --- Retail's own files, in place of Gather to cap: loaded only with
@@ -582,6 +620,8 @@ function env.Load(opts)
     -- The suites share one Lua state; a one window left by an earlier suite
     -- would hold that suite's save.
     _G.BlackthornesWindow = nil
+    -- And the one Settings window, which would hold that suite's pages.
+    _G.BlackthornesOneSettings = nil
 
     env.InstallClient()
     if opts.unknownEvents then
@@ -659,6 +699,65 @@ function env.NewSuite(name)
     end
 
     return suite
+end
+
+--------------------------------------------------------------------------------
+-- The one Settings window (UI/OneSettings.lua): rows and controls by label
+--------------------------------------------------------------------------------
+
+--- A page's rows: byLabel (label -> row frame) and the list in order.
+function env.SettingsRows(ns, addonKey, pageKey)
+    local One = ns.OneSettings
+    One:Open(addonKey, pageKey)
+    local Window = One.Window
+    Window:ShowPage(addonKey, pageKey)
+    local list, byLabel = {}, {}
+    for _, row in ipairs(Window:Content(addonKey, pageKey).kit.rows) do
+        list[#list + 1] = row
+        if row.label and not byLabel[row.label] then byLabel[row.label] = row.frame end
+    end
+    return byLabel, list
+end
+
+--- One row's control on the one Settings window, by its label (the
+--- `nth` row with that label, when two share it).
+function env.SettingsControl(ns, addonKey, pageKey, label, nth)
+    local _, list = env.SettingsRows(ns, addonKey, pageKey)
+    local seen = 0
+    for _, row in ipairs(list) do
+        if row.label == label then
+            seen = seen + 1
+            if seen == (nth or 1) then return row.frame and row.frame.control, row.frame end
+        end
+    end
+end
+
+--- Every frame under `frame`, its children's children too, in order.
+function env.Descendants(frame, into)
+    into = into or {}
+    if type(frame) ~= "table" or type(rawget(frame, "GetChildren") or frame.GetChildren) ~= "function" then return into end
+    for _, child in ipairs({ frame:GetChildren() }) do
+        into[#into + 1] = child
+        env.Descendants(child, into)
+    end
+    return into
+end
+
+--- Click a switch the way the player does.
+function env.Click(control)
+    local click = control and control:GetScript("OnClick")
+    if click then click(control, "LeftButton") end
+end
+
+--- A frame on one of the one Settings window's pages by the words on it
+--- (a chip or a button, whose label reads `text`), or nil.
+function env.SettingsFind(ns, addonKey, pageKey, text)
+    env.SettingsRows(ns, addonKey, pageKey)
+    local shown = ns.OneSettings.Window:Content(addonKey, pageKey)
+    for _, frame in ipairs(env.Descendants(shown.kit.content)) do
+        local label = rawget(frame, "label")
+        if type(label) == "table" and label.GetText and label:GetText() == text then return frame end
+    end
 end
 
 return env

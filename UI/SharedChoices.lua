@@ -18,7 +18,7 @@
 --
 -- Choices and values: textSize ("normal", "large", "larger"), windowStyle
 -- ("titanforged", "blizzard"), effects ("full", "subtle", "off"),
--- useTomTom and arrowRoute (true or false), arrowSize (50, 75 or 100),
+-- useTomTom, arrowBy ("ours", "tomtom" or "polestar"), arrowRoute, arrowTeleports, arrowDanger, arrowTrail and arrowCorpse (true or false), arrowSize (50, 75 or 100),
 -- muteSounds (true or false).
 --
 -- Mute All Sounds (a player asked, the owner said build it, 2026-11-12):
@@ -63,7 +63,7 @@ ns.SharedChoices = Shared
 
 Shared.CHOICES = {
     textSize = true, windowStyle = true, effects = true,
-    useTomTom = true, arrowRoute = true, arrowSize = true,
+    useTomTom = true, arrowBy = true, arrowRoute = true, arrowTeleports = true, arrowDanger = true, arrowTrail = true, arrowCorpse = true, arrowSize = true,
     muteSounds = true, look = true,
 }
 
@@ -181,6 +181,10 @@ Shared.DARKER = {
     glassHover  = { 0.098, 0.098, 0.114 },   -- #19191D
     glassActive = { 0.122, 0.110, 0.071 },   -- #1F1C12, gold in the dark
     well        = { 0.031, 0.031, 0.039 },   -- #08080A
+    -- A plain button's plate (Bronze Plate, 2026-12-04); the main button's
+    -- bronze stays.
+    plateTop    = { 0.110, 0.110, 0.122 },   -- #1C1C1F
+    plateBottom = { 0.055, 0.055, 0.063 },   -- #0E0E10
 }
 
 -- Blue (a player asked, the owner said build it, 2026-11-28): the cool blue
@@ -203,6 +207,8 @@ Shared.BLUE = {
     borderLit   = { 0.302, 0.333, 0.388 },   -- #4D5563
     muted       = { 0.545, 0.569, 0.608 },   -- #8B919B
     dim         = { 0.420, 0.440, 0.482 },   -- #6B707B
+    plateTop    = { 0.141, 0.153, 0.180 },   -- #24272E
+    plateBottom = { 0.071, 0.078, 0.098 },   -- #121419
 }
 
 -- Each colors pick's palette; Warm has none, it is Theme's own.

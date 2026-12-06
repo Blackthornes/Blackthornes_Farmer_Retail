@@ -20,7 +20,9 @@ The rules:
   they do nothing on Retail. A new Forever feature that needs one of these
   is a question for the owner.
 
-Baseline: Forever `main` at `eb3d82d` (2026-11-15, Forever 1.18.0: loot
+Baseline: Forever `main` at `7135811` (2026-12-06, Forever 1.46.0 and
+after), merged in the sixth catch-up; before it `113fb25` (Forever 1.39.1,
+PR #33) and `eb3d82d` (2026-11-15, Forever 1.18.0: loot
 beacons, node sound, the map gem, quest count position, TSM price sources,
 Mute All Sounds, Window Spots, session timer, vendor-only rankings),
 merged in the fourth catch-up (before it `fb9c791`, PR #27, `e8bbd19`,
@@ -61,6 +63,14 @@ the same PR, and every catch-up PR moves the baseline line.
     Treasures (`Data/Data_Rares.lua`, `Logic/Rares.lua`, `UI/RaresView.lua`,
     `UI/RarePins.lua`; Forever's rare mobs and chests) and
     `Data/Data_KnownDrops.lua` (Forever's extra drops for the search).
+  - Sixth catch-up (Forever 1.46.0, the owner said yes 2026-12-06): the
+    trip's learned roads and minimap trail (`Data/TravelPaths.lua`,
+    `UI/TravelTrail.lua`, Guide Me), the Polestar hand-off
+    (`Logic/Polestar.lua`, `Logic/PolestarGoals.lua`; another addon, not
+    named on Retail) and Grind to 60 (`Logic/LevelUp.lua`,
+    `UI/LevelUpView.lua`, `UI/LevelUpMini.lua`: Retail mobs scale to your
+    level, and its Go To uses Classic routes). A Retail Grind to 60 is its
+    own job on the owner's yes.
 - `Bindings.xml` ships (the game reads it by itself, not through the TOC):
   the window key and the Farm HUD key. Retail's copy has no One Key
   Fishing line (`CLICK BlackthornesFarmerFishKey`). **Keep Retail** for
@@ -104,6 +114,24 @@ So the addon loads and logs in without them (checked by
   `MapMarkers.BaseLevel` without `ns.TravelMap`, so the route still draws
   on the world map. `UI/Settings.lua`'s Windows table "Fishing Panel:" line
   only `if ns.FishingPanel`.
+
+- One Settings window (sixth catch-up): `UI/OneSettings.lua` `BuildArrows`
+  shows the trip rows (`ARROW_ROWS`: Lead Me There, Use Teleports, Walk
+  Around Danger, Trail on Minimap, Lead Me to My Body) only
+  `rawget(ns, "Travel")`; `UI/Settings.lua`'s "Rare Seen:" sound row only
+  `if ns.Rares`, and the Loot page's FISHING section and its two rows only
+  `if ns.FishingBar` / `ns.OneKeyFishing`. The Grind to 60 rows were
+  already `if ns.LevelUp` in Forever.
+- `UI/Arrow.lua`: `ArrowLink()` is `ns.Polestar or ns.TomTom`, used where
+  Forever calls `ns.Polestar:Take` and `:Clear` (Polestar's own fall back
+  to TomTom's).
+- `tools/test_retail.lua` checks that no left-out row shows on any page of
+  the one Settings window.
+- `.github/workflows/tag-release.yml` (Forever tags a release when its
+  "Changelog for X.Y.Z" PR merges), with `tools/release_tag.py`, its test
+  and its step in `tests.yml`, is deleted here: Retail tags only on
+  the owner's "go". **Keep Retail**: take a Forever change to it as a
+  delete.
 
 **Sync rule: Blend.** Take Forever's change, and keep each guard. A new
 Forever row, command or call into Contribute, Legacy, Travel, TravelMap,

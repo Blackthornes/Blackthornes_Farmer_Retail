@@ -140,7 +140,7 @@ TrackerUI.CROWN = CROWN
 local LEGENDARY_CROWN = [[|TInterface\GroupFrame\UI-Group-LeaderIcon:0:0:0:0:16:16:0:16:0:16:255:150:40|t]]
 TrackerUI.LEGENDARY_CROWN = LEGENDARY_CROWN
 local LEGENDARY = "ffff8000"
--- On the way (2026-10-15): from 250 kills a laurel branch each side of the
+-- On the way (2026-10-15): from 300 kills a laurel branch each side of the
 -- crown, silver, gold from 500; from 750 the crown warms toward orange; at
 -- 1000 the laurel turns legendary with it. Our own art, tinted here.
 local LAUREL_ART = ([[Interface\AddOns\%s\Media\Frame\Laurel]]):format(ADDON or "Blackthornes_Farmer")
@@ -952,6 +952,9 @@ function TrackerUI:FadeGlass(solid)
     local keep = TrackerUI.SEE_THROUGH_LEVELS[self:SeeThroughLevel()]
     local target = solid and 1 or keep
     self.glassSolid = solid
+    -- Brighter, outlined words while the world shows through; their own
+    -- look once the glass comes back.
+    if self.frame then ns.Theme.WordsOverWorld(self.frame, not solid) end
     ns.Motion:Blend(GLASS, "seeThrough", target, TrackerUI.SEE_THROUGH_FADE,
         function(value) TrackerUI:SetGlass(value) end)
 end
@@ -972,6 +975,7 @@ function TrackerUI:ApplySeeThrough()
         ns.Motion:SetValue(GLASS, "seeThrough", 0)
         self:SetGlass(0)
         ShadeAll(frame, true)
+        ns.Theme.WordsOverWorld(frame, true)
         if self.fadeTop then self.fadeTop:Hide() end
         if self.fadeBottom then self.fadeBottom:Hide() end
         return
@@ -995,6 +999,7 @@ function TrackerUI:ApplySeeThrough()
     else
         watch:SetScript("OnUpdate", nil)
         self.glassSolid = nil
+        ns.Theme.WordsOverWorld(frame, false)
         ns.Motion:Stop(GLASS, "seeThrough")
         ns.Motion:SetValue(GLASS, "seeThrough", 1)
         self:SetGlass(1)
@@ -1303,7 +1308,7 @@ function TrackerUI:DrawToolbar()
         text = L.Format("%d looted", looted)
     else
         local hour = self:PerHour()
-        text = hour and L.Format("Per hour  %s", ns.Value.Coins(hour)) or L["This session"]
+        text = hour and L.Format("Per hour  %s", ns.Value.Coins(hour)) or ""
         local timer = ns.SessionTimer
         if not hour and timer and timer.On and timer.On() and timer.state == "ready" then
             text = L["Press Start to time your run."]
@@ -1579,7 +1584,18 @@ function TrackerUI:CreateLine(parent, index)
 
     row:SetScript("OnEnter", function(self)
         local line = self.line
-        if not TakesMouse(line) then return end
+        if not TakesMouse(line) then
+            -- A bar toward rates says how many more on its hover.
+            if line and line.tip and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(line.right ~= "" and line.right or line.tip)
+                if line.right ~= "" then
+                    GameTooltip:AddLine(line.tip, Theme.Unpack(line.tipColor or "text"))
+                end
+                GameTooltip:Show()
+            end
+            return
+        end
         TrackerUI.hovered = self
         ns.Motion:Blend(self, "hover", 1, 0.12, function(value) Lit(self, value) end)
         TrackerUI:CardTooltip(self)
@@ -1653,6 +1669,9 @@ function TrackerUI:CreateLine(parent, index)
 
     -- A line made while the panel is see-through gets the shadow under its words.
     if self:SeeThroughOn() or self.glassBare then ShadeAll(row, true) end
+    if self.glassBare or (self:SeeThroughOn() and not self.glassSolid) then
+        ns.Theme.WordsOverWorld(row, true)
+    end
     return row
 end
 
@@ -1842,11 +1861,16 @@ function TrackerUI:Lines()
         return line
     end
 
+    -- The ranks the cards show, so a rank check that moved none of them
+    -- draws nothing (RanksStand). The Loot tab shows none.
+    self.rankDrawn = {}
+
     if self:Tab() == "loot" then
         self:LootLines(Add)
         return out
     end
 
+    self.columnsShown = false
     local mobs = ns.Tracker:SessionMobs()
 
     -- The Fishing and Gathering sections are there only once you have done
@@ -1931,15 +1955,15 @@ function TrackerUI:ProgressLines(Add, key, have, target, more)
     have, fraction, milestone = TrackerUI.ProgressOf(have, target)
 
     local final = TrackerUI.Final(have, target)
+    -- How many more sits on the bar's hover (2026-12-04): the bar already
+    -- says 10 / 20. The last few say so in green, as a goal's do.
+    local left = target - have
     Add({ style = "progress", key = key .. ":progress", count = have,
         have = have, target = target, progress = fraction,
         milestone = milestone, final = final,
-        right = TrackerUI.CountText(have, target), rightColor = "text" })
-
-    -- The last few say so in green, as a goal's do.
-    local left = target - have
-    Add({ style = "note", left = more:format(left) .. (final and "!" or ""),
-        leftColor = final and "good" or nil })
+        right = TrackerUI.CountText(have, target), rightColor = "text",
+        tip = more:format(left) .. (final and "!" or ""),
+        tipColor = final and "good" or nil })
 end
 
 --- One card: a mob, a fishing spot or a node (2026-09-28: every
@@ -2145,7 +2169,10 @@ end
 
 --- The small line over the cards that says what their two numbers are
 --- (2026-10-13): the green one is this session's, the white one all of them.
+--- Once, under the first heading with cards (2026-12-04), not under each.
 function TrackerUI:ColumnLine(Add)
+    if self.columnsShown then return end
+    self.columnsShown = true
     Add({ style = "columns", left = "", badge = L["This session"], column = L["All time"] })
 end
 
@@ -2153,7 +2180,7 @@ end
 function TrackerUI:KillLines(Add, mobs, first)
     local Tracker = ns.Tracker
 
-    Add({ style = "heading", left = L["THIS SESSION"],
+    Add({ style = "heading", left = L["This Session"],
         right = Util.Plural(Tracker:SessionKills(), L["kill"], L["kills"]) })
 
     self:TotalLines(Add)
@@ -2197,6 +2224,7 @@ function TrackerUI:KillLines(Add, mobs, first)
         local rank, ranked
         if ns.RankUp and summary.rated and details and details.basis == "tally" then
             rank, ranked = ns.RankUp:RankOf(summary.mob)
+            self.rankDrawn[summary.mob] = { rank or false, ranked or false }
         end
 
         local isCurrent = summary.mob == current
@@ -2251,7 +2279,7 @@ end
 function TrackerUI:FishingLines(Add, withTotal, first)
     local Fishing = ns.Fishing
 
-    Add({ style = "heading", left = L["FISHING"],
+    Add({ style = "heading", left = L["Fishing"],
         right = Util.Plural(Fishing.sessionCasts, L["cast"], L["casts"]) })
 
     -- No kills this session and this on top: the haul's total goes here.
@@ -2284,7 +2312,7 @@ end
 function TrackerUI:GatheringLines(Add, withTotal, first)
     local Gathering = ns.Gathering
 
-    Add({ style = "heading", left = L["GATHERING"],
+    Add({ style = "heading", left = L["Gathering"],
         right = Util.Plural(Gathering.sessionGathers, L["gather"], L["gathers"]) })
 
     if withTotal then self:TotalLines(Add) end
@@ -2513,6 +2541,13 @@ function TrackerUI:DrawLine(row, line)
     end
     row.rule:SetShown(line.style ~= "heading")
 
+    -- Section names in Title Case, one size up (2026-12-04).
+    local size = line.style == "heading" and Theme.sizes.normal or Theme.sizes.small
+    if row.leftSize ~= size then
+        row.leftSize = size
+        pcall(row.left.SetFont, row.left, Theme.Font(), size, "")
+    end
+
     if line.style == "icons" then
         return self:DrawIcons(row, line)
     end
@@ -2695,8 +2730,9 @@ function TrackerUI:DrawLine(row, line)
 
     -- Only rows that open or fold something take the mouse, so the rest of
     -- the panel still drags from anywhere.
+    -- A bar with a hover takes it too, but never lights.
     local takesMouse = TakesMouse(line)
-    row:EnableMouse(takesMouse)
+    row:EnableMouse(takesMouse or line.tip ~= nil)
     self:Relight(row, takesMouse)
 
     row:Show()
@@ -2718,8 +2754,9 @@ function TrackerUI:DrawLootParts(row, line)
     if medal then
         row.medal:SetColorTexture(medal[1], medal[2], medal[3], 0.95)
         row.medal:Show()
-        row.rank:SetTextColor(0.1, 0.08, 0.03, 1)
+        Theme.MedalNumber(row.rank, true)
     else
+        Theme.MedalNumber(row.rank, false)
         row.rank:SetTextColor(Theme.Unpack("muted"))
     end
 
@@ -3217,6 +3254,7 @@ function TrackerUI:Arrange(effects)
 
     if not self.sizing then
         self.frame:SetHeight(top + PADDING * 2 + used + (below > 0 and MORE_HEIGHT or 0))
+        self:KeepBottom()
     end
 
     self:FitTitleBadge()
@@ -3237,18 +3275,59 @@ function TrackerUI:Arrange(effects)
     if effects then self:NoteRanks(shown) end
 end
 
+--- Do the cards still show the ranks the board gives? False before the
+--- first drawing, and once a card's rank or the board's size moved.
+function TrackerUI:RanksStand()
+    local drawn = self.rankDrawn
+    if not drawn or not ns.RankUp then return false end
+    for mob, was in pairs(drawn) do
+        local rank, ranked = ns.RankUp:RankOf(mob)
+        if (rank or false) ~= was[1] or (ranked or false) ~= was[2] then return false end
+    end
+    return true
+end
+
 --- How wide the panel must be for `line` to show in full, measured on a
 --- spare row that is never shown.
 function TrackerUI:Needs(line)
+    -- A line that reads as one measured before needs what that one did:
+    -- every redraw drew every line of the session on the spare row, though
+    -- a kill changes one or two of them (smooth play). The words, the
+    -- style and the count of small icons are all the width hangs on.
+    local font = Theme.Font()
+    local kept = self.needsKept
+    if not kept or kept.font ~= font or kept.count > TrackerUI.NEEDS_KEPT_MAX then
+        kept = { font = font, count = 0, lines = {} }
+        self.needsKept = kept
+    end
+    local minis = line.minis
+    local key = (line.style or "") .. "\1" .. tostring(line.left or "") .. "\1" .. tostring(line.right or "")
+        .. "\1" .. tostring(line.badge or "") .. "\1" .. tostring(line.below or "")
+        .. "\1" .. tostring(line.subShort or line.sub or "") .. "\1" .. tostring(line.column or "")
+        .. "\1" .. (minis and #minis or 0)
+    local known = kept.lines[key]
+    if known then return known end
+
     if not self.measure then
         self.measure = self:CreateLine(self.frame, 0)
     end
     local row = self.measure
     self:DrawLine(row, line)
+    TrackerUI.linesMeasured = TrackerUI.linesMeasured + 1
     row:Hide()
     for _, slot in ipairs(row.slots) do slot:Hide() end
-    return row.needs or 0
+    local needs = row.needs or 0
+    -- A font the client has yet to load measures nothing: asked again.
+    if needs > 0 and Theme.TextWidth("small", "W") > 0 then
+        kept.lines[key] = needs
+        kept.count = kept.count + 1
+    end
+    return needs
 end
+
+TrackerUI.NEEDS_KEPT_MAX = 1500
+-- Lines drawn on the spare row to be measured, so a test can count them.
+TrackerUI.linesMeasured = 0
 
 --- Whether the line at `index`, a note or value line at the top of the
 --- column, belongs to a card scrolled half out of sight: the card's icons
@@ -3596,6 +3675,42 @@ function TrackerUI:AnchorTop()
     frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
 
+--- "Grow Upward:" (`trackerGrowUp`, off unless switched on). The panel keeps
+--- the bottom edge where it was put and its top moves as the lines change.
+--- The bottom is saved in `trackerBottom`; the top is still what is anchored.
+function TrackerUI:GrowUpOn()
+    return ns.db ~= nil and ns.db.trackerGrowUp == true
+end
+
+function TrackerUI:KeepBottom()
+    local frame = self.frame
+    if not (frame and self:GrowUpOn()) or self.grouped or self.dragging or self.sizing then return end
+
+    local bottom = ns.db.trackerBottom
+    if type(bottom) ~= "number" then
+        -- None kept (the panel was just put back where it started): the
+        -- bottom it has now is the one to keep.
+        local got, now = pcall(function() return frame:GetBottom() end)
+        if got and type(now) == "number" then ns.db.trackerBottom = now end
+        return
+    end
+    local ok, left, height = pcall(function() return frame:GetLeft(), frame:GetHeight() end)
+    if not (ok and type(left) == "number" and type(height) == "number") then return end
+
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, bottom + height)
+end
+
+function TrackerUI:SetGrowUp(on)
+    if not ns.db then return end
+    ns.db.trackerGrowUp = on and true or false
+    if self.frame then
+        self:AnchorTop()
+        self:SavePosition()
+        self:KeepBottom()
+    end
+end
+
 function TrackerUI:SavePosition()
     if not (ns.db and self.frame) then return end
 
@@ -3613,6 +3728,9 @@ function TrackerUI:SavePosition()
     ns.db.trackerRelativePoint = relativePoint
     ns.db.trackerX = x
     ns.db.trackerY = y
+
+    local ok, bottom = pcall(function() return self.frame:GetBottom() end)
+    if ok and type(bottom) == "number" then ns.db.trackerBottom = bottom end
 end
 
 function TrackerUI:RestorePosition()
@@ -3646,6 +3764,8 @@ function TrackerUI:RestorePosition()
         db.trackerX = x
         db.trackerY = y
     end
+
+    self:KeepBottom()
 end
 
 --------------------------------------------------------------------------------

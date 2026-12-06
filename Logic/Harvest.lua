@@ -805,6 +805,7 @@ function Harvest:NoteUnit(unit)
     if ns.Grinding then ns.Grinding:Learn(unit, name) end
     -- Rares, bosses and town guards, left off the Zone Board.
     if ns.ZoneBoard then ns.ZoneBoard:Learn(unit, name) end
+    if ns.LevelUp then ns.LevelUp:Learn(unit, name) end
 end
 
 --- Does the client plainly say `unit` is alive? Anything unreadable is no.
@@ -1288,20 +1289,88 @@ local COIN = { Copper = 1, Silver = 100, Gold = 10000 }
 -- A client in another language names its coins in its own ("23 Kupfer"):
 -- its words are read from the game's own COPPER_AMOUNT, SILVER_AMOUNT and
 -- GOLD_AMOUNT ("%d Kupfer"), once, beside the English ones.
-local coinWords
+--
+-- The words are matched as plain text, never by a letter pattern: Lua's
+-- letters are A to Z only, so Russian and Chinese coin words were never
+-- read (bug pass, 2026-12-01). A word may hold a dot or a space, follow
+-- its number with no space, or come in the game's "|4one:few:many;" form,
+-- as written or as any one of its words.
+local coinWords, coinList
+
+local function AddCoinWord(word, value)
+    word = type(word) == "string" and word:match("^%s*(.-)%s*$") or ""
+    if word == "" or coinWords[word] then return end
+    coinWords[word] = value
+    coinList[#coinList + 1] = word
+end
+
+local function CoinWords()
+    if coinWords then return coinWords, coinList end
+    coinWords, coinList = {}, {}
+    for english, value in pairs(COIN) do AddCoinWord(english, value) end
+    for name, value in pairs({ COPPER_AMOUNT = 1, SILVER_AMOUNT = 100, GOLD_AMOUNT = 10000 }) do
+        local format = rawget(_G, name)
+        local word = type(format) == "string" and format:match("^%%d(.+)$")
+        if word then
+            AddCoinWord(word, value)
+            local forms = word:match("|4(.-);")
+            if forms then
+                for form in forms:gmatch("[^:]+") do AddCoinWord(form, value) end
+            end
+        end
+    end
+    -- Longest first, so a word that starts another never wins over it.
+    table.sort(coinList, function(x, y)
+        if #x ~= #y then return #x > #y end
+        return x < y
+    end)
+    return coinWords, coinList
+end
 
 --- Copper in one `word` coin ("Silver" is 100), or nil for no coin word.
 function Harvest.CoinValue(word)
-    if not coinWords then
-        coinWords = {}
-        for english, value in pairs(COIN) do coinWords[english] = value end
-        for name, value in pairs({ COPPER_AMOUNT = 1, SILVER_AMOUNT = 100, GOLD_AMOUNT = 10000 }) do
-            local format = rawget(_G, name)
-            local word = type(format) == "string" and format:match("^%%d%s+(%a+)$")
-            if word then coinWords[word] = coinWords[word] or value end
+    return CoinWords()[word]
+end
+
+--- The coin in `text`: "1 Gold 2 Silver 3 Copper" is 10203. Each number
+--- followed by a coin word counts.
+-- @return copper (nil when no coin was found), and true when the text is
+--         coin and nothing else (spaces, commas and line breaks aside)
+function Harvest.ReadCoins(text)
+    if type(text) ~= "string" or text == "" then return nil, false end
+    local _, words = CoinWords()
+    local copper, found, clean = 0, false, true
+    local pos, length = 1, #text
+    while pos <= length do
+        local from, to = text:find("%d+", pos)
+        if not from then break end
+        if text:sub(pos, from - 1):find("[^%s,]") then clean = false end
+        local amount = tonumber(text:sub(from, to))
+        local _, gap = text:find("^%s*", to + 1)
+        local at = (gap or to) + 1
+        local value, past
+        for _, word in ipairs(words) do
+            if text:sub(at, at + #word - 1) == word then
+                -- "Gold" is no coin in "Golden": a plain word ends at its end.
+                local next = text:sub(at + #word, at + #word)
+                if not (word:find("^%a+$") and next:find("^%a$")) then
+                    value, past = coinWords[word], at + #word
+                    break
+                end
+            end
+        end
+        if value and amount then
+            copper = copper + amount * value
+            found = true
+            pos = past
+        else
+            clean = false
+            pos = to + 1
         end
     end
-    return coinWords[word]
+    if text:sub(pos):find("[^%s,]") then clean = false end
+    if not found then return nil, false end
+    return copper, clean
 end
 
 function Harvest:IsMoney(slot, name)
@@ -1334,18 +1403,8 @@ end
 -- Every part of the name has to be a number followed by a coin, with nothing
 -- left over, so "Copper Ore" and "10 Pound Sledge" are safely items.
 function Harvest:NameLooksLikeMoney(name)
-    if type(name) ~= "string" or name == "" then return false end
-
-    local words, coins = 0, 0
-
-    for _, unit in name:gmatch("(%d+)%s+(%a+)") do
-        words = words + 1
-        if Harvest.CoinValue(unit) then coins = coins + 1 end
-    end
-
-    if words == 0 or words ~= coins then return false end
-
-    return (name:gsub("%d+%s+%a+%s*", "")) == ""
+    local copper, clean = Harvest.ReadCoins(name)
+    return copper ~= nil and clean
 end
 
 --- One slot's item into a corpse's record. An item in two slots of one
@@ -2254,7 +2313,7 @@ end
 -- not known, and that decides what a fix can use. So `/farm harvest check`
 -- arms a check, and the next loot window opened prints, for each value the
 -- harvest reads, whether it came back readable, secret, or not at all. The
--- lines are kept through ns.KeepCheck as lastProbe, for Claude to read.
+-- lines are kept through ns.KeepCheck as lastProbe.
 --
 -- It only reads, and every value goes through Describe, inside a pcall.
 -- A player's name is never printed: a unit that is a player says so instead.

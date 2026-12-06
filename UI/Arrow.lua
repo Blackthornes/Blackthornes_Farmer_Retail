@@ -24,6 +24,11 @@ local ArrowUI = ns.NewModule("ArrowUI")
 
 local Theme = ns.Theme
 
+-- Retail leaves Logic/Polestar.lua out of its TOC (docs/retail-differences.md
+-- section 1); without it the hand-off is TomTom's, as Polestar's own Take
+-- and Clear fall back to.
+local function ArrowLink() return ns.Polestar or ns.TomTom end
+
 local MEDIA = ([[Interface\AddOns\%s\Media\]]):format(ADDON)
 -- The slim pill's art (2026-11-25), drawn by tools/make_arrow_art.py.
 ArrowUI.ART = MEDIA .. [[Arrow\]]
@@ -89,6 +94,9 @@ local COLORS = {
     edgeThere = { 0.37, 0.88, 0.48 },
     rim = { 0.61, 0.45, 0.15 },
     rimThere = { 0.25, 0.54, 0.31 },
+    -- The corpse run's ghostly blue.
+    edgeGhost = { 0.62, 0.72, 0.80 },
+    rimGhost = { 0.50, 0.59, 0.67 },
     glass = { 0.090, 0.075, 0.055 },
     soft = { 0.81, 0.78, 0.68 },
 }
@@ -246,6 +254,51 @@ end
 -- The close gem
 --------------------------------------------------------------------------------
 
+--- How long the pill shows "You're there" before it puts itself away,
+--- seconds (the owner, 2026-12-05: stay a moment, then go).
+ArrowUI.ARRIVED_HOLD = 3
+--- The longest wait between two draws that still counts as one moment
+--- there. With TomTom or Polestar showing the way the pill is hidden and
+--- its driver draws it a little over a second apart; at one second flat
+--- the moment started over on every draw and the arrow never went.
+ArrowUI.ARRIVED_GAP = 2.5
+
+--- True when the arrow, there for ARRIVED_HOLD at the same place, put
+--- itself away (Arrow:Arrived). A node walk moves on instead.
+function ArrowUI:PutAwayOnArrival(state)
+    if state.mode ~= "arrived" then return false end
+    local key = type(state.target) == "table" and ns.Arrow.Key(state.target) or "?"
+    local now = Clock()
+    -- A new place, or not drawn for a while (the dial rests to every half
+    -- second at most, its driver to every second while hidden): the moment
+    -- starts now.
+    local seen = self.arrivedSeen
+    self.arrivedSeen = now
+    if self.arrivedKey ~= key or not self.arrivedAt or now < self.arrivedAt
+        or not seen or now - seen > ArrowUI.ARRIVED_GAP then
+        self.arrivedAt, self.arrivedKey = now, key
+        return false
+    end
+    if now - self.arrivedAt < ArrowUI.ARRIVED_HOLD then return false end
+    self.arrivedAt, self.arrivedKey = nil, nil
+    if not ns.Arrow:Arrived(state.target) then return false end
+    self.shown = nil
+    ArrowUI.Wins(false)
+    ArrowLink():Clear()
+    if ns.TravelCard then ns.TravelCard:Hide() end
+    if self.frame then self.frame:Hide() end
+    if ns.SettingsUI then pcall(ns.SettingsUI.Refresh, ns.SettingsUI) end
+    return true
+end
+
+--- True when Polestar is the arrow picked and `state` has no spot it could
+--- point at (a far place, or "somewhere in this zone").
+function ArrowUI.NowhereForPolestar(state)
+    if not (ns.Polestar and ns.Polestar.ArrowBy() == "polestar") then return false end
+    if type(state.trip) == "table" then return false end
+    return state.mode == "far" or state.mode == "here"
+end
+
 --- The close gem: the arrow off until turned on again.
 function ArrowUI:Close()
     ns.Arrow:SetOn(false)
@@ -393,12 +446,15 @@ function ArrowUI:Draw(force)
 
     local state = ns.Arrow:State(Clock())
     self.state = state
+    -- Not there (or hidden): the moment there starts again next time.
+    if state.mode ~= "arrived" then self.arrivedAt, self.arrivedKey = nil, nil end
 
     -- No open goal: nothing to follow, so out of the way until one is set.
     if state.mode == "off" or state.mode == "inside" or state.mode == "none" then
         if state.mode == "off" then self.shown = nil end
         ArrowUI.Wins(false)
-        ns.TomTom:Clear()
+        ArrowLink():Clear()
+        if ns.PolestarGoals then ns.PolestarGoals:Clear() end
         if ns.TravelCard then ns.TravelCard:Hide() end
         frame:Hide()
         return
@@ -409,7 +465,8 @@ function ArrowUI:Draw(force)
     -- one goes (the owner, 2026-11-30). One that never showed yet (another
     -- arrow up at login) waits, hidden.
     if not ArrowUI.Wins(true) then
-        ns.TomTom:Clear()
+        ArrowLink():Clear()
+        if ns.PolestarGoals then ns.PolestarGoals:Clear() end
         if ns.TravelCard then ns.TravelCard:Hide() end
         frame:Hide()
         if self.shown then
@@ -421,12 +478,25 @@ function ArrowUI:Draw(force)
     end
     self.shown = true
 
+    -- Polestar picked and a goal followed: every goal goes in Polestar's
+    -- Goals tab (Logic/PolestarGoals.lua), which moves on by itself when a
+    -- place is reached, so our arrival hold is skipped.
+    if ns.PolestarGoals and ns.PolestarGoals:Take(state) then
+        self.arrivedAt, self.arrivedKey = nil, nil
+        if ns.TravelCard then ns.TravelCard:Hide() end
+        frame:Hide()
+        return
+    end
+
+    -- There: the green check a moment, then the arrow puts itself away.
+    if self:PutAwayOnArrival(state) then return end
+
     -- The steps of a trip, beside the dial or TomTom's arrow alike.
     if ns.TravelCard then ns.TravelCard:Update(state) end
 
     -- TomTom installed and used: its arrow shows the way, so the dial hides
     -- and only one arrow is on screen. The driver below keeps it current.
-    local taken, forgot = ns.TomTom:Take(state)
+    local taken, forgot = ArrowLink():Take(state)
     if forgot then
         -- Removed from TomTom by the player: the arrow goes away too, as
         -- its close gem does, never back as the pill.
@@ -435,6 +505,13 @@ function ArrowUI:Draw(force)
         return
     end
     if taken then
+        frame:Hide()
+        return
+    end
+    -- Polestar picked, and a place with no spot to point at ("any capital
+    -- city"): Polestar is the arrow, so ours stays out of the way rather
+    -- than show a second arrow with nowhere to point (2026-12-06).
+    if ArrowUI.NowhereForPolestar(state) then
         frame:Hide()
         return
     end
@@ -456,6 +533,9 @@ function ArrowUI:Draw(force)
     if distance == "" then distance = ArrowUI.StepText(state) end
     -- Nothing to name: the place goes on top.
     if title == "" then title = place or "" end
+    -- The corpse run: the pill says "Your body", in a ghostly blue.
+    local ghost = type(state.trip) == "table" and state.trip.corpse == true
+    if ghost then title = place or title end
 
     -- Joined by hand: a table here was one more for the collector 33 times
     -- a second.
@@ -473,10 +553,11 @@ function ArrowUI:Draw(force)
         self:Fit()
     end
 
-    if self.drawnMode ~= state.mode then
-        self.drawnMode = state.mode
-        Tint(self.edge, arrived and COLORS.edgeThere or COLORS.edge, 0.9)
-        Tint(self.rim, arrived and COLORS.rimThere or COLORS.rim)
+    local look = ghost and (state.mode .. ":ghost") or state.mode
+    if self.drawnMode ~= look then
+        self.drawnMode = look
+        Tint(self.edge, arrived and COLORS.edgeThere or (ghost and COLORS.edgeGhost) or COLORS.edge, 0.9)
+        Tint(self.rim, arrived and COLORS.rimThere or (ghost and COLORS.rimGhost) or COLORS.rim)
         self.chevron:SetShown(pointing)
         self.glow:SetShown(pointing)
         self.check:SetShown(arrived)
@@ -561,7 +642,7 @@ function ArrowUI:Refresh()
         -- Nothing to wake while it is off: the driver rests until it is on.
         if self.driver then self.driver:Hide() end
         ArrowUI.Wins(false)
-        ns.TomTom:Clear()
+        ArrowLink():Clear()
         if self.frame then self.frame:Hide() end
         return
     end

@@ -18,6 +18,8 @@ local suite = env.NewSuite("zoneboard")
 local check = suite.check
 
 local ns = env.Load({ ui = true })
+-- The whole board (Show More); the compact board is tested in test_zoneboardcompact.lua.
+ns.db.zoneBoardOpen = true
 local L = ns.L
 local ZoneBoard, UI, FX = ns.ZoneBoard, ns.ZoneBoardUI, ns.ZoneBoardFX
 local Tracker = ns.Tracker
@@ -150,7 +152,7 @@ ZoneBoard:SetShowDone(true)
 check("Show Finished brings them back", #ZoneBoard:Rows(list) == 3)
 ZoneBoard:SetShowDone(false)
 check("the head lines", select(1, UI.HeadLines(1, 3)) == L.Format("%d of %d mobs unlocked", 1, 3)
-    and select(2, UI.HeadLines(1, 3)) == L.Format("%d to go. Each one opens its drop list.", 2))
+    and select(2, UI.HeadLines(1, 3)) == "")
 ZoneBoard:SetNearFirst(false)
 check("unticked Near Me First saves false", ns.db.zoneBoardNear == false)
 ZoneBoard.Order(rows, nil)
@@ -216,7 +218,9 @@ check("a very long name wraps, whole", row6.long and row6.name:GetText() == long
     and not row6.sub:IsShown() and not row6.tag:IsShown())
 UI:FillFinish(row6, keep, nil, false)
 check("a short name brings the place line back", not row6.long and row6.sub:IsShown())
-check("the foot says who is left out", UI.foot:GetText() == L["Rare mobs, bosses and town guards are left out."])
+check("the foot says nothing when nothing is hidden", UI.foot:GetText() == "")
+check("a Finish row's place is on its hover, not under its name",
+    UI.rows[1].sub:GetText() == "" and UI.RowPlace(UI.rows[1]) ~= nil, UI.rows[1].sub:GetText())
 ZoneBoard:SetTab("best")
 UI:Draw()
 check("BEST draws the crown on the top mob", UI.rows[1].data.name == "Test Wolf"
@@ -232,14 +236,19 @@ local TrackerUI = ns.TrackerUI
 if not TrackerUI.toolbar then TrackerUI:BuildToolbar(CreateFrame("Frame")) end
 TrackerUI:DrawToolbar()
 check("the Kills & Loot button shows while on", TrackerUI.toolbar.zone:IsShown())
-ns.HandleSlash("settings")
-local controls = ns.SettingsUI.controls
-check("the Settings rows are there", controls.zoneBoard and controls.zoneBoardBanner
-    and controls.zoneBoardLeftOut and controls.zoneBoardShow and controls.zoneBoardReset)
-check("no Hunt Window box", controls.zoneBoardHunt == nil)
+local zoneRows = env.SettingsRows(ns, "farmer", "zoneboard")
+local _, zoneLine = env.SettingsControl(ns, "farmer", "panels", "Zone Board")
+check("the Settings rows are there", zoneRows["Zone Done Banner:"] and zoneRows["Left Out:"] and zoneLine)
+check("no Hunt Window row", zoneRows["Hunt Window:"] == nil)
+local zoneShow
+for _, frame in ipairs(env.Descendants(zoneLine)) do
+    if rawget(frame, "isSwitch") and not zoneShow then zoneShow = frame end
+end
 ns.SettingsUI:Refresh()
-check("the Settings box reads on", controls.zoneBoard:GetChecked() == true)
-check("Left Out names who", controls.zoneBoardLeftOut:GetText() == L["Rare mobs, bosses, town guards, critters"])
+check("the Settings switch reads on", zoneShow and zoneShow:GetChecked() == true)
+local settingsSource = io.open(lfs_cwd .. "/UI/Settings.lua"):read("*a")
+check("Left Out names who", settingsSource:find('words:SetText(L["Rare mobs, bosses, town guards, critters"])', 1, true) ~= nil)
+ns.SettingsUI:Hide()
 
 -- The hunt ---------------------------------------------------------------------------
 ns.db.muteSounds = nil
@@ -266,7 +275,15 @@ check("picking another row brings Take Me There back", UI.go:IsShown() and UI.sk
 UI:Pick("Test Spider")
 check("and the hunted mob brings Next Mob back", UI.nextMob:IsShown() and UI.stop:IsShown())
 ns.FoldWindow:Fold(UI.frame)
-check("folded it names the mob", UI.trim.plate.title and UI.FoldTitle(ZONE, target) == L["FINISH"] .. " Test Spider 19/20")
+check("folded it names the mob", UI.trim.plate.title and UI.FoldTitle(ZONE, target) == L["Finish"] .. " Test Spider 19/20")
+-- The title plate is gone (2026-12-02); the folded bar reads the unseen name.
+local isFolded = ns.FoldWindow.IsFolded
+ns.FoldWindow.IsFolded = function() return true end
+UI:Draw()
+ns.FoldWindow.IsFolded = isFolded
+check("the folded bar still gets that name", UI.trim.plate.label:GetText() == UI.FoldTitle(ZONE, target),
+    UI.trim.plate.label:GetText())
+check("with no title plate drawn", not UI.trim.plate:IsShown())
 ns.FoldWindow:Unfold(UI.frame)
 check("unfolded the rows come back", UI.rows[1]:IsShown() and UI.rows[1].role == "target")
 
