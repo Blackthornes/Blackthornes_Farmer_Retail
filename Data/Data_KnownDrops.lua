@@ -52,10 +52,6 @@ DB:RegisterItem({ name = "Blackrock Pauldrons", id = 1445, sources = {
     { name = "Blackrock Hunter", zone = "Redridge Mountains", coords = { 69.3, 56.0 }, minLevel = 23, maxLevel = 24, searchOnly = true },
     { name = "Blackrock Tracker", zone = "Redridge Mountains", location = "Render's Camp", coords = { 31.2, 12.6 }, minLevel = 23, maxLevel = 24, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Blackwater Cutlass", id = 1951, sources = {
-    { name = "Defias Pirate", zone = "The Deadmines", minLevel = 19, maxLevel = 20, searchOnly = true },
-    { name = "Defias Squallshaper", zone = "The Deadmines", minLevel = 19, maxLevel = 20, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Bluegill Breeches", id = 3022, sources = {
     { name = "Bluegill Muckdweller", zone = "Wetlands", location = "Bluegill Marsh", coords = { 17.1, 30.5 }, minLevel = 23, maxLevel = 24, searchOnly = true },
 } })
@@ -94,9 +90,6 @@ DB:RegisterItem({ name = "Dark Runner Boots", id = 2232, sources = {
 } })
 DB:RegisterItem({ name = "Darkmoon Faire Fortune", id = 19422, category = "Quest item", sources = {
     { name = "Sayge", zone = "Elwynn Forest", coords = { 42.1, 69.0 }, minLevel = 55, maxLevel = 55, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Deadmines Cleaver", id = 1927, sources = {
-    { name = "Defias Henchman", zone = "The Deadmines", location = "The Deadmines", coords = { 41.1, 79.4 }, minLevel = 15, maxLevel = 16, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Deepwood Bracers", id = 3204, sources = {
     { name = "Mudsnout Gnoll", zone = "Hillsbrad Foothills", location = "Nethander Stead", coords = { 63.5, 62.6 }, minLevel = 26, maxLevel = 27, searchOnly = true },
@@ -163,10 +156,6 @@ DB:RegisterItem({ name = "Flawless Draenethyst Sphere", id = 8244, category = "Q
     { name = "Servant of Razelikh", zone = "Blasted Lands", coords = { 54.1, 52.5 }, minLevel = 57, maxLevel = 57, searchOnly = true },
     { name = "Razelikh the Defiler", zone = "Blasted Lands", coords = { 47.8, 29.9 }, minLevel = 60, maxLevel = 60, searchOnly = true },
     { name = "Teremus the Devourer", zone = "Blasted Lands", coords = { 53.1, 39.6 }, minLevel = 60, maxLevel = 60, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Flesh Piercer", id = 3336, sources = {
-    { name = "Daggerspine Shorestalker", zone = "Hillsbrad Foothills", location = "Eastern Strand", coords = { 61.0, 77.6 }, minLevel = 28, maxLevel = 29, searchOnly = true },
-    { name = "Daggerspine Screamer", zone = "Hillsbrad Foothills", location = "Eastern Strand", coords = { 61.9, 76.1 }, minLevel = 30, maxLevel = 30, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Foamspittle Staff", id = 1405, sources = {
     { name = "Murloc Oracle", zone = "Westfall", location = "Longshore", coords = { 26.7, 55.5 }, minLevel = 17, maxLevel = 18, searchOnly = true },
@@ -308,9 +297,6 @@ DB:RegisterItem({ name = "Lupine Axe", id = 1220, sources = {
 DB:RegisterItem({ name = "Madwolf Bracers", id = 897, sources = {
     { name = "Nightbane Vile Fang", zone = "Duskwood", coords = { 71.9, 72.3 }, minLevel = 29, maxLevel = 30, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Magic Dust", id = 2091, sources = {
-    { name = "Dust Devil", zone = "Westfall", coords = { 45.6, 49.3 }, minLevel = 18, maxLevel = 19, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Mallet of Zul'Farrak", id = 9240, category = "Quest item", sources = {
     { name = "Vile Priestess Hexx", zone = "The Hinterlands", location = "Jintha'Alor", coords = { 59.7, 78.2 }, minLevel = 51, maxLevel = 51, searchOnly = true },
 } })
@@ -335,10 +321,6 @@ DB:RegisterItem({ name = "Merrick's Bow", id = 281142, sources = {
 } })
 DB:RegisterItem({ name = "Mo'grosh Can Opener", id = 2823, sources = {
     { name = "Mo'grosh Brute", zone = "Loch Modan", location = "Mo'grosh Stronghold", coords = { 77.3, 14.0 }, minLevel = 19, maxLevel = 20, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Mo'grosh Masher", id = 2821, sources = {
-    { name = "Mo'grosh Enforcer", zone = "Loch Modan", coords = { 69.7, 25.2 }, minLevel = 18, maxLevel = 19, searchOnly = true },
-    { name = "Emogg the Crusher", zone = "Loch Modan", coords = { 69.7, 25.9 }, minLevel = 19, maxLevel = 19, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Mo'grosh Toothpick", id = 2822, sources = {
     { name = "Mo'grosh Ogre", zone = "Loch Modan", coords = { 69.7, 25.2 }, minLevel = 18, maxLevel = 19, searchOnly = true },
@@ -461,10 +443,6 @@ DB:RegisterItem({ name = "Skeletal Longsword", id = 2018, sources = {
 DB:RegisterItem({ name = "Skull Hatchet", id = 2066, sources = {
     { name = "Rockjaw Skullthumper", zone = "Dun Morogh", location = "Gol'Bolar Quarry", coords = { 69.2, 58.6 }, minLevel = 8, maxLevel = 9, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Skullsplitter Helm", id = 1624, sources = {
-    { name = "Skullsplitter Berserker", zone = "Stranglethorn Vale", location = "Ruins of Zul'Mamwe", coords = { 44.3, 44.9 }, minLevel = 43, maxLevel = 44, searchOnly = true },
-    { name = "Skullsplitter Headhunter", zone = "Stranglethorn Vale", location = "Ruins of Zul'Mamwe", coords = { 47.7, 41.9 }, minLevel = 43, maxLevel = 44, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Slayer's Battle Axe", id = 1461, sources = {
     { name = "Shadowhide Slayer", zone = "Redridge Mountains", coords = { 81.7, 54.9 }, minLevel = 25, maxLevel = 26, searchOnly = true },
 } })
@@ -475,9 +453,6 @@ DB:RegisterItem({ name = "Slimy Bag", id = 20766, sources = {
     { name = "Swamp Ooze", zone = "Dustwallow Marsh", coords = { 43.8, 55.1 }, minLevel = 37, maxLevel = 39, searchOnly = true },
     { name = "Corrosive Swamp Ooze", zone = "Dustwallow Marsh", coords = { 52.2, 54.3 }, minLevel = 38, maxLevel = 40, searchOnly = true },
     { name = "Acidic Swamp Ooze", zone = "Dustwallow Marsh", location = "Beezil's Wreck", coords = { 54.1, 56.4 }, minLevel = 39, maxLevel = 40, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Small Hand Blade", id = 816, sources = {
-    { name = "Harvest Golem", zone = "Westfall", location = "Moonbrook", coords = { 46.7, 67.0 }, minLevel = 11, maxLevel = 12, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Small Wooden Hammer", id = 2055, sources = {
     { name = "Kobold Laborer", zone = "Elwynn Forest", location = "Echo Ridge Mine", coords = { 47.8, 31.7 }, minLevel = 3, maxLevel = 4, searchOnly = true },
@@ -508,9 +483,6 @@ DB:RegisterItem({ name = "Spirewind Fetter", id = 9406, sources = {
     { name = "Shadowforge Digger", zone = "Badlands", location = "Uldaman", coords = { 38.6, 15.5 }, minLevel = 35, maxLevel = 36, searchOnly = true },
     { name = "Shadowforge Surveyor", zone = "Badlands", location = "The Maker's Terrace", coords = { 47.5, 10.5 }, minLevel = 35, maxLevel = 36, searchOnly = true },
     { name = "Shadowforge Ruffian", zone = "Badlands", location = "Dig One", coords = { 35.3, 14.9 }, minLevel = 36, maxLevel = 37, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Staff of Conjuring", id = 1933, sources = {
-    { name = "Defias Conjurer", zone = "The Deadmines", location = "The Deadmines", coords = { 41.0, 79.5 }, minLevel = 15, maxLevel = 15, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Staff of Horrors", id = 880, sources = {
     { name = "Skeletal Horror", zone = "Duskwood", coords = { 79.8, 61.9 }, minLevel = 23, maxLevel = 24, searchOnly = true },

@@ -63,6 +63,7 @@ local ICONS = {
     herb = [[Interface\Icons\INV_Misc_Flower_02]],
     ore = [[Interface\Icons\INV_Ore_Copper_01]],
     fish = [[Interface\Icons\INV_Misc_Fish_02]],
+    chest = [[Interface\Icons\INV_Box_02]],
 }
 
 -- At most this many items in a marker's hover card.
@@ -166,7 +167,7 @@ function MapMarkers:SetMineOnly(on)
 end
 
 -- What each marker kind needs, by the skill's English name.
-MapMarkers.KIND_SKILL = { herb = "Herbalism", ore = "Mining", fish = "Fishing" }
+MapMarkers.KIND_SKILL = { herb = "Herbalism", ore = "Mining", fish = "Fishing", chest = "Lockpicking" }
 -- How often the skills are read again; a learned or dropped skill also
 -- reads them at once (SKILL_LINES_CHANGED).
 MapMarkers.KNOWN_EVERY = 10
@@ -217,6 +218,12 @@ function MapMarkers.ReadKnown()
                 if got and not header then SkillFromName(name, nil, found) end
             end
         end
+    end
+
+    -- Lockpicking is no profession: Logic/Lockboxes.lua reads it.
+    if ns.Lockboxes then
+        local ok, known = pcall(ns.Lockboxes.Known)
+        if ok and known then found.Lockpicking = true end
     end
 
     return read and found or nil

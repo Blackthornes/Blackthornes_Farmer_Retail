@@ -55,6 +55,8 @@ GrindingUI.LAYOUTS = {
     rares = { "mob" },
     treasures = { "mob" },
     levelup = { "mob" },
+    -- And Lockboxes (UI/LockboxView.lua).
+    lockbox = { "mob" },
 }
 -- Every column any view has.
 local ALL_KEYS = { "type", "mob", "level", "skill", "gives", "worth", "count", "kills", "spots", "respawn", "hour",
@@ -91,6 +93,7 @@ function GrindingUI.Layout()
     if ns.Grinding.IsFishView(gives) then return "fish" end
     if ns.Grinding.IsRareView(gives) then return gives end
     if ns.Grinding.IsLevelUpView(gives) then return "levelup" end
+    if ns.Grinding.IsLockboxView(gives) then return "lockbox" end
     if gives == "skinning" then return "leather" end
     return "mobs"
 end
@@ -331,6 +334,7 @@ function GrindingUI:Build(frame)
     -- So do Rares and Treasures, and Level Up.
     if ns.RaresView then ns.RaresView:Build(panel) end
     if ns.LevelUpView then ns.LevelUpView:Build(panel) end
+    if ns.LockboxView then ns.LockboxView:Build(panel) end
 
     -- Level Up's top row: "Zone: X  Levels: A to B", and the Mini Panel
     -- switch at its right end, in place of the level band.
@@ -343,6 +347,33 @@ function GrindingUI:Build(frame)
     end, ns.LevelUp and ns.LevelUp.MiniOn() or false)
     miniSwitch:Hide()
     self.miniSwitch = miniSwitch
+    -- Retail: Grind to 60 is left out of the TOC, so no Grind Style or
+    -- All Zones.
+    if ns.LevelUpView then
+        -- "Grind Style:" and its menu, left of the Mini Panel switch.
+        local styleMenu = ns.LevelUpView.StyleMenu(view)
+        styleMenu:Hide()
+        self.styleMenu = styleMenu
+        local styleLabel = Theme.CreateLabel(view, "small", "text", "RIGHT")
+        styleLabel:SetText(L["Grind Style:"])
+        styleLabel:SetPoint("RIGHT", styleMenu, "LEFT", -8, 0)
+        styleLabel:Hide()
+        self.styleLabel = styleLabel
+        -- "All Zones:", left of Grind Style: every zone's mobs in the list.
+        local allZones = Widgets.CreateSwitch(view, L["All Zones:"], function(on)
+            if ns.LevelUp then ns.LevelUp:SetAllZones(on) end
+        end, ns.LevelUp and ns.LevelUp.AllZones() or false)
+        allZones:SetPoint("RIGHT", styleLabel, "LEFT", -18, 0)
+        allZones:HookScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(L["Adds mobs from every zone to the list."], Theme.Unpack("text"))
+            GameTooltip:Show()
+        end)
+        allZones:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        allZones:Hide()
+        self.allZonesSwitch = allZones
+    end
 
     local list = Widgets.CreateRowList(panel, {
         rowHeight = ROW_HEIGHT,
@@ -471,6 +502,7 @@ function GrindingUI:LayoutChips()
     local gives = ns.Grinding:Gives()
     local nodes = ns.Grinding.IsNodeView(gives) or ns.Grinding.IsFishView(gives)
         or ns.Grinding.IsRareView(gives) or ns.Grinding.IsLevelUpView(gives) or GrindingUI.Layout() == "route"
+        or ns.Grinding.IsLockboxView(gives)
     for _, chip in ipairs(self.typeChips) do
         chip:Show()
         chip.resting = nodes
@@ -482,9 +514,12 @@ function GrindingUI:LayoutChips()
     -- and you do not know Skinning.
     local leather = ns.Grinding.OffersLeather()
     local levelUp = ns.LevelUp ~= nil and ns.LevelUp.IsOn()
+    -- Lockboxes shows only while you know Lockpicking.
+    local lockpicking = ns.Lockboxes ~= nil and ns.Lockboxes.Known()
     local first = true
     for _, chip in ipairs(self.givesChips) do
-        if (chip.givesKey == "skinning" and not leather) or (chip.givesKey == "levelup" and not levelUp) then
+        if (chip.givesKey == "skinning" and not leather) or (chip.givesKey == "levelup" and not levelUp)
+            or (chip.givesKey == "lockbox" and not lockpicking) then
             chip:Hide()
         else
             chip:Show()
@@ -514,9 +549,10 @@ function GrindingUI:LayoutChips()
     local sortWidth = ChipWidth(sort)
     sort:SetWidth(sortWidth)
     sort:ClearAllPoints()
-    -- Level Up has no Sort: its headings sort it.
-    sort:SetShown(not ns.Grinding.IsLevelUpView(gives))
-    if ns.Grinding.IsLevelUpView(gives) then
+    -- Level Up and Lockboxes have no Sort: their headings sort them.
+    local headed = ns.Grinding.IsLevelUpView(gives) or ns.Grinding.IsLockboxView(gives)
+    sort:SetShown(not headed)
+    if headed then
         sort:SetParent(self.band)
         sort:SetPoint("LEFT", self.mineButton, "RIGHT", 10, 0)
     elseif self:TopRowRoom() >= sortWidth + 10 then
@@ -692,6 +728,7 @@ GrindingUI.GIVES_TIPS = {
     fish = { L["Fish"], L["The spots you fished, and what your casts were worth. Click again for mobs."] },
     rares = { L["Rares"], L["Rare mobs, where they stand and what they can drop. Click again for mobs."] },
     treasures = { L["Treasures"], L["Treasure chests, where they sit and what they hold. Click again for mobs."] },
+    lockbox = { L["Lockboxes"], L["Mobs and chests that give lockboxes, with the Lockpicking each needs. Click again for mobs."] },
 }
 
 -- Route Mode's hover on each page.
@@ -1004,6 +1041,11 @@ function GrindingUI.FooterText(layout)
     if layout == "fish" then
         local skill = ns.Fishing and ns.Fishing:Skill()
         if skill then return L.Format("Your %s: %d.", L["Fishing"], skill) end
+        return ""
+    end
+    if layout == "lockbox" then
+        local skill = ns.Lockboxes and ns.Lockboxes.Skill()
+        if skill then return L.Format("Your %s: %d.", L["Lockpicking"], skill) end
         return ""
     end
     if layout ~= "nodes" and layout ~= "leather" then return "" end
@@ -1357,10 +1399,10 @@ function GrindingUI:OnRowClick(data, button)
             ns.HideMenu:Open({ { kind = "action", text = L["Open Loot Table"], run = Do },
                 { kind = "source", name = data.mob.name } })
         elseif data.type == "node" then
-            ns.HideMenu:Open({ { kind = "action", text = L["Show the Way"], run = Do },
+            ns.HideMenu:Open({ { kind = "action", text = L["Take Me There"], run = Do },
                 { kind = "source", name = data.node.name } })
         elseif data.type == "spot" then
-            ns.HideMenu:Open({ { kind = "action", text = L["Show the Way"], run = Do },
+            ns.HideMenu:Open({ { kind = "action", text = L["Take Me There"], run = Do },
                 { kind = "source", name = data.spot.name } })
         end
         return
@@ -1748,7 +1790,8 @@ function GrindingUI:Render(arrive)
         self.zones = zones
         camps = {}
         rows = self:NodeRows(zones, low, high)
-    elseif layout == "route" or layout == "rares" or layout == "treasures" or layout == "levelup" then
+    elseif layout == "route" or layout == "rares" or layout == "treasures" or layout == "levelup"
+        or layout == "lockbox" then
         -- The route draws itself over the list (UI/GatherRoute.lua), and so
         -- do Rares and Treasures (UI/RaresView.lua).
         self.zones = nil
@@ -1780,6 +1823,8 @@ function GrindingUI:Render(arrive)
     self:ShowRoute(layout == "route")
     self:ShowRares(layout)
     self:ShowLevelUp(layout == "levelup")
+    -- Last, so the list stays hidden under whichever view shows.
+    self:ShowLockboxes(layout == "lockbox")
 
     self.list:SetData(rows, not arrive)
     if arrive then self.list:Arrive() end
@@ -1826,6 +1871,22 @@ function GrindingUI:ShowRares(layout)
     end
 end
 
+--- Show the Lockboxes view over the list, or put the list back.
+function GrindingUI:ShowLockboxes(on)
+    local view = ns.LockboxView
+    if not view or not view.frame then return end
+    local was = self.lockboxShown
+    self.lockboxShown = on
+    view:Toggle(self, on)
+    if on then
+        local ok, words = pcall(view.Update, view)
+        if ok and type(words) == "string" then self.footer:SetText(words) end
+        if not ok and ns.Debug then ns.Debug("lockbox view: " .. tostring(words)) end
+    elseif was then
+        self:PlaceHeadings()
+    end
+end
+
 --- Show the Level Up view over the list, or put the list back; its top
 --- row in place of the level band.
 function GrindingUI:ShowLevelUp(on)
@@ -1835,6 +1896,12 @@ function GrindingUI:ShowLevelUp(on)
     end
     if self.levelUpTop then self.levelUpTop:SetShown(on) end
     if self.miniSwitch then self.miniSwitch:SetShown(on) end
+    if self.allZonesSwitch then self.allZonesSwitch:SetShown(on) end
+    if self.styleMenu then
+        self.styleMenu:SetShown(on)
+        self.styleLabel:SetShown(on)
+        if not on and self.styleMenu.menu then self.styleMenu.menu:Hide() end
+    end
     if not view or not view.frame then return end
     local was = self.levelUpShown
     self.levelUpShown = on
@@ -1857,6 +1924,26 @@ function GrindingUI:PaintLevelUpTop(view)
     switch:ClearAllPoints()
     local settings = ns.UI and ns.UI.settingsButton and ns.UI.settingsButton:GetWidth() or 0
     switch:SetPoint("RIGHT", self.view, "TOPRIGHT", -(PADDING + settings + 12), -((ns.UI.HEAD_TOP or 26) + 12))
+    self:PaintStyle()
+    self:PaintAllZones()
+end
+
+--- The All Zones switch shows the saved choice.
+function GrindingUI:PaintAllZones()
+    local switch = self.allZonesSwitch
+    if not switch then return end
+    local on = ns.LevelUp.AllZones()
+    if switch:GetChecked() ~= on then switch:SetChecked(on) end
+end
+
+--- The Grind Style menu shows the saved style, left of the switch.
+function GrindingUI:PaintStyle()
+    local menu = self.styleMenu
+    if not menu then return end
+    menu:ClearAllPoints()
+    menu:SetPoint("RIGHT", self.miniSwitch, "LEFT", -18, 0)
+    if menu:GetValue() ~= ns.LevelUp.Style() then menu:SetValue(ns.LevelUp.Style()) end
+    if ns.LevelUpMini and ns.LevelUpMini.PaintStyle then ns.LevelUpMini:PaintStyle() end
 end
 
 --- "Hide skinning" moved: the chips are laid out again (the Skinning

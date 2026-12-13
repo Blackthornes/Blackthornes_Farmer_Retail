@@ -52,6 +52,10 @@ suite.check("it loads and logs in", ok, err)
 -- the one Settings window shows no row for a feature Retail leaves out.
 suite.check("no Polestar hand-off", ns.Polestar == nil and ns.PolestarGoals == nil)
 suite.check("no Grind to 60", ns.LevelUp == nil and ns.LevelUpUI == nil and ns.LevelUpMini == nil)
+-- Seventh catch-up (Forever 1.56.1): no Polestar Grind tab or route walks,
+-- and no Lockboxes (Retail has no Lockpicking skill).
+suite.check("no Polestar Grind or route", ns.PolestarGrind == nil and ns.PolestarRoute == nil)
+suite.check("no Lockboxes", ns.Lockboxes == nil and ns.LockboxView == nil)
 local leftOutRows = { "Lead Me There:", "Use Teleports:", "Walk Around Danger:", "Trail on Minimap:",
     "Lead Me to My Body:", "Rare Seen:", "Rare Pins:", "Treasure Pins:", "Fishing Buttons:",
     "One Key Fishing:", "Fishing Panel:", "Grind to 60 Tab:", "Move On Alert:", "Grind to 60",

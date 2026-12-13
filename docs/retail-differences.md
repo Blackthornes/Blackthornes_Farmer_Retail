@@ -20,8 +20,9 @@ The rules:
   they do nothing on Retail. A new Forever feature that needs one of these
   is a question for the owner.
 
-Baseline: Forever `main` at `7135811` (2026-12-06, Forever 1.46.0 and
-after), merged in the sixth catch-up; before it `113fb25` (Forever 1.39.1,
+Baseline: Forever `main` at `c030826` (2026-12-13, Forever 1.56.1),
+merged in the seventh catch-up; before it `7135811` (2026-12-06, Forever
+1.46.0, the sixth catch-up) and `113fb25` (Forever 1.39.1,
 PR #33) and `eb3d82d` (2026-11-15, Forever 1.18.0: loot
 beacons, node sound, the map gem, quest count position, TSM price sources,
 Mute All Sounds, Window Spots, session timer, vendor-only rankings),
@@ -71,6 +72,16 @@ the same PR, and every catch-up PR moves the baseline line.
     `UI/LevelUpView.lua`, `UI/LevelUpMini.lua`: Retail mobs scale to your
     level, and its Go To uses Classic routes). A Retail Grind to 60 is its
     own job on the owner's yes.
+  - Seventh catch-up (Forever 1.56.1, the owner said bring over all that
+    works on Retail, 2026-12-13): Grind to 60's Skipped window
+    (`UI/LevelUpSkipped.lua`), Polestar's Grind tab and route walks
+    (`Logic/PolestarGrind.lua`, `Logic/PolestarRoute.lua`), with the two
+    above; and Lockboxes on the Grind tab (`Logic/Lockboxes.lua`,
+    `UI/LockboxView.lua`): it reads Classic's Lockpicking skill and box
+    list, and Retail rogues have no Lockpicking skill. Its chest pins need
+    it, so none are made on Retail. `tools/test_lockboxes.lua` (run in
+    Forever mode) skips its chest icon check where `MapMarkers.IconFor` is
+    missing (Retail's markers draw icons their own way).
 - `Bindings.xml` ships (the game reads it by itself, not through the TOC):
   the window key and the Farm HUD key. Retail's copy has no One Key
   Fishing line (`CLICK BlackthornesFarmerFishKey`). **Keep Retail** for
@@ -122,6 +133,11 @@ So the addon loads and logs in without them (checked by
   `if ns.Rares`, and the Loot page's FISHING section and its two rows only
   `if ns.FishingBar` / `ns.OneKeyFishing`. The Grind to 60 rows were
   already `if ns.LevelUp` in Forever.
+- Seventh catch-up: `UI/Grinding.lua` builds the Grind to 60 "Grind
+  Style:" menu and "All Zones:" switch only `if ns.LevelUpView`; the
+  FISHING rows "See-Through Window:" and "Key Skips Lures:" sit under the
+  `ns.FishingBar` / `ns.OneKeyFishing` guards. `Logic/Harvest.lua`'s new
+  `Harvest:MoveRecord` (Forever) keeps Retail's `scales` join (section 4).
 - `UI/Arrow.lua`: `ArrowLink()` is `ns.Polestar or ns.TomTom`, used where
   Forever calls `ns.Polestar:Take` and `:Clear` (Polestar's own fall back
   to TomTom's).
@@ -161,7 +177,7 @@ version, and must reach the other corpses too (through `AddSlot`,
 
 `Logic/Harvest.lua`: `Harvest.SCALE_SLACK`, `Harvest.PlayerLevel`,
 `Harvest.ZoneScales`, `Harvest:NoteScaling` (called from `GetRecord`),
-`Harvest.Levels`, and `scales` merged in `Harvest:NameUnnamed`. Readers:
+`Harvest.Levels`, and `scales` merged in `Harvest:MoveRecord` (called by `NameUnnamed`). Readers:
 `Logic/Grinding.lua` (`Grinding:Mobs`), `Logic/Rankings.lua`
 (`Rankings:OwnLevels`), `Logic/Search.lua` (`LowLevel`, `HighLevel`,
 `Scales`, `FoundItems`, `Here`), `Logic/Spots.lua` (the same helpers,

@@ -670,11 +670,15 @@ function TrackerUI:Build()
     -- The house glow round its edge, as the windows have.
     Theme.Halo(frame, 8, HALO_REST)
 
+    -- Locked (UI/PanelSnap.lua, Lock Panels), a drag does nothing; the rows
+    -- and the total line pass their drags here, so this one check holds them.
     frame:SetScript("OnDragStart", function(self)
+        if ns.PanelLock and ns.PanelLock.IsLocked("tracker") then return end
         TrackerUI.dragging = true
         self:StartMoving()
     end)
     frame:SetScript("OnDragStop", function(self)
+        if not TrackerUI.dragging and ns.PanelLock and ns.PanelLock.IsLocked("tracker") then return end
         self:StopMovingOrSizing()
         TrackerUI.dragging = false
         TrackerUI:AnchorTop()
@@ -697,7 +701,7 @@ function TrackerUI:Build()
     header:SetHeight(HEADER)
 
     Theme.HouseHeader(header)
-    -- The box, for Panel Style's Like Quest List (UI/PanelStyle.lua): the
+    -- The box, for Panel Style's Borderless (UI/PanelStyle.lua): the
     -- header's fill, stripe, glow and sheen, taken before its words go on.
     local chrome = ns.PanelStyle and ns.PanelStyle.Chrome(header) or {}
 
@@ -724,13 +728,28 @@ function TrackerUI:Build()
             -- An open Settings page shows the panel's switch: keep it in step,
             -- as /farm tracker off does.
             if ns.SettingsUI and ns.SettingsUI.Refresh then ns.SettingsUI:Refresh() end
-            ns.Print(L["kill and loot panel hidden. /farm tracker brings it back."])
+            ns.Print(L["Kills & Loot is closed. Middle-click the minimap button to bring it back."])
         end,
     })
     local close = gems.close
     close:ClearAllPoints()
     close:SetPoint("RIGHT", header, "TOPRIGHT", -6, -TITLE_LINE / 2)
     self.gems = gems
+    -- The lock gem left of the fold gem (Lock Panels, 2026-12-08).
+    if ns.PanelLock then
+        gems.lock = ns.PanelLock:Gem(header, "tracker", gems.fold:GetWidth())
+        gems.lock:SetPoint("RIGHT", gems.fold, "LEFT", -4, 0)
+    end
+    -- The round See-Through button left of them (the owner, 2026-12-10),
+    -- as Grind to 60's mini panel has it: Off, or back to the level picked.
+    if ns.SeeThrough and ns.SeeThrough.Round then
+        gems.see = ns.SeeThrough.Round(header, {
+            size = gems.fold:GetWidth(),
+            on = function() return TrackerUI:SeeThroughOn() end,
+            flip = function() TrackerUI:FlipSeeThrough() end,
+        })
+        gems.see:SetPoint("RIGHT", gems.lock or gems.fold, "LEFT", -4, 0)
+    end
 
     -- The session's gathered value on the title bar's second line
     -- (2026-09-27). Built like a line row so the count-up, glow and "+38s" in
@@ -770,8 +789,8 @@ function TrackerUI:Build()
     self.titleRow = total
     self.header = header
     self.closeButton = close
-    -- The Open button (UI/OpenButton.lua) sits left of the fold gem.
-    self.openAnchor = gems.fold
+    -- The Open button (UI/OpenButton.lua) sits left of the gems.
+    self.openAnchor = gems.see or gems.lock or gems.fold
     self.lines = {}
     self.cards = {}
     self.scroll = self.scroll or 0
@@ -810,7 +829,7 @@ end
 
 --- Hand the panel to Panel Style (UI/PanelStyle.lua): its box (the rim, the
 --- header, the rule and the tabs' edges), its heading and the buttons that
---- show only under the mouse in the Like Quest List style.
+--- show only under the mouse in the Borderless style.
 function TrackerUI:BuildPanelStyle(frame, chrome)
     local PanelStyle = ns.PanelStyle
     if not PanelStyle then return end
@@ -826,7 +845,7 @@ function TrackerUI:BuildPanelStyle(frame, chrome)
         buttons = function()
             local bar = TrackerUI.toolbar or {}
             local gems = TrackerUI.gems or {}
-            return { gems.fold, gems.close, bar.sort, bar.clear, bar.zone }
+            return { gems.fold, gems.close, bar.sort, bar.clear, bar.zone, gems.lock, gems.see }
         end,
         refresh = function()
             TrackerUI:ApplySeeThrough()
@@ -965,7 +984,7 @@ function TrackerUI:ApplySeeThrough()
     local frame, watch = self.frame, self.seeThroughWatch
     if not frame or not watch then return end
 
-    -- Like Quest List (UI/PanelStyle.lua): no glass at all, the mouse
+    -- Borderless (UI/PanelStyle.lua): no glass at all, the mouse
     -- brings none back, and every word keeps its shadow.
     if ns.PanelStyle and ns.PanelStyle:IsQuest() then
         watch:SetScript("OnUpdate", nil)
@@ -1011,6 +1030,15 @@ function TrackerUI:SetSeeThrough(on)
     ns.db.trackerSeeThrough = on == true
     self:ApplySeeThrough()
     if self.frame and self.frame:IsShown() then self:Refresh() end
+    local see = self.gems and self.gems.see
+    if see then see:Paint() end
+end
+
+--- The round button: see-through on at the level picked (More until one
+--- is), or off. An open Settings page follows.
+function TrackerUI:FlipSeeThrough()
+    self:SetSeeThrough(not self:SeeThroughOn())
+    if ns.SettingsUI and ns.SettingsUI.Refresh then pcall(ns.SettingsUI.Refresh, ns.SettingsUI) end
 end
 
 --- Pick how much glass stays, 1 to #SEE_THROUGH_LEVELS.
@@ -2970,7 +2998,7 @@ function TrackerUI:DrawCard(index, first, last, live)
     card:SetPoint("TOPLEFT", first, "TOPLEFT", PADDING - 5, 1)
     card:SetPoint("BOTTOMRIGHT", last, "BOTTOMRIGHT", -(PADDING - 5), -1)
 
-    -- Like Quest List: no card round the lines, only the gold left edge.
+    -- Borderless: no card round the lines, only the gold left edge.
     local bare = self.glassBare == true
     for _, edge in ipairs(card.edges) do
         edge:SetShown(not bare)
@@ -3457,7 +3485,7 @@ function TrackerUI:SetFolded(on)
         for _, part in ipairs({ self.tabStrip, self.toolbar, self.rule }) do
             if part then part:Show() end
         end
-        -- Like Quest List keeps the rule hidden: the yellow line is its own.
+        -- Borderless keeps the rule hidden: the yellow line is its own.
         if self.glassBare and self.rule then self.rule:Hide() end
     end
     if self.frame and self.frame:IsShown() then self:Refresh() end
@@ -3872,7 +3900,7 @@ function TrackerUI:Place()
     local groupSpot = self.grouped and type(db.trackerGroupX) == "number"
         and type(db.trackerGroupY) == "number"
 
-    -- Like Quest List: never dragged, it lines up under the game's quest
+    -- Borderless: never dragged, it lines up under the game's quest
     -- list (UI/PanelStyle.lua). A spot picked for groups still wins.
     if not groupSpot and self:AtFirstSpot() and ns.PanelStyle
         and ns.PanelStyle:PlaceUnderQuestList(self.frame) then

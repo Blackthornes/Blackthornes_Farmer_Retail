@@ -335,6 +335,11 @@ function Widgets.CreateButton(parent, text, onClick, opts)
     button.label:SetPoint("CENTER")
     button.label:SetText(text)
     Theme.PlateLabel(button.label)
+    -- Its words sit on its own face, so a see-through panel's outline
+    -- (Theme.WordsOverWorld) would only smudge them. A face that fades with
+    -- the panel's glass gives them the outline back (SeeThrough:AddGlass).
+    Theme.KeepOwnLook(button.label, true)
+    button.background.plateLabel = button.label
 
     -- Never narrower than its text: the game's font runs wider than a width
     -- picked by eye.
@@ -581,6 +586,23 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
                 entry.columns = {}
                 entry.mark = Theme.AccentStripe(entry, 2)
                 entry.mark:Hide()
+                -- An option may carry a one-sentence hover (`option.tip`),
+                -- under its name.
+                local enter, leave = entry:GetScript("OnEnter"), entry:GetScript("OnLeave")
+                entry:SetScript("OnEnter", function(self)
+                    if enter then enter(self) end
+                    local option = self.option
+                    if option and option.tip and GameTooltip then
+                        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+                        GameTooltip:AddLine(option.text, Theme.Unpack("heading"))
+                        GameTooltip:AddLine(option.tip, 1, 1, 1, true)
+                        GameTooltip:Show()
+                    end
+                end)
+                entry:SetScript("OnLeave", function(self)
+                    if leave then leave(self) end
+                    if self.option and self.option.tip and GameTooltip then GameTooltip:Hide() end
+                end)
                 entries[index] = entry
             end
 
@@ -674,7 +696,21 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
         return self.selected
     end
 
+    --- How wide the open list must be to show every option in full.
+    local function MenuWidth()
+        local widest = 0
+        for _, option in ipairs(dropdown.options) do
+            local ok, w = pcall(Theme.TextWidth, "small", option.text)
+            w = ok and tonumber(w) or 0
+            widest = math.max(widest, math.ceil(w) + 16 + ColumnsWidth(option))
+        end
+        if #dropdown.options > MENU_ROWS then widest = widest + 6 end
+        return widest + 2
+    end
+
     --- Down from the box, or up from it when the screen has no room below.
+    --- A list wider than its box keeps the box's left edge, or its right
+    --- edge when the screen has no room to the right.
     local function Place()
         local up = false
         pcall(function()
@@ -685,13 +721,24 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
             up = below < need and above >= need
         end)
         menu:ClearAllPoints()
-        if up then
-            menu:SetPoint("BOTTOMLEFT", dropdown, "TOPLEFT", 0, 2)
-            menu:SetPoint("BOTTOMRIGHT", dropdown, "TOPRIGHT", 0, 2)
-        else
-            menu:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, -2)
-            menu:SetPoint("TOPRIGHT", dropdown, "BOTTOMRIGHT", 0, -2)
+        local box = tonumber(dropdown:GetWidth()) or 0
+        local need = MenuWidth()
+        local v, y = up and "BOTTOM" or "TOP", up and 2 or -2
+        local edge = up and "TOP" or "BOTTOM"
+        if need <= box then
+            menu:SetPoint(v .. "LEFT", dropdown, edge .. "LEFT", 0, y)
+            menu:SetPoint(v .. "RIGHT", dropdown, edge .. "RIGHT", 0, y)
+            return
         end
+        local left = true
+        pcall(function()
+            local scale = dropdown:GetEffectiveScale()
+            local right = dropdown:GetLeft() * scale + need * scale
+            left = right <= UIParent:GetRight() * UIParent:GetEffectiveScale()
+        end)
+        local side = left and "LEFT" or "RIGHT"
+        menu:SetWidth(need)
+        menu:SetPoint(v .. side, dropdown, edge .. side, 0, y)
     end
 
     -- The menu opens on UIParent at the box's own scale, so a window
@@ -2492,7 +2539,11 @@ local function NewPickBar(parent, onPick)
                 local picked = segment.value == bar.picked
                 local hover = greyed and 0 or Motion:Value(segment, "hover")
                 segment.fill:SetShown(picked or hover > 0)
-                if picked then
+                local Glass = ns.GlassLook
+                if picked and Glass and Glass.On() then
+                    -- The glass look (UI/GlassLook.lua): a gold tint.
+                    Glass.PaintPicked(segment.fill, segment.label, greyed)
+                elseif picked then
                     segment.fill:SetColorTexture(Theme.Unpack("accent", greyed and 0.45 or 1))
                     segment.label:SetTextColor(Theme.Unpack("ink"))
                 else

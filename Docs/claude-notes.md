@@ -402,6 +402,10 @@ subtracts exactly the ledger from the records (dropping one that is left
 empty) and deletes it. Everything is worked a few records a frame. Tested in
 `tools/test_transfer.lua` and `tools/test_importwindow.lua`.
 A fix to `Core/Serialize.lua` still belongs in Tradeskills' too.
+Remove crosses each record off the ledger as it comes out (2026-12-07): a
+removal cut short by a reload or a crash left the whole ledger, and a
+second Remove took the records already out again, from the player's own
+counts. Guarded by `tools/test_deepaudit.lua`.
 
 Paste without the freeze (the owner said build it, 2026-11-28, from the
 mockup `farmer-paste-no-freeze`). Farmer's own reading was never the
@@ -935,7 +939,9 @@ takes its place (`DB:AddSource`). In the search, an item someone has
 looted comes before one known only from leads at the same score
 (`Search.LeadsOnly`). 185 items, 299 spots at first; the rest had no
 English name, mob name or place to stand. Never announced. Tested in
-`tools/test_knowndrops.lua`.
+`tools/test_knowndrops.lua`. `--prune` (2026-12-08) takes out items another
+data file has since gained, with no other input; each fold-in runs it after
+the harvest import (`tools/test_make_known_drops.py`).
 
 ## Random suffixes count as their item
 
@@ -1187,6 +1193,14 @@ is true once a button's parent is no longer the minimap; then
 alone instead of pinning it back on the ring, where it ended up out of
 sight. Show and Hide still follow "Combine Addon Buttons:". Tested in
 `tools/test_sharedminimap.lua` (and Farmer's `tools/test_minimap.lua`).
+
+Middle-click for Kills & Loot (FILE_VERSION 6, 2026-12-09, the owner said
+yes): with Farmer loaded, a middle-click on the shared button runs Farmer's
+`middle` (brings back its closed panels) and the hover shows Farmer's own
+`middleTip` line ("Middle-click for Kills & Loot.", from Farmer's language
+files). Without Farmer, no line, and a middle-click opens the menu. Farmer's
+close line now says "Kills & Loot is closed. Middle-click the minimap button
+to bring it back."
 
 ## The settings pages (from Tradeskills)
 
@@ -1830,10 +1844,15 @@ loot table's item tooltip lists what it opens to
 owner, 2026-10-15: `Value:Session`, the Loot tab, a mob's loot worth and
 the panel's slot tooltip use `WorthOf`); opened loot never joins
 `Tracker.sessionLoot`, so nothing counts twice. Stats still prices the
-clam when looted. An opening is caught by the bag click (`UseContainerItem`),
-else by the loot window's `Item-` source guid matched to a bag slot
-(`Containers:FromSource`, `C_Item.GetItemGUID`), since none had been
-recorded in game. A disenchant opens a window that names the broken item
+clam when looted. An opening is caught by the item the game locks while
+its window is open (`Containers:OnItemLock`, `ITEM_LOCK_CHANGED`, with
+nothing on the cursor; a slot freed before any window opened was only
+moved), else by the loot window's `Item-` source guid matched to a bag slot
+(`Containers:FromSource`, `C_Item.GetItemGUID`). The game's bag-use call
+(`C_Container.UseContainerItem`) is never hooked: every bag click runs
+through it, and a hook there gets the addon named when the game blocks an
+item used from the bags (taken out 2026-12-12; `tools/test_baguse_notaint.lua`
+fails if any file hooks or writes it). A disenchant opens a window that names the broken item
 too, so it is told apart (2026-10-17, the owner saw greens counted as
 opened): gear (`Containers.IsGear`, `WorldDrops.IsGear`) is never a
 container, and a window just after the player's own Disenchant
@@ -1879,7 +1898,7 @@ loot" (`autoOpen`, off unless ticked) opens the next one each
 the call (no Test button since the owner, 2026-10-23: the first opening
 is the check, `OpenButton:Learned`, kept in `openTest` with `quiet`;
 `/farm openbutton test` still runs it by hand); one the game refuses (its "internal loot error", with no loot window) is tried again, and left for the session only after `OpenButton.STRIKES` (3) tries in a row stay shut (`OpenButton.tried`, counted; a click on the button or one that opens starts it again). It waits for the bags to take the last loot (`BAG_UPDATE_DELAYED`, at most `BAG_WAIT`) before the next, since using one sooner gives the game's internal bag error, and with the game's Auto Loot on it loots a window it opened itself (`TakeLoot`, `LootSlot` a frame after Farmer reads it), which the game does not when an addon opens it. A try is judged only once the bags show it (`Settle` in `BagsTook`), and when the next clam's slot is still locked from the last opening it looks again (`RETRIES`, `lockedLoot`) rather than stop.
-`openButton` (on unless
+Automatically also opens one already in the bags with no loot window to wait for (2026-12-06: it used to wait for the next loot window, so picking it with clams in the bags did nothing): `KickIfWaiting` runs as it is picked, after each settled bag change, as a fight ends and as a vendor, bank or mailbox closes; `Kick` sends one try at a time and waits while a loot window is open, the bags are taking loot or the last try is not judged yet. Picking Automatically clears a `blocked` check so the next opening checks again, and keeps the button. `openButton` (on unless
 unticked), `autoOpen` and `openTest` are account wide; never rename them.
 Loot page; `/farm openbutton [on|off|test|auto on|off]`. Tested in
 `tools/test_openbutton.lua`.
@@ -1928,8 +1947,7 @@ list; the code, the module and the saved keys keep their see-through
 names. Never announce the wording change.
 
 Brighter words, thin outline (the owner picked it, 2026-12-04): while a
-panel is see-through and the mouse is off it (or always, under Like Quest
-List), every word gets the font's OUTLINE flag and the greys (`muted`,
+panel is see-through and the mouse is off it (or always, under Borderless), every word gets the font's OUTLINE flag and the greys (`muted`,
 `dim`) turn `mutedSeeThrough` (#EFE6CF). `Theme.WordsOverWorld(frame, on)`
 in `UI/Theme.lua` does it and keeps each word's own flags and color; it
 wraps that word's `SetTextColor` and `SetFont` once, so a redraw while
@@ -2796,6 +2814,34 @@ in the game's "|4one:few:many;" form; `tools/test_coinwords.lua`, with
 stand-in words, the real client's not yet seen). Loot records stay keyed
 by the client's mob name, and fishing schools are still told by English
 name endings. Tested in `tools/test_german.lua`.
+One mob ID, two names (2026-12-09): a German client names some mobs by
+gender ("Defias-Schurke", "Defias-Schurkin" share one ID), which split
+their kills and loot into two lines. On a client that is not English,
+`Harvest:Corpse` keeps each corpse whose ID it reads under the first
+name kept for that ID (`Harvest:OneName`, saved as
+`npcOneName[locale][npcID]`, never rename), and `Harvest:OneNamePerMob`
+at login moves a mob already split under its name with the most kills
+(records through `Harvest:MoveRecord`, tallies through
+`Harvest.MoveTally`, the same moves `NameUnnamed` makes). Left alone: a
+name two IDs share, and the shipped English name of an ID (kept from an
+English client, or standing in inside a dungeon). Tested in
+`tools/test_onename.lua`.
+A live mob's other name (bug pass 2026-12-10): the tooltip and nameplate
+said "Kills: 0/20" over the second name, a kill goal New Goal started on
+it never counted, Kill Time and the XP line kept it apart and the Zone
+Board's click to target never found it. Every place the client names a
+live mob reads it through `Harvest:KeptName(npcID, name)` (read only):
+`KillTooltip:MobName` (and so KillPlates), KillGoal's `TargetMob`,
+`KillTime:Target` and `Harvest:PocketLoot`. Where no ID comes with the
+name, `Harvest:KeptNameOf(name)` maps it: `KillGoal.Counts` (a goal
+already set on the other name) and `XP:Killed` (the chat line). The other
+names each ID was seen under are kept as
+`npcOtherNames[locale][npcID][name] = true` (never rename, at most
+`Harvest.OTHER_NAMES`), noted by `OneName` and `OneNamePerMob`;
+`ZoneTarget.Macro` adds `/targetexact [noexists] <other name>` for each
+(`Harvest:OtherNamesOf`). A name another ID keeps as its own, or that two
+IDs share as another name, is never mapped. Tested in
+`tools/test_onenamelive.lua`.
 Item names start coming in `DB.NAMES_START` seconds after login
 (`DB:OnEnable`), not at the first search; an item the client does not know
 is asked for (`DB.AskForItem`, `RequestLoadItemDataByID`) and asked again
@@ -2860,8 +2906,10 @@ all. Tested in `tools/test_locale.lua`.
 The owner said "do it all" (2026-10-12) to using the Forever client's game
 tables in every addon. Farmer's part is `Data/Zones.lua`, written by
 `tools/make_zones.py` from the tables' AreaTable, Map and UiMap (English
-and deDE exports, build named in the file; never edit it by hand, and never
-commit the tables). It holds names and map IDs only, no drop rates or spawns.
+plus deDE, frFR, esES, esMX, ruRU and zhCN exports since 2026-12-08, build
+named in the file; never edit it by hand, and never commit the tables). It
+holds names and map IDs only, no drop rates or spawns. A rerun keeps any
+read-back name an older build gave, so records kept under it stay readable.
 
 - `ns.ZONE_DATA.maps`: each zone's map ID, Forever's own (they match
   Classic's, and Forever's new zones are there). `Spots.ZONE_MAPS` is
@@ -2880,6 +2928,15 @@ commit the tables). It holds names and map IDs only, no drop rates or spawns.
   compared stays English. A new place that shows a zone calls it too.
 
 Tested in `tools/test_zones.lua`.
+
+Every client language (2026-12-08): only German was shipped, so a French
+client's "Les Tarides" taken on an English client stayed its own zone
+beside The Barrens (English to French looked fine). `names` and `english`
+now hold all six client languages; the Lua was already written for any
+locale (`Spots.ZoneLocale`, `Share.EnglishZone`). Spanish ships both esES
+and esMX, since `Locale/esES.lua` loads on both and their zone names can
+differ. Imports taken before this stay split until removed and taken again.
+Tested in `tools/test_import_any_language.lua`.
 
 ## One look across the addons (the house kit)
 
@@ -3014,6 +3071,10 @@ first.
 Farmer goes first, before Equipment or Pets ship, since their boss drops
 and beasts read `Data/Data_Harvested.lua`:
 
+- `tools/make_known_drops.py --prune` right after the import (2026-12-08):
+  an item just looted moves into `Data/Data_Harvested.lua`, and this takes
+  it out of `Data/Data_KnownDrops.lua` so `tools/test_knowndrops.lua` passes.
+  It needs none of the full build's inputs.
 - `tools/harvest_import.py --shared --keep-published --sv <Blackthornes_Farmer.lua>`
   (`Data/Data_Harvested.lua`, with the drops players sent in). Read only the
   Forever release save, never the beta backup (the owner, 2026-11-07: the beta
@@ -3704,18 +3765,18 @@ The owner said build it (2026-11-21, from the UI pass mockup), in Farmer, Trades
 Order: price (Tradeskills `Tradeskills:price` 1, Butler vendor prices `Butler:price` 2), source (Farmer `Farmer:source` 1 "Farm At:", Equipment `Equipment:source` 2 "Drops From:"), advice (Equipment `Equipment:advice` 1 "For <spec>:", "For <alt>:", "Best Enchant:", "Weapon Master:", the suffix name or "Random Roll:", "Crafting:"; Butler `Butler:advice` 2 "Butler Says:"), holders (Butler `Butler:holders` 1 "You Have:", "Your Characters:"). Tradeskills maps its line names to the block's at write time (`ItemTooltip.BLOCK_LABELS`), so other windows keep "Demand" and the like; the stack count is read from the tooltip owner's bag slot. Pets' taming lines, Farmer's kill lines and Tradeskills' enchant spell lines are not item tooltips and are left alone. Tested in each addon's `tools/test_tooltipblock.lua`.
 
 Shift lines open at the bottom (the owner said build it, 2026-11-26, Tradeskills idea 8, a player asked). A line that shows only because Shift is held carries `shift = true`; the board writes every other line first, then a second blank row with its own thin gold line (`shared.shiftRules`, hidden on clear and at each write), then the Shift lines, each group in the block's order. Holding Shift adds to the bottom and nothing above moves. Each line keeps its Off, Shift or Always choice; a line on Always never gets `shift`. Detail lines that show only while Shift is held whatever the choice (Tradeskills' crate extras, Average Paid, Used In recipes) are always `shift`. The hook on OnTooltipCleared calls the newest copy's `Forget` (`shared.handlers.Forget`). No setting of its own: the hint shows only while a line is on Shift, so setting every line to Off or Always on the Tooltips page takes it away.
-## Panel Style (Like Quest List)
+## Panel Style (Borderless)
 
 The owner said build it (2026-11-21, from the mockup
 `Docs/mockups/ui-pass-3-quest-list-look.html` in the project files, Farmer
 first; Equipment's and Pets' trackers only after he tries this) and
 approved the words: "Panel Style:" on the WINDOWS page under Snap Panels,
-Boxed (the default) or Like Quest List, with the line "Kills & Loot and
+Boxed (the default) or Borderless, with the line "Kills & Loot and
 Goals as plain text under the game's quest list." Saved account wide as
 `panelStyle` ("boxed" or "quest"; nil reads as boxed), never rename it.
 `UI/PanelStyle.lua` (a new file in the TOC).
 
-Like Quest List, for Kills & Loot and the goals panel:
+Borderless, for Kills & Loot and the goals panel:
 
 - The box goes: every piece of glass is clear (`TrackerUI.glassBare`,
   `SeeThrough` state `bare` for "goals"; floors such as the open card's
@@ -3752,6 +3813,71 @@ once a second while the style is on and a panel shows, and places the
 panels again only when it moved; nothing is placed mid-drag. Boxed puts
 every piece back. Tested in `tools/test_panelstyle.lua`. Not yet seen in
 game.
+
+### Borderless Zone Board and mini panel (2026-12-08)
+
+The owner said build it as the new default, from the mockup
+`Docs/mockups/farmer-borderless-panels/` in the project files. The Zone
+Board and the Grind to 60 mini panel are bare unless the player picked
+Boxed: `PanelStyle.BARE_FIRST` and `PanelStyle:IsBare(id)`, where nil or
+"quest" means bare for those two and only a saved "boxed" keeps the box.
+Kills & Loot and Goals keep nil as boxed. Nothing writes `panelStyle`.
+No new words, no new saved keys. The Panel Style menu still reads Boxed
+while nothing is saved (it shows Kills & Loot's look).
+
+- Both register with `PanelStyle:Register` ("zoneboard", "levelup") and
+  are in `COVERS`, so `SeeThrough:Bare` clears all their glass and gives
+  the words the over-the-world look. Button faces are added with
+  `SeeThrough:AddGlass(id, texture, floor, true)` (`keepBare`): whole while
+  bare, as they show only under the mouse then.
+- Zone Board chrome: the frame's regions right after `Titanforged:Dress`
+  (or the Blizzard style's), the trim's corners and glint, the plate and
+  the Show More strip's gold line. Tabs drawn bare by
+  `ZoneBoardUI:PaintTabs` (no fills, no gold line, sized to their words,
+  picked one `PanelStyle.YELLOW`, the other `mutedSeeThrough`), again
+  after every `Draw`; Boxed runs `strip:Relayout()`. The yellow line sits
+  under the tab strip (`lineAnchor`, `lineY`). Rings get a dark
+  `HudDisc` track (`ZoneBoardUI.Track`, `TRACK_ALPHA`).
+- Mini panel chrome: the frame's fill, edge and glow, the header's
+  textures. The lead loses its glass and gold edge, "Kill Now:" turns
+  yellow and its bar's track goes dark (`LevelUpMini:PaintLead`).
+- Under the mouse (PanelStyle's 0.1 s look): close and fold gems, the
+  buttons, the ticks, Show Again, Show More, eyes and the size grip on the
+  Zone Board; Grind Style, See-Through, the fold gem, the switch, the two
+  buttons, eyes and both grips on the mini panel. `reach = true` makes a
+  button past the edge (a grip) count as the panel. Only the row under the
+  mouse gets glass (`Stripe` reads `rawget(row, "hover")`).
+- `PanelStyle:Apply` touches the edge glow only for a panel that has one
+  (`rawget(frame, "haloTextures")`).
+
+Tested in `tools/test_borderlesspanels.lua`; the older suites for the boxed
+look pick "boxed" first.
+
+A pick on the See-Through row (Settings > Panels) of a panel bare by
+default gives that panel its box back at the level picked (a player's
+report, 2026-12-10: the Zone Board's row did nothing).
+`SeeThrough:Set` calls `PanelStyle:KeepBox(id)`, saved account wide as
+`panelBoxed` (a table of ids, nil when empty; never rename it). A later
+Panel Style pick clears it, so the last pick wins. Set Default clears it
+too. Tested in `tools/test_zoneboardseethroughrow.lua`.
+
+The Panel Style menu reads Blackthornes or Transparent (the owner,
+2026-12-10: "Quest List" was confusing). Settings takes the words from
+`PanelStyle.Names()`, so they live in one place; guarded by
+`tools/test_panelstylewords.lua`.
+
+### Borderless route window (2026-12-08)
+
+The owner asked the same day for the Gather Route window
+(`UI/RouteWindow.lua`, see-through id "route") to match. It is in
+`BARE_FIRST` and `COVERS` and registers as "route". Chrome is the frame's
+regions after the dress, the trim's and its plate, as on the Zone Board.
+It has no heading, so `Register` takes `noLine = true` and draws no
+yellow line. Row stripes, lines and the gold edge are see-through glass,
+so `SeeThrough:Bare` clears them and a redraw keeps them clear. Under the
+mouse: the close, fold and lock gems, the size grip, Leveling Mode, Skip
+Stop and Stop. No new words or saved keys. Tested in
+`tools/test_borderlessroute.lua`.
 
 ## The window key (2026-11-21)
 
@@ -4070,7 +4196,7 @@ files, and approved its words.
   under it. `TrackerUI:PlaceTimer` lays it out and `Top()` counts
   `graphHeight`. Shown only while "Run Graph:" (Kills page, under Pause
   When Away) is ticked (`runGraph`, false when off, never rename it), the
-  panel knows its gold an hour, and not in Slim Bar, Like Quest List or
+  panel knows its gold an hour, and not in Slim Bar, Borderless or
   while folded.
 - Points come from the panel's own numbers (`RunGraph.Read`: the panel's
   value and clock, or the session timer's run while it is on), taken in
@@ -4593,6 +4719,18 @@ before, the setting read TomTom while our pill showed. Both are in each
 addon's own arrow files, not in the shared `Logic/Polestar.lua`. Tested in
 `tools/test_arrowhidden.lua`.
 
+A Zone Board hunt borrows the arrow (2026-12-07). The hunt ends
+(`EndHunt` in `Logic/Arrow.lua`, which calls `ZoneBoard:StopHunt`) when the
+player puts the arrow away (`Arrow:SetOn(false)` without `arrived`), when a
+goal is followed (`Arrow:Follow`) or when a camp that is not the board's own
+takes the arrow (`Arrow:Grind` with no `zoneBoard`: Rankings, Grind to 60,
+Rares, the Grind tab). Before, the hunted mob's 20th kill turned a closed
+arrow on again, or took it back from the newer one. An arrow that put itself
+away on arrival leaves the hunt running, and the 20th kill aims at the next
+mob. `Arrow:Following` names a camp's zone once when its label is the zone
+(a mob with no place of its own): "Grind: Westfall", not "Grind: Westfall,
+Westfall". Tested in `tools/test_zoneboardarrow.lua`.
+
 ## Grow Upward on Kills & Loot (2026-11-30)
 
 The owner said build it as an option. Settings, Kills page, "Grow Upward:" (`trackerGrowUp`, off). On, Kills & Loot keeps its bottom edge (`trackerBottom`, written by `TrackerUI:SavePosition`) and its top moves as lines come and go (`TrackerUI:KeepBottom`, called after the height is set and after `RestorePosition`). The frame stays anchored by its top left, so the rest of the panel code is unchanged. A group spot, a drag and a grip drag leave it alone. Tested in `tools/test_tracker.lua`.
@@ -4889,6 +5027,15 @@ file in all five, with `Data/Travel.lua`, `UI/TravelCard.lua` and
   near some.
 
 Tested in `tools/test_travelways.lua`, the same file in all five.
+
+Where a Hearthstone or teleport lands (bug pass, 2026-12-10,
+`Logic/Travel.lua` FILE_VERSION 9): the next zone change within
+`LAND_WAIT` (15 s) of the cast, or of the end of the loading screen it
+brought (`Travel:LoadingDone` on PLAYER_ENTERING_WORLD, for a screen up to
+`LOAD_LONGEST`, 60 s, after the cast). A Hearthstone into the zone it was
+cast in brings no zone change; before, the next one (a ride into the next
+zone up to a minute later) was kept as where it lands. Tested in
+`tools/test_travelhearth.lua`, the same file in all five.
 
 ## Walking around danger (2026-12-01)
 
@@ -5188,6 +5335,12 @@ every addon.
 - A button with `opts.baseColor` (over the game world) keeps its flat face.
 - The Blizzard window style still dresses buttons in the game's red with a
   gold label; nothing there changed.
+- A button's words keep their own look on a see-through panel
+  (`Theme.KeepOwnLook`, set in `Widgets.CreateButton`): the outline made
+  them look smudged until the mouse came on (2026-12-10). A face handed to
+  `SeeThrough:AddGlass` (the Zone Board's buttons) takes the outline again.
+- One bronze button a card: the Your Run card's Close is a plain plate
+  beside the bronze Save This Farm.
 - The old solid gold face with dark "ink" words, the bevel and the halo are
   gone from buttons. Switches and picked segments still use gold and ink:
   they are not buttons.
@@ -5372,6 +5525,8 @@ in all.
 - Read against Polestar 0.4.3.1. Tested with a fake Polestar in
   `tools/test_polestar.lua` (the same file in all five).
 
+No doubled minimap line (the owner, 2026-12-08): while `arrowBy` is "polestar", `UI/TravelTrail.lua` (shared) lays no trail dots (`TravelTrail.PolestarGuides`), since Polestar draws its own minimap line. Another pick brings them back. Tested in `tools/test_travelcorpse.lua`. Farmer's Gather Route minimap (`UI/RouteMap.lua`) also leaves its lines out then and keeps the stop rings; the world map keeps the whole loop (`tools/test_gatherroute.lua`).
+
 ## Level Up tab (2026-12-05)
 
 The owner said "build it" from mockups whose words he approved (handoff
@@ -5448,6 +5603,104 @@ the Grind tab, covers the zone you stand in only, and ranks by gold per kill.
   rows out again when it moved. When Tick moves the lead line it draws the
   view and the mini panel itself (both ask it; the second heard nothing).
   Tested in `tools/test_levelupsync.lua`.
+- Mini panel size, eye and edge (the owner, 2026-12-06): a corner grip
+  drags its width (`StartSizing("RIGHT")`, saved `levelUpMiniWidth`,
+  230 to 600; the height follows the rows), and the gold grip beside the
+  corner scales it as Kills & Loot's does (`levelUpMiniScale`, percent,
+  right-click Normal). Both go back with the window spots
+  (`LevelUpMini:ResetPlace`, also from `SettingsUI:ResetPositions`). Rows
+  and the lead line grow to fit wrapped names (`RowHeight`, `LeadHeight`).
+  Each mob row and the lead line wear the Zone Board's heat map eye
+  (`ZoneBoardUI.Eye`, shown while Kill Heat is on; `Logic/Heat.lua`'s
+  Changed calls `LevelUpMini:Eyes`). The gold rim gave way to Kills &
+  Loot's plain edge, halo and header. Tested in
+  `tools/test_levelupminisize.lua`.
+- Skips kept (the owner, 2026-12-06): Skip on a mob, and on a Go To
+  zone, is saved per character as `levelUpSkips[GUID] = { mobs = {
+  [zone] = { [name] = true } }, zones = { [zone] = true } }`
+  (`LevelUp:SkipStore(make)`; reading never writes). A GUID that can't be
+  read keeps the skip in `LevelUp.session` only. Not part of Set Default.
+  Stay Here still lasts the session. Tested in
+  `tools/test_levelupkeepskips.lua`.
+
+### Grind styles (2026-12-07)
+
+- The owner tapped "Build all four" on the grind styles mockup, words as
+  drawn (farmer-grind-styles in the project's mockups). One choice,
+  "Grind Style:", saved per account as `levelUpStyle` (nil = New Mobs
+  First, "gold", "xp", "easy"; part of Set Default). The tab's top row
+  has it left of "Mini Panel:" (`GrindingUI.styleMenu`, `PaintStyle`), the
+  mini panel's header has a small one left of the round button
+  (`LevelUpMini.style`, as wide as the header leaves room). Both call
+  `LevelUp:SetStyle`, which starts the lead line over as Kill Now (no Move
+  On alert) and redraws once. The style is part of the stamp.
+- `LevelUp:Context` (once a layout) and `LevelUp:Score(row, ctx)` fill
+  each row: `killTime` (Logic/KillTime.lua) or `killTimeGuess`, `seconds`
+  (Stats:SecondsPerKill own pace, else Kill Time plus `LevelUp.Gap`, else
+  pace on mobs within 2 levels from `LevelUp:ByLevel`, else pace overall,
+  else 30 s), and `value`: Most Gold `perHour` (Per Kill at 20 kills, else
+  `CachedEstimate` from Rankings:Entry plus coin by level, `perKillGuess`),
+  Fastest Leveling `xpHour` (`XP.mobs[name].base / baseKills` from 3
+  kills this session, the bonus in the chat line taken off by `XP.Bonus`;
+  else `LevelUp.XPGuess`, the usual level formula with grey mobs at 0).
+  `ByLevel` is kept a minute. A guess shows "~" in the muted color.
+- `LevelUp.Order(rows, style)`: gold and xp by value, easy by Kill Time,
+  then nearest; every ranked row gets its number. Easy Kills' band tops
+  out at your level. Move On: gold and xp only for 15% better
+  (`LevelUp.Beats`, `BEAT`), easy only on a level up
+  (`LevelUp.MoveOnWanted`). Most Gold with no row priced is state
+  "noprices": "No prices yet. Open the auction house once."
+- Columns per style (`LevelUpView.STYLE_COLUMNS`): KILL TIME, PER HOUR,
+  XP PER KILL and XP PER HOUR are new and do not sort (no hover words were
+  approved for them); a saved sort on a column the style lacks reads as
+  the style's own order (`SortFor`). PER HOUR and XP PER HOUR carry a short
+  bar, the row's share of the best (`view.best`). Dropdown options may
+  carry `tip`, a one-line hover (UI/Widgets.lua).
+- Gold Per Hour and Gold Per Kill (the owner asked, 2026-12-07): Most Gold
+  became Gold Per Hour and keeps the saved value "gold", so an old save
+  needs no move. Gold Per Kill is "goldkill": Score works out Per Kill as
+  Gold Per Hour does, then `value = perKill`. Its columns are New Mobs
+  First's (no KILL TIME or PER HOUR); the lead says "Per Kill:"; Move On
+  waits for 15% better; no price known is "noprices" too.
+- Tested in `tools/test_levelupstyles.lua`.
+
+### All Zones (2026-12-07)
+
+- The owner asked for it ("an option to include All Zones, not just your
+  current in the list"); words "All Zones:" and the hover "Adds mobs from
+  every zone to the list." Saved per account as `levelUpAllZones` (nil
+  off, true on; part of Set Default). Off by default.
+- On, `LevelUp:View` adds `LevelUp:Others` to the rows here: every other
+  zone's mobs in the band from `Grinding:Kept` (the same gathering Go To
+  uses, `LevelUp:Gather`, filled by `LevelUp:Fill`), left out the same
+  way. They carry `other = true` and sort in the same `LevelUp.Order`, so
+  the Grind Style ranks across zones; rows with no yards (another
+  continent) come after. WHERE shows the zone for an `other` row
+  (`LevelUpView.WhereText`). The flag is part of the stamp; while the
+  spots are still laid out the view waits ("wait"), like Go To.
+- The tick measures rows here every second and `other` rows
+  `LevelUp.FAR_SLICE` (20) a tick in turn (the lead and the Move On mob
+  always), so a long list costs the same each second.
+- The tab's top row has an "All Zones:" switch left of "Grind Style:"
+  (`GrindingUI.allZonesSwitch`, `PaintAllZones`). The mini panel's header
+  had no room: its right-click menu (`LevelUp:HeadMenu`) has "All Zones:"
+  with On or Off after Show Skipped. Both call `LevelUp:SetAllZones`,
+  which starts the lead over as Kill Now.
+- Tested in `tools/test_levelupallzones.lua`.
+- The lead follows a mob by name and zone (`LevelUp.currentZone`, the
+  Move On's `toZone` and `fromZone`; 2026-12-07). With All Zones on, a
+  name in two zones (Crushridge Ogre in Hillsbrad and Alterac) made Kill
+  Now jump to the other zone's row and stay, and Skip on that row let go
+  of the lead here. Guarded by `tools/test_deepaudit.lua`.
+- The mini panel shows only the lead at first (the owner asked,
+  2026-12-08): `MakeLead(frame, true, host, true)` gives it a bigger face
+  (`LevelUpView.BIG_FACE_SCALE`), a "title" name and a "normal" tag, with
+  the words at `BIG_NAME_LEFT` (`lead.nameLeft`, read by `FillLead`). A
+  "Show More" / "Show Less" strip at the foot, as on the Zone Board, opens
+  the next mobs; kept as `levelUpMiniOpen` (nil the lead only, true open;
+  never rename). No strip when nothing follows the lead. Borderless, the
+  strip shows only under the mouse with yellow words. Tested in
+  `tools/test_levelupminimore.lua`; older suites open it first.
 
 ## Goal places and Polestar (2026-12-06)
 
@@ -5476,3 +5729,403 @@ the Grind tab, covers the zone you stand in only, and ranks by gold per kill.
   picked or the arrow off closes it. Polestar moves on by itself at a
   place, so our arrival hold is skipped. A tab turned down is asked again
   after 10 seconds. Tested in `tools/test_polestargoals.lua`.
+
+## Grind to 60 with Polestar, and no rares (2026-12-06)
+
+- With Polestar picked, a Grind to 60 lead stays in Polestar's tab when
+  you reach it (`ArrowUI.KeptOnArrival`); Grind to 60 moves it on to the
+  next mob or zone. It goes only on Forget Arrow, the red X or the tab
+  closed. Every other arrow keeps the arrival rule. Our pill and TomTom
+  still put a Grind to 60 arrow away on arrival, as asked 12-05.
+  Tested in `tools/test_polestargrind.lua`.
+- Grind to 60 leaves out every shipped rare (`ns.RareData`), named mobs
+  (one word then "the", or a title first word, `LevelUp.TITLES`) and
+  elites, rares and bosses seen in game, with or without the Zone Board,
+  in the rows, the lead and the Go To list (`LevelUp.LeftOut`). Tested in
+  `tools/test_levelupnorares.lua`.
+- Grind to 60 tab in Polestar (the owner, 2026-12-06: at the mob Polestar
+  said "Guide complete"): `Logic/PolestarGrind.lua`, Farmer only. A
+  Grind to 60 lead goes to its own tab `lookup/blackthornesgrind/1`
+  ("Grind to 60"), not the shared Blackthornes tab. Step 1 is the lead: a
+  goto, `{ t = "kill", target = name }` (no quest, so Polestar keeps the
+  step open until the player ticks it; a step of only gotos ends on
+  arrival) and a note `Kills: %d/%d` (or `Kills: N` once measured). Up to
+  `NEXT` (4) steps after it: the rows Grind to 60 lists next (or Go To
+  zones). A kill swaps the steps (ReplaceSteps when `Key()` changed); a
+  new lead closes and opens the tab on it. Closing the tab is Forget
+  Arrow; the arrow off closes it. Polestar read at 0.4.4.2. Tested in
+  `tools/test_polestargrindsteps.lua`; `tools/test_polestargrind.lua`
+  takes either tab.
+- Bring Back (the owner said build it as mocked up, 2026-12-06; mockup in
+  the project's Docs/mockups/farmer-grind-bring-back): a right-click on a
+  Grind to 60 row (`LevelUp:RowMenu`) lists, under a grey "Skipped:", the
+  mobs skipped in the zone you stand in, then the zones skipped on the Go
+  To list (`LevelUp:SkippedHere`), each with a gold "Bring Back" at the
+  right; a click runs `LevelUp:BringBack(name, zone, isZone)`, which takes
+  the saved skip off. `HideMenu:Open(choices, most)` takes a `head` kind
+  (grey, no click) and an action's `back` word; old menus still stop at
+  four lines, a long one at `HideMenu.LONGEST` (9). Words copied from
+  Butler. Tested in `tools/test_levelupbringback.lua`.
+- The Skipped window (the owner said build it as mocked up, 2026-12-06;
+  mockup in the project's Docs/mockups/farmer-grind-skipped-window.png)
+  replaced the list inside the menu. A row's right-click is Take Me There,
+  Skip and "Show Skipped"; a right-click on the mini panel's top bar is
+  "Show Skipped" alone (`LevelUp:HeadMenu`), so it opens when every row is
+  skipped; `/farm skipped` toggles it. `UI/LevelUpSkipped.lua` lists every
+  skipped mob in any zone (name, zone in muted, Bring Back) under "Mobs:",
+  then skipped zones under "Zones:" (`LevelUp:SkippedAll`), in the mini
+  panel's plain edge and "levelup" glass with the close gem; up to 8 rows,
+  then it scrolls. LevelUp's Redraw draws it while open. Spot key
+  `farmer.levelupskipped`. `SkippedHere` and the "Skipped:" word are gone;
+  HideMenu keeps its `head` and `back` kinds. Same test file.
+
+## Take Me There on Rankings (2026-12-07)
+
+The owner asked for it. Right-click a mob on the Rankings board: Open
+Loot Table, Take Me There, then the hide line. `Rankings:Camp(entry)`
+builds a one-mob camp from the mob's database spot (the Where column's
+zone, place and coords), else from the zone of the first place you farmed
+it in; with neither, the menu leaves Take Me There out.
+`Rankings:TakeMeThere` hands the camp to `Arrow:Grind`, so the arrow
+follows the "Arrow:" choice (ours, TomTom or Polestar) and puts itself
+away on arrival like the other camps. No new words: "Take Me There" was
+already in all six languages. Tested in `tools/test_rankingstakeme.lua`.
+
+## Lock Panels (2026-12-08)
+
+From a player's ask, built on the owner's yes. A round gold lock gem sits on
+Kills & Loot (left of the fold gem), the Zone Board (left of its fold gem)
+and the Grind to 60 mini panel (between the Grind Style menu and
+See-Through). It shows with the panel's other hover controls when
+borderless. A click locks or frees that panel; the shackle shuts when
+locked. "Lock Panels:" under Snap Panels on the Settings Windows page locks
+or frees all three and shows on only when all three are locked.
+
+- Code: `ns.PanelLock` at the end of `UI/PanelSnap.lua` (kept out of a new
+  file so the update needs only `/reload`). Each panel's `OnDragStart` asks
+  `ns.PanelLock.IsLocked(id)`; Kills & Loot's rows and total line pass their
+  drags to the panel's, so one check holds them.
+- Saved, account wide, never renamed: `lockedPanels` = { tracker,
+  zoneboard, levelupmini = true }. Nil means free; nothing is locked by
+  default. In `SETTING_KEYS`, so Set Default frees all.
+- The size grips and Move Windows still place a locked panel. The folded
+  round button keeps its own drag.
+- The route window joined on 2026-12-08 as "routewindow" (in
+  `PanelLock.IDS`, so the switch covers all four); its gem sits left of its
+  fold gem.
+- Tested in `tools/test_panellock.lua`.
+
+## Gather Route by the walk (2026-12-08)
+
+The owner asked: the nearest node by yards isn't always the shortest trip.
+With Polestar picked under "Arrow:" (`Polestar.ArrowBy()` is "polestar"),
+its walking router loaded (`_G.Polestar_NavEngine`, from Polestar_Nav's
+API.lua; not in Polestar's numbered API, so every call is type-checked and
+inside a pcall) and its walking routes not switched off
+(`Polestar.Get("nav.navRouting")`), Gather Route prices walks with
+`FindMany(instance, from, targets, callback)`, which answers yards along the
+walk (`job.yards`, else the cost) and does its work under the router's own
+frame budget. `GatherRoute.PickNext` takes the walk from you
+(`GatherRoute.WalkFrom`) and `Order`, the loop's legs and its minutes take
+the walks between stops (`GatherRoute.WalkDist`). Only while a route runs,
+from `Look`: one batch at a time (`GatherRoute.walks.job`), never in a
+fight, `WALK_GAP` seconds apart; the walk from you (the nearest
+`WALK_FROM_HERE` stops, again after `WALK_MOVED` yards), then each stop to
+its nearest `WALK_NEIGHBOURS`, the two taking turns while you move. A batch
+silent past `WALK_WAIT` is cancelled and not asked again; Stop cancels the
+batch out. Unpriced legs count straight yards times `WALK_ESTIMATE`, legs
+with no walk times `WALK_BLOCKED`. Prices are kept for the session, keyed by
+`SpotKey`; once every stop is priced the loop is laid out again, once
+(`walks.version` in `Kept`'s key, `walks.settled` by layout). Without
+Polestar it is straight yards exactly as before. No settings, no player
+words, nothing saved. Tested in `tools/test_gatherwalks.lua`.
+
+## Gather Route in its own Polestar tab (2026-12-08)
+
+With Polestar picked under "Arrow:", reaching the first stop of a Gather
+Route left Polestar on "Guide complete" with no next stop. Cause: Polestar
+keys a step by its goals' kinds and maps (`goto:<map>`), so every stop on
+one map is the same step to it. The shared Blackthornes tab handed each new
+stop in with `API.ReplaceSteps`, which carried the done mark of the stop
+before over to it, and the guide stayed complete.
+
+`Logic/PolestarRoute.lua` (in the TOC after PolestarGrind) gives a running
+route its own "Gather Route" tab (`lookup/blackthornesroute/1`): the stop
+the arrow points at, then up to four stops still to do after it in loop
+order. Each time `GatherRoute.run.aimed` changes the tab is opened again
+with `Lookup.Guide`, which Polestar rebuilds in its own place with nothing
+done, never `ReplaceSteps`. The player closing the tab stops the route;
+Stop or another arrow closes it. `UI/Arrow.lua` asks it after
+PolestarGrind. Test: `tools/test_polestarroute.lua` (its fake Polestar
+carries done marks by `goto:<map>` as the real one does).
+
+The same `ReplaceSteps` trap can hit the shared tab (Logic/Polestar.lua,
+all five addons) whenever one addon's place moves to another spot on the
+same map after Polestar marked the first done. Not changed here.
+
+## Rankings search box (2026-12-09)
+
+A search box on the right of the Rankings chips' row (`RankingsUI.search`,
+`UI/Rankings.lua`). Words match a mob's name, where it is, or any drop in
+its worth details (`RankingsUI.Match`); a whole number keeps mobs whose
+level range holds it. A matched drop that is not the best shows in the Best
+Drop cell (`row.drop`). World Drops bands match by level or best item name
+(`RankingsUI.BandMatch`). Rows are filtered from the board already built,
+never a new build; a board of `TYPING_ROWS` mobs or more waits
+`TYPING_WAIT` seconds after the last key. Columns are fitted on the whole
+board, so they don't move while typing. No saved key: the words clear when
+the main window hides. The box is as wide as the hint in the client's own
+language. Tested in `tools/test_rankingssearch.lua`.
+
+## Fishing options (2026-12-09)
+
+A player's ask; the owner said build it from the mockup
+`Docs/mockups/farmer-fishing-options/` in the project files, words and all.
+
+- The Cast plaque's second line shows what the game adds on top of the
+  Fishing skill: "Fishing 150 +100 / 300" (`FishingBar.SkillLine`, key
+  "Fishing %d +%d / %d"). `GatherToCap.ReadBonus` reads the skill line's
+  bonus (`GetSkillLineInfo`'s sixth value: lure, pole, gloves, food);
+  when the client won't say, `FishingBar.Bonus` counts the lure on the
+  pole only. No bonus, the line stays "Fishing 150 / 300". The bonus read
+  is not yet seen in game; if Forever gives nothing there, only the lure
+  shows.
+- "See-Through Window:" under Fishing on the Loot page
+  (`fishingBarBare`, off unless ticked, never rename): the Fishing window
+  is handed to Panel Style as "fishing", but follows its own switch
+  (`PanelStyle.OWN_SWITCH`), never `panelStyle`. No box, the name in the
+  game's yellow over a thin line, words outlined
+  (`Theme.WordsOverWorld`), the close and fold gems and size grip only
+  under the mouse. The plaques and the Fishing panel strip keep their look.
+- "Key Skips Lures:" under One Key Fishing (`oneKeyFishingNoLure`, off
+  unless ticked, never rename): the Fish key only casts and reels in.
+  Add Lure still works.
+
+Tested in `tools/test_fishingoptions.lua` and `tools/test_onekeyfishing.lua`.
+
+### Use Lure: on the Fishing window (2026-12-11)
+
+The owner asked for a "Use Lure:" On and Off switch on the Fishing window.
+It is a pick bar on its own row under the Lure: line, and it is the same
+saved choice as Settings' "Key Skips Lures:" (`oneKeyFishingNoLure`),
+turned around: no new key. Off: the Fish key casts without a lure and Add
+Lure stops glowing; a click on Add Lure still works. `OneKeyFishing:
+SetSkipsLures` calls `FishingBar:ShowUseLure()`, so either place shows the
+other's change. The window grew 24 (HEIGHT 148) and the fishing panel's
+strip moved down with it. Tested in `tools/test_fishingbar.lua`.
+
+## The glass look with Blackthornes UI (2026-12-10)
+
+Blackthornes UI is the sixth addon (its own repo): a glass bar along the
+top of the screen and its own auction house. When it is loaded, or on and
+loadable (it loads after the five), this addon draws in its smoked glass
+look. Without it, nothing changes. The owner asked for this to be easy to
+undo. It merged to main on his word (2026-12-11); to take it out, revert
+that merge in each of the five.
+
+- Round See-Through buttons (Farmer's `SeeThrough.Round`, Tradeskills'
+  `GoldGoalUI.MakeRound`; the owner, 2026-12-10) turn into glass gems
+  (`Glass.RestyleRound`): a grey disc in a thin ring, with a small ring
+  whose left half is the house gold. A no-op in an addon without one.
+- `UI/GlassLook.lua` (FILE_VERSION 6, the same in all five) loads right
+  after `UI/HouseKit.lua`. `Glass.On()` decides once
+  per session, the first time it is asked after the saved data loads. The
+  player's pick of the Blizzard window style wins over glass.
+- It works like `UI/BlizzardLook.lua`: it changes `Theme.colors` in place
+  to the glass values (each with its own alpha, which `Theme.Unpack`
+  multiplies into the caller's) and wraps the house pieces (`Titanforged`
+  `Dress`, `Reach`, `Opened`, `StartGlint`; `Theme` `PaintPlate`,
+  `PlateSheen`, `SetHalo`, `HeaderGlow`, `Bevel`, `HouseHeader`, `Recess`,
+  `Fill`; `Widgets` `CreateTabStrip`; later `SharedWindow.AddSwap` and
+  `FoldWindow.Add`).
+  Each wrapper asks `Glass.On()` as it runs, so with the look off the house
+  function runs as before.
+- A window or panel on its own on the screen (parented to UIParent) gets
+  its glass body when its flat `window` fill is made. The fill stays in the
+  house code but paints nothing; its alpha and shown state go to the body
+  (`Glass.Follow`), so Kills & Loot's See-Through still fades it. Its square
+  `Theme.Border` lines go out. Panel gems (`Widgets.CreatePanelGems`) and
+  Farmer's lock gem turn into glass gems.
+- See-through palette keys (rows, hovers, borders, button faces) are mixed
+  toward the glass body's middle with a raised alpha (`Tint`), so house code
+  that paints a key's red, green and blue solid gets a dark grey, never
+  solid white.
+- Buttons are Bronze Plate in glass (the owner, 2026-12-10: "I don't like
+  that bright gold button look"; follow the Bronze Plate pattern): a solid
+  face, lighter at the top, smoked glass for plain buttons and bronze for
+  the main one and for anything painted "on" through `PaintPlate` (a
+  switch, a picked chip), lit under the mouse, a step darker held
+  (`Glass.COLORS` `plateTop`, `plateBottom`, `bronze*`, laid over the same
+  palette keys). The house paints the edges and the gold words with their
+  black shadow (`plateShadow`). Never solid gold with dark words. Picked
+  pick bar segments call `Glass.PaintPicked`.
+- Below the bar (2026-12-10: the Your Run card sat over it): a window or
+  panel on its own (any `Theme.Fill` on a frame parented to UIParent, and
+  `Titanforged:Dress`) goes through `Glass.KeepBelowBar`. It adds
+  `Glass.BarDrop(frame)` (how far Blackthornes UI's `BlackthornesUIBar`
+  reaches down, plus `BAR_GAP`, 0 while it is hidden) to the top of the
+  frame's clamp insets, now and on each show, keeping the house's own
+  insets (it wraps the frame's `SetClampRectInsets`). Only frames clamped
+  to the screen are held; anchors and saved spots are untouched.
+  The frame's `GetClampRectInsets` answers the house's own insets, the
+  ones `SetClampRectInsets` takes, and what the house asked for is kept on
+  the frame (`frame.glassBelowBar`), shared by the five copies, so a frame
+  two of them keep counts the bar once (FILE_VERSION 5, 2026-12-10).
+  Before, it answered the game's insets with the bar in them, and Butler's
+  tabs (`ButlerTabs:HoldTabsOnScreen` reads the one window's insets,
+  `LetTabsGo` sets them back) added the bar once more on every visit:
+  after seven the one window stopped a third of the way down the screen.
+  Tested in `tools/test_glasslook.lua` (section 8b).
+- The bar built after a panel (FILE_VERSION 6, 2026-12-12): a panel open
+  at login (Kills & Loot, Goblin Gold) is built and shown before
+  Blackthornes UI builds its bar, because that addon loads after the
+  five. Read only as a frame showed, the bar was never counted for such a
+  panel until it was closed and opened again. Each copy now keeps its
+  frames in a weak list. `Glass.BarCame` runs once on
+  `PLAYER_ENTERING_WORLD` (`Glass.barWatcher`): it hooks the bar's OnShow,
+  OnHide and OnSizeChanged (`Glass.WatchBar`) and holds every kept frame
+  again (`Glass.BarMoved`, which does nothing while the bar is where it
+  was). Nothing is hooked without the glass look. The watcher is its own
+  frame, as the file's `ADDON_LOADED` one is, because `ns.RegisterEvent`
+  takes different arguments in the five addons.
+- The gems sit inside the window's top right corner (close at `GEM_X` in,
+  middle at `GEM_Y` down; fold and swap left of it), where the house frame
+  has them on its rim (2026-12-10: they sat over Butler's Bags button and
+  Equipment's Settings tab). A window with a button or tab up there asks
+  `Glass.GemRoom(frame)`: how far in from the right edge a button beside
+  the gems starts, clear of all three plus `BESIDE_GAP`; 0 with the look
+  off. Butler's Bags (`UI:PlaceBagsButton`) moves up beside the gems, in
+  line with them, as mockup 11's Scan button sits; inside the one window
+  the gems are put away, so `ButlerTabs` Bare calls `window:OnBare(bare)`
+  and Bags goes back to the header row. Equipment's tab bar (`Gear:Lay`)
+  stops its tabs `GemRoom` short of the right edge. Tradeskills' Scan
+  Auctions (`UI:PlaceScanButton`) starts at least `GemRoom` in, at `GEM_Y`.
+- A hanging tab strip's picked tab (2026-12-10: Your Bags looked
+  see-through): the house paints it `header`, a faint tint meant to lie on
+  a window, but a hanging tab is out over the world. `Glass.PaintTabs`
+  runs after each `Select` and gives it the `window` glass the tabs at rest
+  have, with a gold tint brighter at the top. Tabs inside a window keep the
+  house paint.
+- Corner, shadow and gem pictures are read from Blackthornes UI's own
+  `Media` folder by path (`corner_fill`, `corner_edge10`, `shadow_corner`,
+  `disc`, `ring`, `close_x`, `cross`). Without them the frame falls back to
+  square corners and no shadow.
+- The close gem (the owner's pick, 2026-12-10): a bold X from Blackthornes
+  UI's `close_x` picture, drawn at `Glass.CLOSE_MARK` (0.66) of the gem so
+  it spans 46% of it, on a calm red (`closeFill` 168, 62, 54 at 0.92) with
+  no edge at rest and a gold edge under the mouse. With an older
+  Blackthornes UI that has no `close_x`, its `cross` is drawn at 1.05 of
+  the gem instead. Blackthornes UI's own close gem matches.
+- No new player words. No saved keys.
+- Tested in `tools/test_glasslook.lua` (the same in all five): without
+  Blackthornes UI nothing changes; loaded or loadable turns glass on; off,
+  not loadable or missing leaves it off; the Blizzard style wins; the
+  choice is read once; buttons are Bronze Plate; frames on their own keep
+  below the bar; the picked hanging tab is solid; `GemRoom` clears all
+  three gems. Butler's `tools/test_glassbags.lua` and Equipment's
+  `tools/test_glasssettings.lua` check their windows.
+
+## Lockboxes on the Grind tab (2026-12-10)
+
+The owner asked for rogue lockbox tracking "like ore and herbs", then said
+"build it with chest pins" over the mockup (words approved). A
+**Lockboxes** chip on the Grind tab (`grindGives` "lockbox"), shown only
+while the character knows Lockpicking. `Logic/Lockboxes.lua` builds the
+rows, `UI/LockboxView.lua` draws them over the list (as RaresView does).
+
+- Skill: `Lockboxes.Skill()` reads the skill lines for Lockpicking (by
+  every name: English, `L["Lockpicking"]`, the client's name for skill line
+  633), then the profession list, then Pick Lock (1804) alone (known, no
+  number). Spots.ReadSkills skips the skill lines once professions answer,
+  so Lockpicking is read on its own. Not yet probed on Forever:
+  `/farm lockbox check` (hidden, through ns.KeepCheck) prints what the
+  client says.
+- Saved keys (never rename): `pocketLog[npcID] = { picks, items =
+  { [itemID] = n }, name, zone, location, coords, minLevel, maxLevel }`,
+  account wide, own play only, never shared or exported, written from
+  `Tracker:PickedPocket` only when `Harvest:PocketLoot`'s third answer
+  (the mob ID) is readable. `lockSkill[itemID or chest name] = N`, read
+  off "Requires Lockpicking (N)" in item and world object tooltips; 0 for a
+  chest you cast Pick Lock on before its number was read.
+  `lockboxColumns` keeps the MOB or LEVEL heading sort.
+- Rows: picked pockets ("%d in %d picks"), boxes in your drop records
+  ("%d in %d kills") and the data's sources of boxes ("--"), and chests in
+  the gathering record ("container" nodes) that need Lockpicking ("%d
+  opened"). One row per source and box, grouped by camp, nearest your skill
+  first (`Lockboxes.Nearness`). Chests have no level and show at any band.
+  `Lockboxes.BOXES` holds Classic's numbers for boxes not seen yet.
+- Colors: the gathering rule (orange to +25, yellow to +50, green to +100,
+  then grey), Theme keys `skillOrange`, `skillYellow`, `skillGreen`,
+  `skillGrey`. A box above you reads "125, you have 95", row greyed.
+- Chest pins: `Containers:OnLoot` hands an opened world chest to
+  `Lockboxes:ChestOpened`, which adds a `Gathering:AddSpot` of kind "chest"
+  while you know Lockpicking. MapMarkers shows kind "chest" with a box icon,
+  `KIND_SKILL.chest = "Lockpicking"` (My Professions Only), and a pin hover
+  "%d opened". Only chests opened from now on get pins.
+
+- The row the arrow follows has a gold edge (`LockboxView.Followed`). The
+  Lockboxes and Rares views ask `Arrow:WatchCamp(fn)` to be told when the
+  camp the arrow follows changes (`Arrow:Changed`), so the edge goes the
+  moment the arrow is put away (2026-12-12; before, it stayed until the
+  list was drawn again).
+- On the Farm HUD a chest's dot is the Theme's pale gold
+  (`FarmHUD.COLORS.chest`, 2026-12-12; it had no color and took the herbs'
+  green). Tested in `tools/test_farmhudchest.lua`.
+
+Tested in `tools/test_lockboxes.lua`.
+
+## Round See-Through buttons on the panels (2026-12-10)
+
+The owner asked for the round See-Through button that Grind to 60's mini
+panel has on the other panels used out in the world: Kills & Loot and the
+Zone Board (and Tradeskills' Goblin Gold). Not on Blackthornes UI's bar or
+auction house.
+
+- `SeeThrough.Round(parent, opts)` in `UI/SeeThrough.lua` draws it: a dark
+  disc with its left half gold, brighter while see-through, hover
+  "See-Through:". `opts.id` (a panel in `SeeThrough.PANELS`) flips that
+  panel with `SeeThrough:Flip(id)` and repaints whenever `SeeThrough:Set`
+  changes its level (the command, the Settings page). Otherwise `opts.on`
+  and `opts.flip`.
+- A click is Off, or back to the last level picked: the panel's `last` key
+  (`levelUpMiniLast`, `zoneBoardSeeThroughLast`; never rename), More until
+  one is picked.
+- Kills & Loot keeps its own switch (`trackerSeeThrough`) and level
+  (`trackerSeeThroughLevel`), so its button flips the switch
+  (`TrackerUI:FlipSeeThrough`) and the level stays. It sits left of the
+  lock gem, at the gems' size; the Open button anchors left of it
+  (`openAnchor`).
+- The Zone Board's sits left of its lock gem (`ZoneBoardUI.seeRound`) and is
+  one of its borderless hover buttons.
+- On a panel with no box by default (the Zone Board, the mini panel), the
+  button's first click brings the box back so the level shows, and its
+  Off takes that box away again (2026-12-12; before, Off left a solid box
+  and no click on the button brought the bare look back). The box the
+  button brought is kept as `panelBoxed[id] = "round"`
+  (`PanelStyle:KeepBox(id, "round")`, `PanelStyle:FreeBox(id)`,
+  `SeeThrough:Set(id, level, "round")`). A level picked on the panel's own
+  Settings row or by the command writes `true` there, and that box stays:
+  the row's Off is still a solid box (the owner's pick, 2026-12-10).
+
+Tested in `tools/test_seethrough.lua`, `tools/test_seethroughpanels.lua` and
+`tools/test_roundseethroughbare.lua`.
+
+## A running route stays light (2026-12-11)
+
+A player on Farmer 1.55.0 saw high CPU with a gather route on. Timed in the
+fake game with 711 spots over 12 zones (180 where you stand): every look,
+once a second, `GatherRoute:Plan()` laid everything out again, and
+`Zones()` priced every zone's gathers (`ZoneHour`, then `WorthEach` for each
+stop): about 880 item prices, 100 ms and 29 MB of garbage a second.
+
+Now `GatherRoute:Layout()` keeps the zones, the route's zone, the loop's
+colours (Leveling Mode) and its worth, inside one `Value` pass. It is worked
+out again only when `Stamp()` (spots, gathers, settings, hide list), the map
+you stand on, the kinds, the page, Current Zone Only or Leveling Mode move,
+when `Kept` hands back a new loop, or after `LAYOUT_KEEP` (300 s, so moved
+prices still show). `Plan()` each second only works out done, back,
+resting, yards, the loop's length and the next stop: about 0.3 ms. Stop
+keys (`KeyOf`) are kept by spot table, so the look builds no strings.
+Test: `tools/test_routework.lua` counts prices, zone layouts and sorts
+over ten still looks (1,600 prices before), and checks the map lines are
+not drawn again while you stand still.

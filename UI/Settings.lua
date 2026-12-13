@@ -159,6 +159,8 @@ function SettingsUI:ResetPositions()
     -- And its size, back to where it started.
     db.trackerWidth = nil
     db.trackerHeight = nil
+    -- The Grind to 60 mini panel's spot and size.
+    if ns.LevelUpMini and ns.LevelUpMini.ResetPlace then ns.LevelUpMini:ResetPlace() end
 
     -- A spot picked for groups goes too; it goes back beside the group frames.
     db.trackerGroupX = nil
@@ -226,20 +228,20 @@ end
 --- clicks every control and fails if one writes a key missing here.
 SettingsUI.SETTING_KEYS = {
     "arrowCorpse", "arrowDanger", "arrowRoute", "arrowShown", "arrowSize", "arrowTeleports", "arrowTrail", "arrowTurnedOff", "autoOpen",
-    "bagsFullNotice", "farmHud", "farmHudSize", "farmHudTurn", "fishingBar",
+    "bagsFullNotice", "farmHud", "farmHudSize", "farmHudTurn", "fishingBar", "fishingBarBare",
     "fishingPanel", "gatherRoute", "gatherRouteDraw", "gatherRouteZoneOnly",
     "goalSpotsDockMap", "goalSpotsSeeThrough", "goalsSeeThrough", "grindPins",
     "harvestPaused", "heatLevel", "heatMinimap", "heatWorld", "hideSkinning",
     "itemTooltip", "itemTooltipCraft", "keepPanel", "killPlates",
     "killPlatesSide", "killPlatesWorth", "killTimeTooltip", "killTooltip", "killTooltipDrops",
-    "lastFarmOnSearch", "levelUpMini", "levelUpMiniSeeThrough", "levelUpMoveOnAlert", "levelUpTab", "lootBeacon", "lootBeaconColor", "lootBeaconHeight",
+    "lastFarmOnSearch", "levelUpAllZones", "levelUpMini", "levelUpMiniSeeThrough", "levelUpMoveOnAlert", "levelUpStyle", "levelUpTab", "lockedPanels", "lootBeacon", "lootBeaconColor", "lootBeaconHeight",
     "lootBeaconWidth", "lootFeed", "lootFeedHold", "lootFeedHoldPicked",
     "lootFeedSeeThrough", "lootFeedWorth", "mapButton", "markerSize",
     "markersMinimap", "markersMyProfessions", "markersWorld", "nodeSparkle",
     "nodeSparkleBobber", "nodeSparkleColors", "nodeSparkleCorpses",
     "nodeSparkleHideIcon", "nodeSparkleMine", "nodeSparkleStyle",
-    "nodeSparkleStylePicked", "nodeVoice", "oneKeyFishing", "openButton",
-    "openNote", "otherPriceAddons", "panelStyle", "priceOrder",
+    "nodeSparkleStylePicked", "nodeVoice", "oneKeyFishing", "oneKeyFishingNoLure", "openButton",
+    "openNote", "otherPriceAddons", "panelBoxed", "panelStyle", "priceOrder",
     "questMobCount", "questMobCountMine", "questMobCountSide",
     "rankingsExclude", "rankingsMineOnly", "rankingsNearLevel", "rankingsOutside",
     "rankingsSkipUncommon", "rankingsVendorOnly", "rankUpPopup",
@@ -971,10 +973,14 @@ function OnePage.loot(kit)
     if ns.FishingBar then
         kit:Switch(L["Fishing Buttons:"], L["Cast and Add Lure, while you hold a pole."],
             function() return db().fishingBar == true end, function(on) ns.FishingBar:SetEnabled(on) end)
+        kit:Switch(L["See-Through Window:"], L["The Fishing window with no box behind it."],
+            function() return db().fishingBarBare == true end, function(on) ns.FishingBar:SetBare(on) end)
     end
     if ns.OneKeyFishing then
         kit:Switch(L["One Key Fishing:"], L["Your Fish key lures, casts and reels in. Set it in Key Bindings."],
             function() return db().oneKeyFishing == true end, function(on) ns.OneKeyFishing:SetEnabled(on) end)
+        kit:Switch(L["Key Skips Lures:"], L["Your Fish key casts without putting on a lure."],
+            function() return db().oneKeyFishingNoLure == true end, function(on) ns.OneKeyFishing:SetSkipsLures(on) end)
     end
 
     kit:Section(L["Bags"])
@@ -1290,12 +1296,18 @@ function OnePage.panels(kit)
 
     kit:Section(L["Layout"])
     if ns.PanelStyle then
-        kit:Pick(L["Panel Style:"], nil, { { text = L["Blackthornes"], value = 1 }, { text = L["Quest List"], value = 2 } },
+        local names = ns.PanelStyle.Names()
+        kit:Pick(L["Panel Style:"], nil, { { text = names[1], value = 1 }, { text = names[2], value = 2 } },
             function() return ns.PanelStyle:Index() end, function(value) ns.PanelStyle:Set(value) end)
     end
     kit:Switch(L["Snap Panels:"], nil,
         function() return not ns.PanelSnap or ns.PanelSnap:IsOn() end,
         function(on) if ns.PanelSnap then ns.PanelSnap:SetOn(on) end end)
+    if ns.PanelLock then
+        kit:Switch(L["Lock Panels:"], nil,
+            function() return ns.PanelLock.AllLocked() end,
+            function(on) ns.PanelLock:SetAll(on) end)
+    end
     kit:Button(L["Move Windows:"], L["Shows every Farmer piece at once so you can drag each one into place."],
         L["Move"], function() ns.HandleSlash("move") end)
 end
