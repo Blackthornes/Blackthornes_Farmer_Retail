@@ -4,6 +4,20 @@ Versions follow [semantic versioning](https://semver.org): the middle number
 moves for new behaviour, the last for fixes alone. The newest version goes at
 the top; a release is refused if its version has no section here.
 
+## 0.52.0
+
+For WoW Retail (interface 120105). A full restart is needed after updating.
+
+- **See-Through button.** Kills & Loot and the Zone Board have a round See-Through button to turn it off and on.
+- **Borderless Zone Board.** The Zone Board has no border now. Its buttons show when your mouse is over it.
+- **Lock gem.** A new lock gem keeps Kills & Loot or the Zone Board in place.
+- **Gather Route window.** The Gather Route window has no border now. Its buttons show when your mouse is over it. Its lock gem keeps it in place.
+- **Rankings search.** The Rankings tab has a search box. Type a mob, zone, drop or level to find it.
+- **Take Me There.** Right-click a mob on Rankings and pick Take Me There to get an arrow to it.
+- **Goals.** A goal leads with the place that drops the item most.
+- **Deutsch.** On a Deutsch client, a mob with a male and a female name counts as one mob.
+- Various bug fixes.
+
 ## 0.51.0
 
 For WoW Retail (interface 120105). A full restart is needed after updating.
