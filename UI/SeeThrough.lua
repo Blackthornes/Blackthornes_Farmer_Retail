@@ -43,14 +43,17 @@ SeeThrough.PANELS = {
     xpbar = { key = "xpBarSeeThrough", name = L["XP bar"] },
     lootfeed = { key = "lootFeedSeeThrough", name = L["Loot Feed"] },
     route = { key = "routeWindowSeeThrough", name = L["Route Window"] },
-    zoneboard = { key = "zoneBoardSeeThrough", name = L["Zone Board"] },
+    -- `last`: the level its round button brings back (More until picked).
+    zoneboard = { key = "zoneBoardSeeThrough", name = L["Zone Board"], last = "zoneBoardSeeThroughLast" },
     -- The Level Up mini panel (UI/LevelUpMini.lua, 2026-12-05).
-    levelup = { key = "levelUpMiniSeeThrough", name = L["Grind to 60"] },
+    levelup = { key = "levelUpMiniSeeThrough", name = L["Grind to 60"], last = "levelUpMiniLast" },
 }
 SeeThrough.ORDER = { "goals", "places", "rankup", "recap", "xpbar", "lootfeed", "route", "zoneboard", "levelup" }
 
 -- Each panel's state: { frame, parts, watch, shown, solid }.
 SeeThrough.states = {}
+-- Each panel's round buttons (SeeThrough.Round), painted again on a change.
+SeeThrough.rounds = {}
 
 --- The panel's level, 0 (off) to #LEVELS.
 function SeeThrough:Level(id)
@@ -62,6 +65,97 @@ end
 
 function SeeThrough:On(id)
     return self:Level(id) > 0
+end
+
+--- The level the panel's round button brings back: the last one picked,
+--- More until one is.
+function SeeThrough:LastLevel(id)
+    local panel = SeeThrough.PANELS[id]
+    local last = panel and panel.last and ns.db and tonumber(ns.db[panel.last])
+    if last and SeeThrough.LEVELS[last] then return last end
+    return 2
+end
+
+--- The round button: Off, or back to the last level.
+function SeeThrough:Flip(id)
+    local panel = SeeThrough.PANELS[id]
+    if not panel or not ns.db then return end
+    if self:On(id) then
+        if panel.last then ns.db[panel.last] = self:Level(id) end
+        self:Set(id, 0, "round")
+    else
+        self:Set(id, self:LastLevel(id), "round")
+    end
+    if ns.SettingsUI and ns.SettingsUI.Refresh then pcall(ns.SettingsUI.Refresh, ns.SettingsUI) end
+end
+
+--------------------------------------------------------------------------------
+-- The round button
+--------------------------------------------------------------------------------
+
+local ROUND = [[Interface\CharacterFrame\TempPortraitAlphaMask]]
+
+--- The round See-Through button on a panel that stays up while you play
+--- (Grind to 60's mini panel, Kills & Loot and the Zone Board; the owner,
+--- 2026-12-10): a dark disc with its left half gold, brighter while the
+--- panel is see-through. A click calls opts.flip(); opts.on() says whether
+--- it is on; opts.size (16). button:Paint() puts it in step after a change
+--- made elsewhere. With opts.id (a panel in PANELS) it flips that panel and
+--- follows its level however it is changed.
+function SeeThrough.Round(parent, opts)
+    opts = opts or {}
+    local Theme = ns.Theme
+    local id = opts.id
+    if id then
+        opts.on = opts.on or function() return SeeThrough:On(id) end
+        opts.flip = opts.flip or function() SeeThrough:Flip(id) end
+    end
+    local size = tonumber(opts.size) or 16
+    local face = size * 13 / 16
+    local round = CreateFrame("Button", nil, parent)
+    round:SetSize(size, size)
+    round.back = round:CreateTexture(nil, "ARTWORK")
+    round.back:SetAllPoints()
+    round.back:SetTexture(ROUND)
+    round.back:SetVertexColor(Theme.Unpack("border"))
+    round.face = round:CreateTexture(nil, "ARTWORK", nil, 1)
+    round.face:SetPoint("CENTER")
+    round.face:SetSize(face, face)
+    round.face:SetTexture(ROUND)
+    round.face:SetVertexColor(Theme.Unpack("glass"))
+    round.half = round:CreateTexture(nil, "ARTWORK", nil, 2)
+    round.half:SetPoint("LEFT", round.face, "LEFT", 0, 0)
+    round.half:SetSize(face / 2, face)
+    round.half:SetTexture(ROUND)
+    round.half:SetTexCoord(0, 0.5, 0, 1)
+    function round:Paint()
+        local ok, on = pcall(opts.on or function() return false end)
+        on = ok and on == true
+        self.half:SetVertexColor(Theme.Unpack(on and "accentHi" or "accent"))
+        self.half:SetAlpha(on and 1 or 0.75)
+    end
+    round:SetScript("OnClick", function()
+        if opts.flip then opts.flip() end
+        round:Paint()
+    end)
+    round:SetScript("OnEnter", function(self)
+        self.back:SetVertexColor(Theme.Unpack("accent"))
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L["See-Through:"], Theme.Unpack("heading"))
+        GameTooltip:Show()
+    end)
+    round:SetScript("OnLeave", function(self)
+        self.back:SetVertexColor(Theme.Unpack("border"))
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    round:Paint()
+    if id then
+        local list = SeeThrough.rounds[id] or {}
+        SeeThrough.rounds[id] = list
+        list[#list + 1] = round
+    end
+    return round
 end
 
 local function State(id)
@@ -128,15 +222,28 @@ end
 
 --- Keep a piece of the panel's glass, to thin out while see-through.
 --- `floor` is the least of it that ever stays (a picked row's gold).
-function SeeThrough:AddGlass(id, texture, floor)
+--- `keepBare` true: it stays whole while Panel Style leaves the panel bare
+--- (a button's face, shown only under the mouse then).
+function SeeThrough:AddGlass(id, texture, floor, keepBare)
     if not texture then return texture end
+    -- A button's face that fades: its words go over the world with it.
+    local label = rawget(texture, "plateLabel")
+    if label then ns.Theme.KeepOwnLook(label, false) end
     local state = State(id)
-    state.parts[#state.parts + 1] = { texture = texture, floor = floor or 0 }
+    local part = { texture = texture, floor = floor or 0, keepBare = keepBare and true or nil }
+    state.parts[#state.parts + 1] = part
     -- A line made while the panel is see-through starts that way.
     if state.shown < 1 then
-        pcall(texture.SetAlpha, texture, math.max(state.shown, state.bare and 0 or floor or 0))
+        pcall(texture.SetAlpha, texture, math.max(state.shown, SeeThrough.Least(state, part)))
     end
     return texture
+end
+
+--- The least of a piece of glass that stays: its floor, or none while
+--- bare, or all of it while bare for a piece kept whole.
+function SeeThrough.Least(state, part)
+    if state.bare then return part.keepBare and 1 or 0 end
+    return part.floor
 end
 
 --- A row or card the panel made after it was built: its words get the
@@ -152,11 +259,11 @@ function SeeThrough:SetGlass(id, shown)
     local state = State(id)
     state.shown = shown
     for _, part in ipairs(state.parts) do
-        pcall(part.texture.SetAlpha, part.texture, math.max(shown, state.bare and 0 or part.floor))
+        pcall(part.texture.SetAlpha, part.texture, math.max(shown, SeeThrough.Least(state, part)))
     end
 end
 
---- True while Panel Style's Like Quest List leaves this panel bare.
+--- True while Panel Style's Borderless leaves this panel bare.
 function SeeThrough:Bare(id)
     return ns.PanelStyle ~= nil and ns.PanelStyle:Covers(id) or false
 end
@@ -199,7 +306,7 @@ function SeeThrough:Apply(id)
     local state = SeeThrough.states[id]
     if not state or not state.frame or not state.watch then return end
 
-    -- Panel Style's Like Quest List (UI/PanelStyle.lua): no glass at all,
+    -- Panel Style's Borderless (UI/PanelStyle.lua): no glass at all,
     -- the mouse brings none back, and every word keeps its shadow.
     if self:Bare(id) then
         state.watch:SetScript("OnUpdate", nil)
@@ -236,13 +343,24 @@ function SeeThrough:Apply(id)
     end
 end
 
---- Set the panel's level, 0 (off) to #LEVELS.
-function SeeThrough:Set(id, level)
+--- Set the panel's level, 0 (off) to #LEVELS. `by` is "round" when the
+--- panel's round button asked.
+function SeeThrough:Set(id, level, by)
     local panel = SeeThrough.PANELS[id]
     level = tonumber(level)
     if not panel or not level or (level ~= 0 and not SeeThrough.LEVELS[level]) then return false end
     ns.db[panel.key] = level
+    if ns.PanelStyle then
+        if by == "round" and level == 0 then
+            -- The round button's Off takes away the box it brought.
+            ns.PanelStyle:FreeBox(id)
+        else
+            -- A panel bare by default gets its box back, so the pick shows.
+            ns.PanelStyle:KeepBox(id, by)
+        end
+    end
     self:Apply(id)
+    for _, round in ipairs(SeeThrough.rounds[id] or {}) do round:Paint() end
     return true
 end
 

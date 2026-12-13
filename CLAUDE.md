@@ -234,7 +234,7 @@ Sections there:
 - The Zone Board
 - The swap gem (One Window toggle, 2026-11-19)
 - The tooltip block (shared item tooltip lines)
-- Panel Style (Like Quest List)
+- Panel Style (Borderless)
 - Grind to 60 (taken out)
 - The Farm HUD
 - Restore Defaults (Farmer Settings: Set Default)
@@ -274,6 +274,12 @@ Sections there:
 - Screens with less clutter (2026-12-04)
 - The Polestar tab (2026-12-05)
 - Level Up tab (2026-12-05)
+- Lock Panels (2026-12-08)
+- Gather Route by the walk (2026-12-08)
+- Fishing options (2026-12-09)
+- The glass look with Blackthornes UI (2026-12-10)
+- Lockboxes on the Grind tab (2026-12-10)
+- Round See-Through buttons on the panels (2026-12-10)
 
 ## Checking a change
 
@@ -499,7 +505,7 @@ Code over 1500 lines:
 
 Over 800 lines or 30 KB, same rule: `UI/Rankings.lua`, `UI/Stats.lua`, `UI/XPBar.lua`, `UI/NodeSparkle.lua`, `UI/WhatsNew.lua`, `UI/MapMarkers.lua`, `UI/SharedWindow.lua`, `UI/LootTable.lua`, `UI/Heat.lua`, `UI/FishingBar.lua`, `Logic/Share.lua`, `Logic/Arrow.lua`, `Logic/Search.lua`, `Logic/Gathering.lua`, `Logic/Stats.lua`, `Logic/Travel.lua`, `Logic/Value.lua`, `Logic/Fishing.lua`, `CHANGELOG.md` (1169 lines).
 
-The same file lives in several addons: `Logic/Polestar.lua` (FILE_VERSION 1, the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (FILE_VERSION 4, see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets). A fix to one belongs in all.
+The same file lives in several addons: `Logic/Polestar.lua` (FILE_VERSION 1, the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (FILE_VERSION 4, see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets), `UI/GlassLook.lua` (FILE_VERSION 6, see "The glass look with Blackthornes UI (2026-12-10)"). A fix to one belongs in all.
 
 ## Window spots
 

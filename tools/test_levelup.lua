@@ -25,6 +25,9 @@ local suite = env.NewSuite("levelup")
 local check = suite.check
 
 local ns = env.Load({ ui = true })
+-- Show More open: these checks are of the mini panel's rows
+-- (only the lead shows until then, tools/test_levelupminimore.lua).
+ns.db.levelUpMiniOpen = true
 local L = ns.L
 local LevelUp, Board, Tracker = ns.LevelUp, ns.ZoneBoard, ns.Tracker
 
@@ -248,9 +251,9 @@ check("and again does nothing", LevelUp:ForgetArrow() == false)
 local lead = view.lead.name
 LevelUp:Skip(lead)
 view = LevelUp:View()
-check("Skip takes the mob off for the session", not Names(view.rows):find(lead, 1, true), Names(view.rows))
+check("Skip takes the mob off", not Names(view.rows):find(lead, 1, true), Names(view.rows))
 check("and the next leads", view.lead and view.lead.name ~= lead)
-LevelUp.skips = {}
+ns.db.levelUpSkips = nil; LevelUp.session = { mobs = {}, zones = {} }
 LevelUp.kept = nil
 
 -- The right-click menu.
@@ -258,8 +261,8 @@ local opened
 local realOpen = ns.HideMenu.Open
 ns.HideMenu.Open = function(_, items) opened = items return true end
 LevelUp:RowMenu(view.rows[1])
-check("right-click: Take Me There and Skip", opened and #opened == 2 and opened[1].text == L["Take Me There"]
-    and opened[2].text == L["Skip"])
+check("right-click: Take Me There, Skip and Show Skipped", opened and #opened == 3
+    and opened[1].text == L["Take Me There"] and opened[2].text == L["Skip"] and opened[3].text == L["Show Skipped"])
 ns.HideMenu.Open = realOpen
 
 -- 7. Dungeon and empty ---------------------------------------------------------
@@ -288,7 +291,7 @@ check("the type chips grey out", Grinding.typeChips[2].resting == true)
 check("Sort steps aside", not Grinding.sortChip:IsShown())
 local leadFrame = ns.LevelUpView.lead
 check("the lead line says Kill Now", leadFrame:IsShown() and leadFrame.tag:GetText() == L["Kill Now:"])
-check("Show the Way while no arrow", leadFrame.first.label:GetText() == L["Show the Way"])
+check("Show the Way while no arrow", leadFrame.first.label:GetText() == L["Take Me There"])
 leadFrame.first:Click()
 check("Show the Way aims the arrow", LevelUp.Asked())
 ns.LevelUpView:Draw()
@@ -311,7 +314,7 @@ check("the mini panel lists the next three at most", (function()
     for _, row in ipairs(ns.LevelUpMini.rows) do if row:IsShown() then shown = shown + 1 end end
     return shown >= 1 and shown <= 3
 end)())
-check("its words are Grind to 60, no title plate", ns.LevelUpMini.trim == nil or ns.LevelUpMini.trim.plate.label:GetText() == L["Grind to 60"])
+check("its words are Grind to 60, no title plate", ns.LevelUpMini.trim == nil and ns.LevelUpMini.title:GetText() == L["Grind to 60"])
 ns.LevelUpMini.switch:Click()
 check("its own switch puts it away", ns.db.levelUpMini == nil and not ns.LevelUpMini.frame:IsShown())
 LevelUp:SetMini(true)

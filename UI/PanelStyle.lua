@@ -4,9 +4,9 @@
 -- Panel Style (the owner said build it, 2026-11-21, from the mockup
 -- ui-pass-3-quest-list-look; he approved the words): Kills & Loot and the
 -- goals panel can drop their box and read like the game's own quest list.
--- "Panel Style:" on the WINDOWS page, Boxed (the default) or Like Quest List.
+-- "Panel Style:" on the WINDOWS page, Boxed (the default) or Borderless.
 --
--- Like Quest List: no glass, rim, glow or row lines; every word gets a black
+-- Borderless: no glass, rim, glow or row lines; every word gets a black
 -- shadow; the heading turns the game's yellow with a thin yellow line under
 -- it; the heading's buttons (sort, fold, close and the rest) show only while
 -- the mouse is on the panel. Icons, bars and cheers stay. A panel never
@@ -16,6 +16,22 @@
 -- The game's quest list is only read, inside a pcall: never moved, hidden,
 -- hooked or changed. Saved account wide as `panelStyle` ("boxed" or
 -- "quest", nil reads as boxed), never rename it.
+--
+-- Borderless by default (the owner said build it, 2026-12-08, from the
+-- mockup farmer-borderless-panels): the Zone Board and the Grind to 60 mini
+-- panel are bare unless the player picked Boxed. For those two, nil or
+-- "quest" means bare and only a saved "boxed" keeps the box. Kills & Loot
+-- and the goals panel keep nil as boxed. Nothing here writes the setting.
+-- The Gather Route window joined them the same day.
+--
+-- A pick on one of those panels' own See-Through row (Settings > Panels)
+-- gives that panel its box back at the level picked, so the row is never
+-- dead (a player's report, 2026-12-10). Saved account wide as
+-- `panelBoxed` (a table of panel ids, nil when empty), never rename it. A
+-- later Panel Style pick clears it, so the last thing picked wins. A box
+-- the panel's round See-Through button brought is kept there as "round"
+-- and goes again at that button's Off (2026-12-12), so the button gives
+-- back the look it took.
 --------------------------------------------------------------------------------
 
 local _, ns = ...
@@ -38,16 +54,25 @@ PanelStyle.GAP = 10
 --- The game's quest list, newest first. Read only.
 PanelStyle.QUEST_LIST = { "ObjectiveTrackerFrame", "QuestWatchFrame", "WatchFrame" }
 --- The panels this style covers, by their see-through id.
-PanelStyle.COVERS = { goals = true }
+PanelStyle.COVERS = { goals = true, zoneboard = true, levelup = true, route = true }
+--- The panels bare unless the player picked Boxed (2026-12-08).
+PanelStyle.BARE_FIRST = { zoneboard = true, levelup = true, route = true }
+
+--- Panels with a switch of their own, bare only while it is on, whatever
+--- the Panel Style: the Fishing window's "See-Through Window:"
+--- (`fishingBarBare`, off unless ticked; a player's ask, 2026-12-09).
+PanelStyle.OWN_SWITCH = { fishing = "fishingBarBare" }
 
 -- Each panel handed over: { frame, chrome, title, line, buttons, refresh,
 -- hidden, watch, haloRest }.
 PanelStyle.panels = PanelStyle.panels or {}
 
---- The style's names as a player reads them, by index into STYLES.
+--- The style's names as a player reads them, by index into STYLES: the
+--- Settings menu's words (the owner, 2026-12-10: "Transparent", never
+--- "Quest List").
 function PanelStyle.Names()
     local L = ns.L
-    return { L["Boxed"], L["Like Quest List"] }
+    return { L["Blackthornes"], L["Transparent"] }
 end
 
 function PanelStyle:Style()
@@ -60,6 +85,19 @@ function PanelStyle:IsQuest()
     return self:Style() == "quest"
 end
 
+--- Whether panel `id` is bare right now: for the BARE_FIRST panels, any
+--- style but a saved "boxed"; for the rest, Borderless.
+function PanelStyle:IsBare(id)
+    local own = PanelStyle.OWN_SWITCH[id]
+    if own then return ns.db ~= nil and ns.db[own] == true end
+    if PanelStyle.BARE_FIRST[id] then
+        local boxed = ns.db and ns.db.panelBoxed
+        if type(boxed) == "table" and boxed[id] then return false end
+        return not (ns.db and ns.db.panelStyle == "boxed")
+    end
+    return self:IsQuest()
+end
+
 --- The style as an index into STYLES, for the Settings drop-down.
 function PanelStyle:Index()
     return self:IsQuest() and 2 or 1
@@ -67,7 +105,7 @@ end
 
 --- Whether a see-through panel (UI/SeeThrough.lua) is bare right now.
 function PanelStyle:Covers(id)
-    return PanelStyle.COVERS[id] == true and self:IsQuest()
+    return PanelStyle.COVERS[id] == true and self:IsBare(id)
 end
 
 --------------------------------------------------------------------------------
@@ -101,6 +139,17 @@ local function MouseOn(frame)
     return ok and over == true
 end
 
+-- The mouse on the panel, or on one of its buttons that sits past its
+-- edge (a size grip, a gem on the corner).
+local function MouseOnPanel(panel)
+    if MouseOn(panel.frame) then return true end
+    if not panel.reach then return false end
+    for _, button in ipairs(panel.buttons and panel.buttons() or {}) do
+        if button and MouseOn(button) then return true end
+    end
+    return false
+end
+
 local function SetButtons(panel, shown)
     panel.buttonsShown = shown
     local list = panel.buttons and panel.buttons() or {}
@@ -113,6 +162,9 @@ end
 --- its box), title (the heading), lineAnchor and lineRight (where the thin
 --- line goes), buttons (a function giving the frames shown on hover) and
 --- refresh(on) (the panel puts its glass, shadows and cards in step).
+--- Optional: lineAnchor (the line under it in place of the title), lineY,
+--- reach (true: the buttons count as the panel for the mouse) and noLine
+--- (true: a panel with no heading draws no line).
 function PanelStyle:Register(id, spec)
     spec.hidden = {}
     local parent = spec.lineParent or spec.frame
@@ -120,8 +172,10 @@ function PanelStyle:Register(id, spec)
     line:SetHeight(1)
     local y = PanelStyle.YELLOW
     line:SetColorTexture(y[1], y[2], y[3], PanelStyle.LINE_ALPHA)
-    line:SetPoint("TOPLEFT", spec.title, "BOTTOMLEFT", 0, -3)
-    line:SetPoint("RIGHT", parent, "RIGHT", -(spec.lineRight or 8), 0)
+    if not spec.noLine then
+        line:SetPoint("TOPLEFT", spec.lineAnchor or spec.title, "BOTTOMLEFT", 0, spec.lineY or -3)
+        line:SetPoint("RIGHT", parent, "RIGHT", -(spec.lineRight or 8), 0)
+    end
     line:Hide()
     spec.line = line
     spec.watch = CreateFrame("Frame", nil, spec.frame)
@@ -134,7 +188,7 @@ end
 function PanelStyle:Apply(id)
     local panel = self.panels[id]
     if not panel then return end
-    local on = self:IsQuest()
+    local on = self:IsBare(id)
     local frame = panel.frame
 
     -- The box: hidden, and only what was showing comes back.
@@ -152,13 +206,16 @@ function PanelStyle:Apply(id)
     end
 
     -- The glow round the edge: with no rest, nothing flares it.
-    if on then
-        if frame.haloRest then panel.haloRest = frame.haloRest end
+    -- Read raw: a panel with no glow (the Zone Board) has none to put out.
+    local glowing = type(rawget(frame, "haloTextures")) == "table"
+    if glowing and on then
+        local rest = rawget(frame, "haloRest")
+        if rest then panel.haloRest = rest end
         -- False, not nil: every flare asks for it first and stops.
         frame.haloRest = false
         if ns.Motion then pcall(ns.Motion.Stop, ns.Motion, frame, "halo") end
         Theme.SetHalo(frame, 0)
-    elseif panel.haloRest then
+    elseif glowing and panel.haloRest then
         frame.haloRest = panel.haloRest
         Theme.SetHalo(frame, panel.haloRest)
     end
@@ -172,16 +229,16 @@ function PanelStyle:Apply(id)
             panel.title:SetTextColor(Theme.Unpack(panel.titleColor or "accent"))
         end
     end
-    panel.line:SetShown(on)
+    panel.line:SetShown(on and not panel.noLine)
 
     -- The buttons show while the mouse is on the panel.
     if on then
-        SetButtons(panel, MouseOn(frame))
+        SetButtons(panel, MouseOnPanel(panel))
         panel.watch:SetScript("OnUpdate", function(watch, elapsed)
             watch.wait = watch.wait - (tonumber(elapsed) or 0)
             if watch.wait > 0 then return end
             watch.wait = PanelStyle.LOOK
-            local over = MouseOn(frame)
+            local over = MouseOnPanel(panel)
             if over ~= panel.buttonsShown then SetButtons(panel, over) end
         end)
     else
@@ -192,12 +249,45 @@ function PanelStyle:Apply(id)
     if panel.refresh then pcall(panel.refresh, on) end
 end
 
+--- The player picked a See-Through level on panel `id`: a panel bare by
+--- default gets its box back so the level shows. `by` is "round" when the
+--- panel's round button asked; the box it brings is marked "round", so
+--- its Off can take that box away again (FreeBox). A pick on the panel's
+--- own row or by the command marks it true, and that box stays.
+function PanelStyle:KeepBox(id, by)
+    if not PanelStyle.BARE_FIRST[id] or not ns.db then return false end
+    local boxed = type(ns.db.panelBoxed) == "table" and ns.db.panelBoxed or nil
+    if not self:IsBare(id) then
+        if by ~= "round" and boxed and boxed[id] == "round" then boxed[id] = true end
+        return false
+    end
+    boxed = boxed or {}
+    boxed[id] = by == "round" and "round" or true
+    ns.db.panelBoxed = boxed
+    self:Apply(id)
+    return true
+end
+
+--- The round button turned See-Through off on panel `id`: a box that
+--- button brought goes again, so the panel is bare as it was. A box the
+--- row, the command or the Panel Style gave stays.
+function PanelStyle:FreeBox(id)
+    local boxed = ns.db and ns.db.panelBoxed
+    if type(boxed) ~= "table" or boxed[id] ~= "round" then return false end
+    boxed[id] = nil
+    if next(boxed) == nil then ns.db.panelBoxed = nil end
+    self:Apply(id)
+    return true
+end
+
 --- Pick a style: "boxed" or "quest", or an index into STYLES.
 function PanelStyle:Set(style)
     if type(style) == "number" then style = PanelStyle.STYLES[style] end
     if style ~= "boxed" and style ~= "quest" then return false end
     if not ns.db then return false end
     ns.db.panelStyle = style
+    -- The style picked last wins over a panel's own See-Through pick.
+    ns.db.panelBoxed = nil
     for id in pairs(self.panels) do self:Apply(id) end
     self:Follow()
     self:PlacePanels()

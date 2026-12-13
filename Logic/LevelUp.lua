@@ -5,8 +5,9 @@
 -- The mobs of the zone you stand in that meet your level, from
 -- Rankings.NEAR_BELOW under to NEAR_ABOVE over, moving as you level. It
 -- leaves out what the Zone Board leaves out (rares, bosses, guards,
--- critters, strays and dungeon mobs, through ZoneBoard:List) and elites,
--- learned when you look at one (`levelUpLeftOut`).
+-- critters, strays and dungeon mobs, through ZoneBoard:List), every
+-- shipped rare and named mob (LevelUp.LeftOut, the owner, 2026-12-06), and
+-- elites, rares and bosses learned when you look at one (`levelUpLeftOut`).
 --
 -- A mob is measured once you have Tracker.MIN_KILLS (20) of your own kills
 -- of it here; Per Kill is then what Rankings says a kill is worth. The
@@ -20,10 +21,14 @@
 -- Alert:", on). It turns into Kill Now once you kill one of it or stand
 -- near it. Stay Here keeps you on your mob for that pair.
 --
+-- All Zones (the owner, 2026-12-07): the rows also hold every other zone's
+-- mobs in your band, in the same style's order; nearest first where yards
+-- are known, other continents after. Off by default.
+--
 -- Go To (the owner, 2026-12-06): with no mobs in your band here, the
 -- zones that have some, nearest first, each by its first mob. The lead
 -- line says "Go To:" and the zone; Take Me There on any zone points the
--- arrow there, Skip takes the zone off for the session. Walking in turns
+-- arrow there, Skip takes the zone off (kept, like a mob's skip). Walking in turns
 -- it into Kill Now.
 --
 -- Saved keys (new names; the old Grind to 60 keys, grindTo60*,
@@ -34,8 +39,14 @@
 --   levelUpMiniSeeThrough the mini panel's Transparent (UI/SeeThrough.lua)
 --   levelUpMiniLast       the level its round button brings back
 --   levelUpSort           the table's column sort
+--   levelUpStyle          Grind Style (nil New Mobs First, "gold" Gold Per Hour, "goldkill" Gold Per Kill, "xp", "easy"; 2026-12-07)
+--   levelUpAllZones       All Zones (nil this zone only, true every zone; 2026-12-07)
 --   levelUpLeftOut        elites seen in game, by name
--- Skip and Stay Here last the session.
+--   levelUpSkips          Skip, kept per character (the owner, 2026-12-06):
+--                         [GUID] = { mobs = { [zone] = { [name] = true } },
+--                         zones = { [zone] = true } }. A GUID the client
+--                         won't read keeps a skip for the session only.
+-- Stay Here lasts the session.
 --
 -- Nothing here runs on a timer. The rows are laid out again only when
 -- their stamp moves (zone, level, the zone's list, kills, skips); a tick
@@ -50,14 +61,46 @@ ns.LevelUp = LevelUp
 LevelUp.ARRIVE = 35      -- yards: standing this near the Move On mob makes it Kill Now
 LevelUp.SOUND = 3175     -- the short click the Zone Board's alert plays
 LevelUp.MINI_ROWS = 3    -- mobs under the lead line on the mini panel
+LevelUp.FAR_SLICE = 20   -- All Zones: rows from other zones measured a tick
 
 local function Board() return ns.ZoneBoard end
 local function Tracker() return ns.Tracker end
 
 LevelUp.version = 0      -- bumped by a kill, a skip or a stay
-LevelUp.skips = {}       -- [zone][name] = true, this session
 LevelUp.stays = {}       -- [zone]["from|to"] = true, this session
-LevelUp.zoneSkips = {}   -- [zone] = true: zones skipped on the Go To list, this session
+LevelUp.session = { mobs = {}, zones = {} } -- skips while the GUID can't be read
+
+local NONE = { mobs = {}, zones = {} }
+
+--- This character's skips (levelUpSkips). Reading never writes: with
+--- `make`, the record is made if it is missing. A GUID that can't be read
+--- gets the session's table, so nothing lands under another key.
+function LevelUp:SkipStore(make)
+    local me = ns.Goals and ns.Goals.Owner and ns.Goals:Owner()
+    local db = ns.db
+    if type(db) ~= "table" or type(me) ~= "string" then return self.session end
+    local all = db.levelUpSkips
+    local mine = type(all) == "table" and all[me] or nil
+    if type(mine) ~= "table" then
+        if not make then return NONE end
+        if type(all) ~= "table" then all = {}; db.levelUpSkips = all end
+        mine = {}
+        all[me] = mine
+    end
+    if type(mine.mobs) ~= "table" then
+        if not make then return NONE end
+        mine.mobs = {}
+    end
+    if type(mine.zones) ~= "table" then
+        if not make then return NONE end
+        mine.zones = {}
+    end
+    return mine
+end
+
+function LevelUp.ZoneSkipped(zone)
+    return zone ~= nil and LevelUp:SkipStore().zones[zone] == true
+end
 
 --------------------------------------------------------------------------------
 -- Settings
@@ -66,10 +109,12 @@ LevelUp.zoneSkips = {}   -- [zone] = true: zones skipped on the Go To list, this
 function LevelUp.IsOn() return ns.db ~= nil and ns.db.levelUpTab ~= false end
 function LevelUp.AlertOn() return not (ns.db and ns.db.levelUpMoveOnAlert == false) end
 function LevelUp.MiniOn() return LevelUp.IsOn() and ns.db.levelUpMini == true end
+function LevelUp.AllZones() return ns.db ~= nil and ns.db.levelUpAllZones == true end
 
 local function Redraw()
     if ns.LevelUpView and ns.LevelUpView.Refresh then pcall(ns.LevelUpView.Refresh, ns.LevelUpView) end
     if ns.LevelUpMini and ns.LevelUpMini.Refresh then pcall(ns.LevelUpMini.Refresh, ns.LevelUpMini) end
+    if ns.LevelUpSkipped and ns.LevelUpSkipped.Refresh then pcall(ns.LevelUpSkipped.Refresh, ns.LevelUpSkipped) end
 end
 LevelUp.Redraw = Redraw
 
@@ -92,6 +137,16 @@ end
 
 function LevelUp:SetMini(on)
     ns.db.levelUpMini = on and true or nil
+    Redraw()
+end
+
+--- All Zones: every zone's mobs in the list, or the zone you stand in
+--- only. The lead starts over on the new order's first mob as Kill Now.
+function LevelUp:SetAllZones(on)
+    if not ns.db then return end
+    ns.db.levelUpAllZones = on and true or nil
+    self.current, self.currentZone, self.moveOn, self.kept = nil, nil, nil, nil
+    if ns.GrindingUI and ns.GrindingUI.PaintAllZones then pcall(ns.GrindingUI.PaintAllZones, ns.GrindingUI) end
     Redraw()
 end
 
@@ -135,14 +190,49 @@ function LevelUp:Learn(unit, name)
     end
 end
 
+-- A first word that makes a name one mob, not a camp of them.
+LevelUp.TITLES = {
+    Captain = true, Lord = true, Lady = true, Overlord = true, Foreman = true, Chief = true,
+    Chieftain = true, King = true, Queen = true, Prince = true, Princess = true, Baron = true,
+    Baroness = true, Commander = true, General = true, Sergeant = true, Lieutenant = true,
+    Marshal = true, Warlord = true, Admiral = true, Duke = true, Magistrate = true, Mayor = true,
+    Sir = true, Count = true, Countess = true, Archmage = true, Matriarch = true, Patriarch = true,
+    Thane = true, Taskmaster = true, Boss = true,
+}
+
+--- The shipped rares (Data/Data_Rares.lua), by name, built once.
+function LevelUp.RareNames()
+    if LevelUp.rares then return LevelUp.rares end
+    local names = {}
+    for _, row in ipairs(ns.RareData and ns.RareData.rares or {}) do
+        if type(row[2]) == "string" then names[row[2]] = true end
+    end
+    LevelUp.rares = names
+    return names
+end
+
+--- One named mob, not a camp of them: "Grek the Mauler", "Captain Grek".
+function LevelUp.IsNamed(name)
+    if type(name) ~= "string" then return false end
+    -- One word, then "the": not "Druid of the Fang".
+    if name:find("^%S+ the %S") then return true end
+    local first = name:match("^(%S+)%s")
+    return first ~= nil and LevelUp.TITLES[first] == true
+end
+
+--- Rares, named mobs, and elites, rares and bosses seen in game are never
+--- ground (the owner, 2026-12-06).
 function LevelUp.LeftOut(name)
+    if type(name) ~= "string" then return true end
     local store = ns.db and ns.db.levelUpLeftOut
-    return type(store) == "table" and store[name] ~= nil
+    if type(store) == "table" and store[name] ~= nil then return true end
+    if LevelUp.RareNames()[name] then return true end
+    return LevelUp.IsNamed(name)
 end
 
 function LevelUp.Skipped(zone, name)
-    local skips = LevelUp.skips[zone or ""]
-    return skips ~= nil and skips[name] == true
+    local skips = LevelUp:SkipStore().mobs[zone or ""]
+    return type(skips) == "table" and skips[name] == true
 end
 
 --- How far you are from an entry's nearest spot, and the way: yards and
@@ -197,24 +287,343 @@ function LevelUp:CachedPerKill(key, kills)
     return value
 end
 
---- Mobs still to measure first, nearest first; then measured ones by Per
---- Kill, best first. Ranks 1 to 3 among the measured get their medal.
-function LevelUp.Order(rows)
-    table.sort(rows, function(a, b)
-        if a.measured ~= b.measured then return not a.measured end
-        if not a.measured then
-            if (a.yards ~= nil) ~= (b.yards ~= nil) then return a.yards ~= nil end
-            if a.yards and b.yards and a.yards ~= b.yards then return a.yards < b.yards end
-            if a.kills ~= b.kills then return a.kills > b.kills end
-            return a.name < b.name
+--------------------------------------------------------------------------------
+-- Grind styles (the owner said "Build all four", 2026-12-07)
+--------------------------------------------------------------------------------
+-- One choice, "Grind Style:", on the tab's top row and the mini panel's
+-- header, saved per account as `levelUpStyle` (nil = New Mobs First):
+--   newmobs  New Mobs First: the order above, unchanged.
+--   gold     Gold Per Hour (was Most Gold; a save on it stays "gold"): no
+--            measuring step; gold an hour = Per Kill x kills an hour. A mob
+--            under 20 kills is worth Rankings' estimate plus the coin your
+--            kills gave for mobs of its level ("~").
+--   goldkill Gold Per Kill (the owner asked for it, 2026-12-07): no
+--            measuring step; ranked by Per Kill alone, measured or
+--            worked out as Gold Per Hour does ("~").
+--   xp       Fastest Leveling: XP an hour = XP a kill x kills an hour. XP a
+--            kill from your own kills this session (rested and group bonus
+--            left out), else worked out from its level and yours ("~").
+--   easy     Easy Kills: only mobs 3 under your level to your level,
+--            shortest Kill Time first, then nearest.
+-- Kills an hour: your own pace on the mob (Stats), else its Kill Time plus
+-- your usual gap between fights, else your pace on mobs of its level ("~").
+-- Move On in Gold Per Hour, Gold Per Kill and Fastest Leveling waits for a mob 15% better;
+-- in Easy Kills only a level up moves you on.
+
+LevelUp.STYLES = { "newmobs", "gold", "goldkill", "xp", "easy" }
+LevelUp.BEAT = 1.15          -- how much better a mob must be to say Move On (gold, goldkill, xp)
+LevelUp.GUESS_SECONDS = 30   -- a kill and the rest after it, before any pace is known
+LevelUp.GAP = 10             -- seconds between fights, before yours is known
+LevelUp.XP_KILLS = 3         -- kills of a mob this session before its own XP counts
+LevelUp.COIN_KILLS = 5       -- kills of a mob before its coin counts toward its level
+LevelUp.NEAR_LEVELS = 2      -- levels either side a pace or coin average may borrow from
+LevelUp.KEEP = 60            -- seconds the coin and pace by level are kept
+
+function LevelUp.Style()
+    local style = ns.db and ns.db.levelUpStyle
+    for _, each in ipairs(LevelUp.STYLES) do
+        if each == style then return style end
+    end
+    return "newmobs"
+end
+
+--- Pick a style. The lead line starts over on the new order's first mob as
+--- Kill Now (no Move On alert for a choice you just made); one redraw.
+function LevelUp:SetStyle(style)
+    local known = false
+    for _, each in ipairs(LevelUp.STYLES) do
+        if each == style then known = true end
+    end
+    if not (ns.db and known) then return false end
+    ns.db.levelUpStyle = style ~= "newmobs" and style or nil
+    self.current, self.currentZone, self.moveOn, self.kept = nil, nil, nil, nil
+    if ns.GrindingUI and ns.GrindingUI.PaintStyle then pcall(ns.GrindingUI.PaintStyle, ns.GrindingUI) end
+    Redraw()
+    return true
+end
+
+local function Now()
+    local ok, now = pcall(function() return GetTime and GetTime() or 0 end)
+    return ok and tonumber(now) or 0
+end
+
+--- The middle of a level range, or nil.
+local function MidLevel(low, high)
+    low = tonumber(low)
+    if not low then return nil end
+    high = tonumber(high) or low
+    return math.floor((low + high) / 2)
+end
+
+--- From sums kept by level ({ [level] = { sum, count } }), the average
+--- near `level`: its own level first, then one either side, and so on.
+local function Near(byLevel, level, least)
+    if not (byLevel and level) then return nil end
+    for reach = 0, LevelUp.NEAR_LEVELS do
+        local sum, count = 0, 0
+        for _, at in ipairs(reach == 0 and { level } or { level - reach, level + reach }) do
+            local kept = byLevel[at]
+            if kept then sum, count = sum + kept[1], count + kept[2] end
         end
-        if (a.perKill ~= nil) ~= (b.perKill ~= nil) then return a.perKill ~= nil end
-        if a.perKill and b.perKill and a.perKill ~= b.perKill then return a.perKill > b.perKill end
+        if count >= (least or 1) then return sum / count end
+    end
+    return nil
+end
+LevelUp.Near = Near
+
+--- Your pace (seconds a kill, rest between fights included) and the coin
+--- a kill gave, by mob level, from your own records. Worked out at most
+--- once a minute, and only for the styles that use it.
+function LevelUp:ByLevel()
+    local kept = self.byLevel
+    local now = Now()
+    if kept and now - kept.at < LevelUp.KEEP then return kept end
+    kept = { at = now, pace = {}, coin = {} }
+    self.byLevel = kept
+    local Rankings, Tracker, Stats = ns.Rankings, Tracker(), ns.Stats
+    local okLevels, levels = pcall(Rankings.OwnLevels, Rankings)
+    if not okLevels or type(levels) ~= "table" then return kept end
+    local function LevelOf(name)
+        local own = levels[name]
+        return own and MidLevel(own.min, own.max)
+    end
+    local okStore, store = pcall(Tracker.Store, Tracker)
+    for name, mob in pairs(okStore and type(store) == "table" and store or {}) do
+        if type(name) == "string" and type(mob) == "table" and (tonumber(mob.coinKills) or 0) >= LevelUp.COIN_KILLS then
+            local level, coin = LevelOf(name), Tracker:CoinPerKill(name)
+            if level and coin then
+                local at = kept.coin[level] or { 0, 0 }
+                at[1], at[2] = at[1] + coin * mob.coinKills, at[2] + mob.coinKills
+                kept.coin[level] = at
+            end
+        end
+    end
+    local okPace, paces = pcall(function() return Stats:Store().pace end)
+    for name, pace in pairs(okPace and type(paces) == "table" and paces or {}) do
+        local kills, seconds = tonumber(type(pace) == "table" and pace.kills), tonumber(type(pace) == "table" and pace.seconds)
+        local level = LevelOf(name)
+        if level and kills and seconds and kills > 0 then
+            local at = kept.pace[level] or { 0, 0 }
+            at[1], at[2] = at[1] + seconds, at[2] + kills
+            kept.pace[level] = at
+        end
+    end
+    return kept
+end
+
+--- Your usual rest between fights: your pace over every mob less your
+--- average Kill Time, or GAP before both are known.
+function LevelUp.Gap(pace)
+    local KillTime = ns.KillTime
+    local me = KillTime and KillTime:Me()
+    local all = me and type(ns.db.killTime) == "table" and ns.db.killTime[me]
+    if not (pace and type(all) == "table") then return LevelUp.GAP end
+    local sum, count = 0, 0
+    for _, mob in pairs(all) do
+        local n, avg = tonumber(type(mob) == "table" and mob.n), tonumber(type(mob) == "table" and mob.avg)
+        if n and avg and n >= KillTime.NEED then sum, count = sum + avg, count + 1 end
+    end
+    if count == 0 then return LevelUp.GAP end
+    return math.max(2, math.min(60, pace - sum / count))
+end
+
+--- What the styles need once per layout.
+function LevelUp:Context(style, level)
+    local ctx = { style = style or LevelUp.Style(), level = level }
+    if ctx.style == "newmobs" then return ctx end
+    local Stats = ns.Stats
+    if Stats and Stats.SecondsPerKill then
+        -- No mob of that name: your pace over every mob.
+        local ok, seconds, own = pcall(Stats.SecondsPerKill, Stats, "\0")
+        if ok and seconds and not own then ctx.pace = seconds end
+    end
+    ctx.gap = LevelUp.Gap(ctx.pace)
+    ctx.byLevel = self:ByLevel()
+    return ctx
+end
+
+--- Seconds a kill of `row` takes you, rest included, and true when it is
+--- a guess.
+function LevelUp.KillSeconds(row, killTime, ctx)
+    local Stats = ns.Stats
+    if Stats and Stats.SecondsPerKill then
+        local ok, seconds, own = pcall(Stats.SecondsPerKill, Stats, row.name)
+        if ok and seconds and own then return seconds, false end
+    end
+    if killTime then return killTime + (ctx.gap or LevelUp.GAP), false end
+    local near = Near(ctx.byLevel and ctx.byLevel.pace, MidLevel(row.minLevel, row.maxLevel),
+        ns.Stats and ns.Stats.PACE_MIN or 8)
+    if near then return math.max(5, near), true end
+    if ctx.pace then return ctx.pace, true end
+    return LevelUp.GUESS_SECONDS, true
+end
+
+-- Zero difference levels: how far under you a mob still gives XP.
+local ZERO_DIFF = { { 7, 5 }, { 9, 6 }, { 11, 7 }, { 15, 8 }, { 19, 9 }, { 29, 11 }, { 39, 12 },
+    { 44, 13 }, { 49, 14 }, { 54, 15 }, { 59, 16 } }
+
+--- XP a kill of a normal mob of `mobLevel` gives at `level`, worked out.
+function LevelUp.XPGuess(mobLevel, level)
+    mobLevel, level = tonumber(mobLevel), tonumber(level)
+    if not (mobLevel and level) then return nil end
+    -- A grey mob gives nothing.
+    local grey = 0
+    if level >= 60 then grey = 48
+    elseif level >= 40 then grey = level - math.floor(level / 5) - 1
+    elseif level > 5 then grey = level - math.floor(level / 10) - 5 end
+    if mobLevel <= grey then return 0 end
+    local base = level * 5 + 45
+    local xp
+    if mobLevel >= level then
+        xp = base * (1 + 0.05 * math.min(mobLevel - level, 4))
+    else
+        local zero = 17
+        for _, step in ipairs(ZERO_DIFF) do
+            if level <= step[1] then zero = step[2] break end
+        end
+        xp = base * (1 - (level - mobLevel) / zero)
+    end
+    return math.max(0, math.floor(xp + 0.5))
+end
+
+--- XP a kill of `row`, and true when it is worked out rather than seen.
+function LevelUp.XPPerKill(row, level)
+    local XP = ns.XP
+    local mob = XP and type(XP.mobs) == "table" and XP.mobs[row.name]
+    if type(mob) == "table" and (tonumber(mob.baseKills) or 0) >= LevelUp.XP_KILLS then
+        return mob.base / mob.baseKills, false
+    end
+    local xp = LevelUp.XPGuess(MidLevel(row.minLevel, row.maxLevel), level)
+    if xp then return xp, true end
+    return nil
+end
+
+--- Rankings' number for a mob under 20 kills, kept by name and kills like
+--- Per Kill, so a kill asks Rankings again only for the mob killed; a
+--- price or a Rankings choice (LevelUp.Prices) clears it.
+function LevelUp:CachedEstimate(name, kills)
+    local key = "~" .. tostring(name)
+    local kept = self.perKills[key]
+    local prices = LevelUp.Prices()
+    if kept and kept.kills == kills and kept.version == prices then return kept.value end
+    local Rankings = ns.Rankings
+    local ok, entry = pcall(Rankings.Entry, Rankings, name)
+    local value = ok and type(entry) == "table" and entry.group ~= "measured" and tonumber(entry.value) or nil
+    self.perKills[key] = { kills = kills, value = value, version = prices }
+    return value
+end
+
+--- A mob under 20 kills: Rankings' estimate (no coin) plus the coin your
+--- kills gave for mobs of its level. Second value: true when a price was
+--- known (not coin alone).
+function LevelUp:Estimate(row, ctx)
+    local value = self:CachedEstimate(row.name, row.kills)
+    local coin = Near(ctx.byLevel and ctx.byLevel.coin, MidLevel(row.minLevel, row.maxLevel))
+    if not (value or coin) then return nil, false end
+    return (value or 0) + (coin or 0), value ~= nil
+end
+
+--- Fill in what the style ranks `row` by: row.value (bigger is better for
+--- gold and xp; easy ranks by Kill Time).
+function LevelUp:Score(row, ctx)
+    local style = ctx.style
+    row.value = nil
+    if style == "newmobs" then return row end
+    local KillTime = ns.KillTime
+    local okTime, killTime = pcall(function() return KillTime and KillTime:Seconds(row.key) end)
+    row.killTime = okTime and tonumber(killTime) or nil
+    row.seconds, row.secondsGuess = LevelUp.KillSeconds(row, row.killTime, ctx)
+    row.killTimeGuess = not row.killTime and math.max(3, row.seconds - (ctx.gap or LevelUp.GAP)) or nil
+    if style == "gold" or style == "goldkill" then
+        local perKill, guessed, priced = row.measured and row.perKill or nil, false, row.measured and row.perKill ~= nil
+        if not perKill then
+            perKill, priced = self:Estimate(row, ctx)
+            guessed = perKill ~= nil
+        end
+        row.perKill, row.perKillGuess, row.priced = perKill, guessed, priced
+        if perKill then
+            row.perHour = perKill * 3600 / row.seconds
+            row.hourGuess = guessed or row.secondsGuess
+        end
+        row.value = row.perHour
+        if style == "goldkill" then row.value = perKill end
+    elseif style == "xp" then
+        local xp, guessed = LevelUp.XPPerKill(row, ctx.level)
+        row.xpKill, row.xpGuess = xp, guessed
+        if xp then
+            row.xpHour = xp * 3600 / row.seconds
+            row.hourGuess = guessed or row.secondsGuess
+        end
+        row.value = row.xpHour
+    end
+    return row
+end
+
+--- Is `a` enough better than `b` to say Move On (Gold Per Hour, Gold Per Kill, Fastest Leveling)?
+function LevelUp.Beats(a, b)
+    if not (a and a.value) then return false end
+    if not (b and b.value) then return true end
+    return a.value >= b.value * LevelUp.BEAT
+end
+
+--- How long a kill of `row` takes, seen or guessed.
+local function KillLength(row)
+    return row.killTime or row.killTimeGuess or math.huge
+end
+
+local function Nearer(a, b)
+    if (a.yards ~= nil) ~= (b.yards ~= nil) then return a.yards ~= nil end
+    if a.yards and b.yards and a.yards ~= b.yards then return a.yards < b.yards end
+    return nil
+end
+
+--- The rows in the style's order. New Mobs First: still to measure first,
+--- nearest first; then measured ones by Per Kill, best first, ranks 1 to 3
+--- among the measured getting their medal. Gold Per Hour, Gold Per Kill
+--- and Fastest Leveling: by gold an hour, gold a kill or XP an hour, best
+--- first. Easy Kills: shortest Kill Time
+--- first, then nearest. In those three every ranked row gets its number.
+function LevelUp.Order(rows, style)
+    style = style or LevelUp.Style()
+    if style == "newmobs" then
+        table.sort(rows, function(a, b)
+            if a.measured ~= b.measured then return not a.measured end
+            if not a.measured then
+                if (a.yards ~= nil) ~= (b.yards ~= nil) then return a.yards ~= nil end
+                if a.yards and b.yards and a.yards ~= b.yards then return a.yards < b.yards end
+                if a.kills ~= b.kills then return a.kills > b.kills end
+                return a.name < b.name
+            end
+            if (a.perKill ~= nil) ~= (b.perKill ~= nil) then return a.perKill ~= nil end
+            if a.perKill and b.perKill and a.perKill ~= b.perKill then return a.perKill > b.perKill end
+            return a.name < b.name
+        end)
+        local rank = 0
+        for _, row in ipairs(rows) do
+            if row.measured and row.perKill then
+                rank = rank + 1
+                row.rank = rank
+            else
+                row.rank = nil
+            end
+        end
+        return rows
+    end
+    table.sort(rows, function(a, b)
+        if style == "easy" then
+            local ka, kb = KillLength(a), KillLength(b)
+            if ka ~= kb then return ka < kb end
+        else
+            if (a.value ~= nil) ~= (b.value ~= nil) then return a.value ~= nil end
+            if a.value and b.value and a.value ~= b.value then return a.value > b.value end
+        end
+        local nearer = Nearer(a, b)
+        if nearer ~= nil then return nearer end
         return a.name < b.name
     end)
     local rank = 0
     for _, row in ipairs(rows) do
-        if row.measured and row.perKill then
+        if style == "easy" or row.value then
             rank = rank + 1
             row.rank = rank
         else
@@ -228,7 +637,7 @@ end
 function LevelUp:Stamp(zone, level, list)
     return table.concat({ tostring(zone), tostring(level), tostring(list and list.stamp),
         tostring(list and list.ready), tostring(self.version), tostring(Board().version or 0),
-        LevelUp.Prices() }, "|")
+        LevelUp.Prices(), LevelUp.Style(), tostring(LevelUp.AllZones()) }, "|")
 end
 
 --- The zone's rows in your band, in order, laid out again only when the
@@ -239,6 +648,9 @@ function LevelUp:View(now)
     if Tracker().InInstance() then return { state = "dungeon" } end
     local zone = Board().Here()
     local low, high, level = LevelUp.Band()
+    local style = LevelUp.Style()
+    -- Easy Kills: your level and under only.
+    if style == "easy" and level then high = level end
     if not zone then return { state = "empty" } end
     local list = Board():List(zone, now)
     if not list or not list.ready then return { state = "wait", zone = zone, low = low, high = high } end
@@ -250,6 +662,7 @@ function LevelUp:View(now)
     local here = Board().Position()
     local rows = {}
     local min = Tracker().MIN_KILLS
+    local ctx = self:Context(style, level)
     for _, entry in ipairs(list.entries) do
         if LevelUp.InBand(entry, low, high) and not LevelUp.LeftOut(entry.name)
             and not LevelUp.Skipped(zone, entry.name) then
@@ -261,10 +674,17 @@ function LevelUp:View(now)
             }
             if row.measured then row.perKill = self:CachedPerKill(key, kills) end
             row.yards, row.bearing = LevelUp.Measure(row, here)
+            self:Score(row, ctx)
             rows[#rows + 1] = row
         end
     end
-    LevelUp.Order(rows)
+    if LevelUp.AllZones() then
+        -- All Zones: every other zone's mobs in the band join the rows.
+        local others, waiting = self:Others(zone, low, high, here, now, ctx)
+        if waiting then return { state = "wait", zone = zone, low = low, high = high } end
+        for _, row in ipairs(others or {}) do rows[#rows + 1] = row end
+    end
+    LevelUp.Order(rows, style)
 
     -- A level up that brought new mobs into the band here marks them.
     local known = self.known
@@ -278,17 +698,33 @@ function LevelUp:View(now)
     self.known = { zone = zone, level = level, names = names }
 
     local view = { state = #rows > 0 and "ready" or "empty", zone = zone, low = low, high = high,
-        level = level, rows = rows, stamp = stamp, prices = LevelUp.Prices() }
+        level = level, rows = rows, stamp = stamp, prices = LevelUp.Prices(), style = style }
+    for _, row in ipairs(rows) do
+        if row.value and (not view.best or row.value > view.best) then view.best = row.value end
+    end
+    if (style == "gold" or style == "goldkill") and #rows > 0 then
+        -- Gold Per Hour or Gold Per Kill with no price known for any mob here (coin alone is
+        -- not enough to rank by): it says to open the auction house.
+        local priced = false
+        for _, row in ipairs(rows) do
+            if row.priced then priced = true break end
+        end
+        if not priced then view.state = "noprices" end
+    end
     if #rows == 0 then
         -- Nothing here fits: the zones that do, nearest first (Go To).
-        local zones, waiting = self:Away(zone, low, high, here, now)
+        local zones, waiting = self:Away(zone, low, high, here, now, ctx)
         if waiting then return { state = "wait", zone = zone, low = low, high = high } end
         if zones and #zones > 0 then
             view.state, view.zones = "away", zones
         end
     end
     self.kept = view
-    if view.state == "away" then self:GoLead(view) else self:Lead(view) end
+    if view.state == "away" then
+        self:GoLead(view)
+    elseif view.state ~= "noprices" then
+        self:Lead(view)
+    end
     return view
 end
 
@@ -296,13 +732,11 @@ end
 -- Go To: the zones that fit when the zone you stand in has none
 --------------------------------------------------------------------------------
 
---- The zones other than `zone` with mobs in your band, one row each, nearest
---- first; zones the arrow can't measure (another continent) after, most
---- mobs first. A row is the zone's first mob by the same order as in a zone
---- (still to measure first, then Per Kill), with `away`, `count` (mobs that
---- fit), and the levels of all of them. Returns rows, or nil and true while
---- the mob spots are still being laid out.
-function LevelUp:Away(zone, low, high, here, now)
+--- The mobs in your band in every zone but `zone`, by zone: byZone[zone]
+--- [name] = entry (name, zone, spots, location, levels), and the zones in
+--- the order met. Returns nil and true while the mob spots are still being
+--- laid out.
+function LevelUp:Gather(zone, low, high, now)
     local grind = ns.Grinding
     if not (grind and low and high) then return nil end
     local mobs = grind.Kept and grind:Kept()
@@ -317,7 +751,7 @@ function LevelUp:Away(zone, low, high, here, now)
     local LeftOut = Board().LeftOut
     for _, mob in pairs(mobs.all or {}) do
         local where = mob.zone
-        if where and where ~= zone and not LevelUp.zoneSkips[where] and LevelUp.InBand(mob, low, high)
+        if where and where ~= zone and not LevelUp.ZoneSkipped(where) and LevelUp.InBand(mob, low, high)
             and not LeftOut(mob) and not LevelUp.LeftOut(mob.name) and not LevelUp.Skipped(where, mob.name) then
             local names = byZone[where]
             if not names then
@@ -339,21 +773,55 @@ function LevelUp:Away(zone, low, high, here, now)
             end
         end
     end
-    local min = Tracker().MIN_KILLS
+    return byZone, order
+end
+
+--- Fill in an entry from another zone the way a row here is: kills,
+--- measured, Per Kill, yards and the style's numbers.
+function LevelUp:Fill(entry, here, ctx)
+    local kills, key = Board().Kills(entry.name, entry.zone)
+    entry.kills, entry.key, entry.measured = kills, key, kills >= Tracker().MIN_KILLS
+    if entry.measured then entry.perKill = self:CachedPerKill(key, kills) end
+    entry.yards, entry.bearing = LevelUp.Measure(entry, here)
+    self:Score(entry, ctx)
+    return entry
+end
+
+--- All Zones: every other zone's mobs in your band, one row each, not in
+--- order. Returns rows, or nil and true while the spots are laid out.
+function LevelUp:Others(zone, low, high, here, now, ctx)
+    local byZone, order = self:Gather(zone, low, high, now)
+    if not byZone then return nil, order end
+    local rows = {}
+    for _, where in ipairs(order) do
+        for _, entry in pairs(byZone[where]) do
+            entry.other = true
+            rows[#rows + 1] = self:Fill(entry, here, ctx)
+        end
+    end
+    return rows
+end
+
+--- The zones other than `zone` with mobs in your band, one row each, nearest
+--- first; zones the arrow can't measure (another continent) after, most
+--- mobs first. A row is the zone's first mob by the same order as in a zone
+--- (still to measure first, then Per Kill), with `away`, `count` (mobs that
+--- fit), and the levels of all of them. Returns rows, or nil and true while
+--- the mob spots are still being laid out.
+function LevelUp:Away(zone, low, high, here, now, ctx)
+    ctx = ctx or self:Context(nil, select(3, LevelUp.Band()))
+    local byZone, order = self:Gather(zone, low, high, now)
+    if not byZone then return nil, order end
     local zones = {}
     for _, where in ipairs(order) do
         local rows = {}
         local lowest, highest
         for _, entry in pairs(byZone[where]) do
-            local kills, key = Board().Kills(entry.name, where)
-            entry.kills, entry.key, entry.measured = kills, key, kills >= min
-            if entry.measured then entry.perKill = self:CachedPerKill(key, kills) end
-            entry.yards, entry.bearing = LevelUp.Measure(entry, here)
-            rows[#rows + 1] = entry
+            rows[#rows + 1] = self:Fill(entry, here, ctx)
             lowest = math.min(lowest or entry.minLevel, entry.minLevel)
             highest = math.max(highest or entry.maxLevel, entry.maxLevel)
         end
-        LevelUp.Order(rows)
+        LevelUp.Order(rows, ctx.style)
         local first = rows[1]
         local nearest
         for _, row in ipairs(rows) do
@@ -362,6 +830,9 @@ function LevelUp:Away(zone, low, high, here, now)
         zones[#zones + 1] = {
             away = true, zone = where, name = first.name, location = first.location, spots = first.spots,
             kills = first.kills, key = first.key, measured = first.measured, perKill = first.perKill,
+            perKillGuess = first.perKillGuess, value = first.value, perHour = first.perHour,
+            xpKill = first.xpKill, xpHour = first.xpHour, hourGuess = first.hourGuess,
+            killTime = first.killTime, killTimeGuess = first.killTimeGuess,
             yards = first.yards, bearing = first.bearing, nearest = nearest,
             count = #rows, minLevel = lowest, maxLevel = highest,
         }
@@ -380,7 +851,7 @@ end
 --- nearest. Never a chat line or a sound: you are not in a fight there.
 function LevelUp:GoLead(view)
     if self.zone ~= view.zone then self.zone = view.zone end
-    self.current, self.moveOn = nil, nil
+    self.current, self.currentZone, self.moveOn = nil, nil, nil
     local lead = view.zones[1]
     for _, row in ipairs(view.zones) do
         if row.zone == self.goZone then lead = row break end
@@ -393,10 +864,12 @@ end
 -- The lead line
 --------------------------------------------------------------------------------
 
-local function Find(rows, name)
+--- The row for the mob `name` in `zone`. With All Zones on, one name can
+--- stand in two zones, so the lead follows both; no zone matches any.
+local function Find(rows, name, zone)
     if not name then return nil end
     for _, row in ipairs(rows or {}) do
-        if row.name == name then return row end
+        if row.name == name and (zone == nil or row.zone == zone) then return row end
     end
     return nil
 end
@@ -408,23 +881,32 @@ function LevelUp.Stayed(zone, from, to)
     return stays ~= nil and stays[PairKey(from, to)] == true
 end
 
+--- Does `first` take over from `current`? New Mobs First: the mob you are
+--- on is measured, or a level up brought `first` in. Gold Per Hour, Gold
+--- Per Kill and Fastest Leveling: `first` is 15% better. Easy Kills: a level up brought it in.
+function LevelUp.MoveOnWanted(style, current, first)
+    if style == "gold" or style == "goldkill" or style == "xp" then return LevelUp.Beats(first, current) end
+    if style == "easy" then return first.fresh == true end
+    return current.measured or first.fresh or false
+end
+
 --- Work out the lead line for `view`: view.lead (a row) and view.mode
 --- ("kill" or "move"). A new Move On sends its alert and turns the arrow.
 function LevelUp:Lead(view)
     local rows = view.rows or {}
     if self.zone ~= view.zone then
-        self.zone, self.current, self.moveOn = view.zone, nil, nil
+        self.zone, self.current, self.currentZone, self.moveOn = view.zone, nil, nil, nil
     end
     local first = rows[1]
     if not first then
-        self.current, self.moveOn = nil, nil
+        self.current, self.currentZone, self.moveOn = nil, nil, nil
         view.lead, view.mode = nil, nil
         return nil
     end
 
-    local current = Find(rows, self.current)
+    local current = Find(rows, self.current, self.currentZone)
     if not current then
-        self.current, self.moveOn = first.name, nil
+        self.current, self.currentZone, self.moveOn = first.name, first.zone, nil
         current = first
         self:Aim(current)
         view.lead, view.mode = current, "kill"
@@ -433,10 +915,10 @@ function LevelUp:Lead(view)
 
     local move = self.moveOn
     if move then
-        local to = Find(rows, move.to)
+        local to = Find(rows, move.to, move.toZone)
         if to and to ~= current then
             if to.kills > (move.kills or 0) or (to.yards and to.yards <= LevelUp.ARRIVE) then
-                self.current, self.moveOn = to.name, nil
+                self.current, self.currentZone, self.moveOn = to.name, to.zone, nil
                 view.lead, view.mode = to, "kill"
                 return to
             end
@@ -448,9 +930,10 @@ function LevelUp:Lead(view)
         self.moveOn = nil
     end
 
-    if first ~= current and (current.measured or first.fresh)
+    if first ~= current and LevelUp.MoveOnWanted(view.style, current, first)
         and not LevelUp.Stayed(view.zone, current.name, first.name) then
-        self.moveOn = { from = current.name, to = first.name, kills = first.kills }
+        self.moveOn = { from = current.name, fromZone = current.zone, to = first.name, toZone = first.zone,
+            kills = first.kills }
         view.lead, view.mode = first, "move"
         self:MoveOnStarted(first)
         return first
@@ -535,24 +1018,27 @@ local function Changed()
     LevelUp.kept = nil
 end
 
---- Skip a mob for this session, in this zone.
+--- Skip a mob in this zone. Kept for this character between sessions.
 function LevelUp:Skip(name, zone)
     zone = zone or self.zone or Board().Here()
     if not (zone and name) then return false end
     local kept = self.kept
     if kept and kept.state == "away" and zone ~= kept.zone then
-        -- A zone on the Go To list: the whole zone, for this session.
-        self.zoneSkips[zone] = true
+        -- A zone on the Go To list: the whole zone.
+        self:SkipStore(true).zones[zone] = true
         if self.goZone == zone then self.goZone = nil end
         Changed()
         self:View()
         Redraw()
         return true
     end
-    self.skips[zone] = self.skips[zone] or {}
-    self.skips[zone][name] = true
-    if self.current == name then self.current = nil end
-    if self.moveOn and (self.moveOn.to == name or self.moveOn.from == name) then self.moveOn = nil end
+    local mobs = self:SkipStore(true).mobs
+    if type(mobs[zone]) ~= "table" then mobs[zone] = {} end
+    mobs[zone][name] = true
+    local function Same(other, otherZone) return other == name and (otherZone == nil or otherZone == zone) end
+    if Same(self.current, self.currentZone) then self.current, self.currentZone = nil, nil end
+    local move = self.moveOn
+    if move and (Same(move.to, move.toZone) or Same(move.from, move.fromZone)) then self.moveOn = nil end
     Changed()
     local view = self:View()
     if view.lead then self:Aim(view.lead) end
@@ -585,18 +1071,88 @@ function LevelUp:TakeMeThere(row)
         self:ShowWay(row)
         return true
     end
-    self.current, self.moveOn = row.name, nil
+    self.current, self.currentZone, self.moveOn = row.name, row.zone, nil
     Changed()
     self:ShowWay(row)
     return true
 end
 
---- Right-click on a mob: Take Me There and Skip.
+--- Bring Back a mob skipped in `zone`, or with `isZone` a zone skipped on
+--- the Go To list. The saved skip is taken off for this character.
+function LevelUp:BringBack(name, zone, isZone)
+    local store = self:SkipStore()
+    if isZone then
+        if store.zones[zone] ~= true then return false end
+        store.zones[zone] = nil
+    else
+        local mobs = zone and store.mobs[zone]
+        if not (type(mobs) == "table" and mobs[name] == true) then return false end
+        mobs[name] = nil
+        if next(mobs) == nil then store.mobs[zone] = nil end
+    end
+    Changed()
+    local view = self:View()
+    if view.lead then self:Aim(view.lead) end
+    Redraw()
+    return true
+end
+
+--- Everything this character skipped, for the Skipped window: every
+--- skipped mob in any zone, sorted by name then zone, then every zone
+--- skipped on the Go To list, sorted by name. Returns { { name, zone, isZone } }.
+function LevelUp:SkippedAll()
+    local store = self:SkipStore()
+    local mobs, zones = {}, {}
+    for zone, names in pairs(store.mobs) do
+        if type(names) == "table" then
+            for name, on in pairs(names) do
+                if on == true then mobs[#mobs + 1] = { name = name, zone = zone } end
+            end
+        end
+    end
+    for zone, on in pairs(store.zones) do
+        if on == true then zones[#zones + 1] = { name = zone, zone = zone, isZone = true } end
+    end
+    table.sort(mobs, function(a, b)
+        if a.name ~= b.name then return a.name < b.name end
+        return tostring(a.zone) < tostring(b.zone)
+    end)
+    table.sort(zones, function(a, b) return a.name < b.name end)
+    local out = {}
+    for _, entry in ipairs(mobs) do out[#out + 1] = entry end
+    for _, entry in ipairs(zones) do out[#out + 1] = entry end
+    return out
+end
+
+--- Show Skipped: the small window with a Bring Back by each skip (the
+--- owner said build it as mocked up, 2026-12-06).
+function LevelUp:ShowSkipped()
+    if not (ns.LevelUpSkipped and ns.LevelUpSkipped.Show) then return false end
+    ns.LevelUpSkipped:Show()
+    return true
+end
+
+--- Right-click on a mob: Take Me There, Skip and Show Skipped. What you
+--- skipped lives in its own window, not in the menu (the owner, 2026-12-06).
 function LevelUp:RowMenu(row)
     if not (ns.HideMenu and row and row.name) then return false end
     return ns.HideMenu:Open({
         { kind = "action", text = L["Take Me There"], run = function() LevelUp:TakeMeThere(row) end },
         { kind = "action", text = L["Skip"], run = function() LevelUp:Skip(row.name, row.zone) end },
+        { kind = "action", text = L["Show Skipped"], run = function() LevelUp:ShowSkipped() end },
+    })
+end
+
+--- Right-click on the mini panel's top bar: Show Skipped, so the window
+--- opens even when every row is skipped and none is left to click, and
+--- All Zones with its On or Off (the same choice as the tab's switch).
+function LevelUp:HeadMenu()
+    if not ns.HideMenu then return false end
+    local all = LevelUp.AllZones()
+    return ns.HideMenu:Open({
+        { kind = "action", text = L["Show Skipped"], run = function() LevelUp:ShowSkipped() end },
+        { kind = "action", text = L["All Zones:"], back = all and L["On"] or L["Off"],
+            run = function() LevelUp:SetAllZones(not all) end },
     })
 end
 
@@ -633,10 +1189,27 @@ function LevelUp:Tick()
     end
     if not view or view.state ~= "ready" then return false end
     local here = Board().Position()
-    for _, row in ipairs(view.rows) do row.yards, row.bearing = LevelUp.Measure(row, here) end
+    -- The rows here every tick; All Zones' rows from other zones FAR_SLICE
+    -- a tick in turn, so a long list costs the same each second.
     local move = self.moveOn
+    local to = move and Find(view.rows, move.to, move.toZone)
+    local far, lead = {}, view.lead
+    for _, row in ipairs(view.rows) do
+        if row.other and row ~= lead and row ~= to then
+            far[#far + 1] = row
+        else
+            row.yards, row.bearing = LevelUp.Measure(row, here)
+        end
+    end
+    if #far > 0 then
+        local start = (self.farNext or 0) % #far
+        for step = 1, math.min(LevelUp.FAR_SLICE, #far) do
+            local row = far[(start + step - 1) % #far + 1]
+            row.yards, row.bearing = LevelUp.Measure(row, here)
+        end
+        self.farNext = start + math.min(LevelUp.FAR_SLICE, #far)
+    end
     if move then
-        local to = Find(view.rows, move.to)
         if to and to.yards and to.yards <= LevelUp.ARRIVE then
             self:Lead(view)
             Redraw()

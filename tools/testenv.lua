@@ -435,6 +435,8 @@ local FILES = {
     "Logic/TomTom.lua",
     "Logic/Polestar.lua",
     "Logic/PolestarGoals.lua",
+    "Logic/PolestarGrind.lua",
+    "Logic/PolestarRoute.lua",
     "Logic/Travel.lua",
     "Logic/Grinding.lua",
     "Logic/GrindGather.lua",
@@ -443,6 +445,7 @@ local FILES = {
     "Logic/RoadToMax.lua",
     "Logic/GatherRoute.lua",
     "Logic/Rares.lua",
+    "Logic/Lockboxes.lua",
     "Logic/Share.lua",
     "Logic/Transfer.lua",
     "Logic/GuildShare.lua",
@@ -471,6 +474,7 @@ local UI_FILES = {
     "UI/Titanforged.lua",
     "UI/FoldWindow.lua",
     "UI/HouseKit.lua",
+    "UI/GlassLook.lua",
     "UI/RowMenu.lua",
     "UI/Notice.lua",
     "UI/SharedChoices.lua",
@@ -501,6 +505,7 @@ local UI_FILES = {
     "UI/RoadToMax.lua",
     "UI/GatherRoute.lua",
     "UI/RaresView.lua",
+    "UI/LockboxView.lua",
     "UI/RouteWindow.lua",
     "UI/MobFaces.lua",
     "UI/ZoneBoard.lua",
@@ -508,6 +513,7 @@ local UI_FILES = {
     "UI/ZoneBoardTarget.lua",
     "UI/LevelUpView.lua",
     "UI/LevelUpMini.lua",
+    "UI/LevelUpSkipped.lua",
     "UI/Stats.lua",
     "UI/SavedFarms.lua",
     "UI/SearchSuggest.lua",
@@ -593,6 +599,14 @@ env.RETAIL_LEFT_OUT = {
     ["Logic/LevelUp.lua"] = true,
     ["UI/LevelUpView.lua"] = true,
     ["UI/LevelUpMini.lua"] = true,
+    -- Seventh catch-up (Forever 1.56.1): Grind to 60's Skipped window and
+    -- Polestar's Grind tab and route walks go with the two above; Lockboxes
+    -- is Classic's Lockpicking skill, which Retail has no more.
+    ["UI/LevelUpSkipped.lua"] = true,
+    ["Logic/PolestarGrind.lua"] = true,
+    ["Logic/PolestarRoute.lua"] = true,
+    ["Logic/Lockboxes.lua"] = true,
+    ["UI/LockboxView.lua"] = true,
 }
 
 --- Retail's own files, in place of Gather to cap: loaded only with

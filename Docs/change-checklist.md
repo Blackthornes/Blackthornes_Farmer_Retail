@@ -230,3 +230,92 @@ Why: The mini panel and the Grind tab's view fell out of step on a Move On
   reached (2026-12-06, `tools/test_levelupsync.lua`); the hidden arrow,
   drawn a second apart, never counted its 3 seconds there
   (`tools/test_arrowhidden.lua`).
+
+## Something that aims the arrow later
+Lines: Arrow:Grind\(|Arrow\.Grind,|:SetOn\(true
+Check: Code that aims the arrow again by itself (a hunt, a walk, a kill
+  count) stops when the player put the arrow away or a newer arrow took
+  over. Only an arrow that put itself away on arrival may be aimed again.
+Why: A Zone Board hunt turned a closed arrow on again at its mob's 20th
+  kill, and took the arrow back from Take Me There on Rankings
+  (2026-12-07, `tools/test_zoneboardarrow.lua`).
+
+## Saved data changed over frames
+Lines: Steps\(|Share\.SLICE|removing\[
+Check: A job that changes saved data a few records a frame crosses each
+  record off as it goes. A reload or a crash part way through, then the
+  same job again, must not do a record twice.
+Why: Remove on an import took the records already out a second time from
+  the player's own counts after a reload cut it short (2026-12-07,
+  `tools/test_deepaudit.lua`).
+
+## A mob followed by name alone
+Lines: Find\(rows|Find\(view\.rows|currentZone|\.current ==
+Check: With All Zones on, one mob name can stand in two zones. Follow a
+  row by name and zone, and let a Skip touch only the row in its own
+  zone.
+Why: Grind to 60's Kill Now jumped to a same-named mob in another zone at
+  0 kills (2026-12-07, `tools/test_deepaudit.lua`).
+
+## A row look shared with a lead line
+Lines: \.Stripe\b|targetHost|Watch\(lead
+Check: A hover or stripe function a host hands out may get the lead line
+  as well as the rows. The lead has no `index`; read a row's fields only
+  when they are there.
+Why: Hover on the Grind to 60 mini panel's lead line raised an error in
+  LevelUpMini.Stripe, which did `row.index % 2` (2026-12-07,
+  `tools/test_levelupminilead.lua`).
+
+## A list that hands its rows to click to target
+Lines: ZoneBoardTarget:Watch\(|targetHost
+Check: The click to target button lies over the row under the mouse, so
+  the row gets its OnLeave. The host needs a Stripe that lights the row by
+  `hover`, and a redraw must not take that light off.
+Why: Grind to 60 rows on the Grind tab went dark under the mouse; the
+  view's host had no Stripe (2026-12-08, `tools/test_leveluphover.lua`).
+
+## Something in a window's top right corner
+Lines: "TOPRIGHT"|SetRoom\(
+Check: In the glass look the gems sit inside the window's top right
+  corner, not on its rim. A button or tab there starts
+  `Glass.GemRoom(frame)` in from the right edge (in line with the gems at
+  `Glass.GEM_Y` for a button), and goes back where it was when the gems
+  are put away inside the one window.
+Why: The glass gems sat over Butler's Bags button and Equipment's Settings
+  tab (2026-12-10).
+
+## A see-through color out over the world
+Lines: "header"|hanging
+Check: In the glass look `header`, rows and hovers are faint tints made to
+  lie on a window. A piece that hangs outside the window (a hanging tab)
+  needs a solid key such as `window` under any tint.
+Why: The picked hanging tab was painted `header`, and the world showed
+  through Butler's Your Bags tab (2026-12-10).
+
+## A wrapper over a game call
+Lines: \.SetClampRectInsets = |\.Set[A-Z][A-Za-z]+ = function
+Check: Code that wraps a frame's Set call so it changes what the game gets
+  also wraps the matching Get, so the Get answers what the Set was given.
+  Read, changed and set back, the value must stay the same.
+Why: The glass look added the bar's room to every clamp inset set, but
+  the game's GetClampRectInsets answered with the bar in it. Butler reads
+  the insets and sets them back, so each visit to Butler moved the one
+  window's highest spot one bar further down (2026-12-10).
+
+## A hook on a game call
+Lines: hooksecurefunc
+Check: Never hook a call the game makes for a protected action: using or
+  picking up a bag item (`C_Container.UseContainerItem` and the like),
+  casting or targeting. Learn what happened from an event instead
+  (`ITEM_LOCK_CHANGED`, the loot window's source).
+Why: A hook on the bag-use call gets the addon named when the game blocks
+  an item used from the bags. It watched every bag click to learn which
+  clam was opened (2026-12-12, `tools/test_baguse_notaint.lua`).
+
+## Something of Blackthornes UI's read as a frame shows
+Lines: rawget\(_G, Glass\.BAR\)|BlackthornesUIBar
+Check: Blackthornes UI loads after the five, so its bar is not built when
+  a panel open at login is. What is read from the bar is read again once
+  the world comes in, and when the bar shows, hides or changes size.
+Why: Panels open at login were built before the bar, so nothing held them
+  below it until they were closed and opened again (2026-12-12).

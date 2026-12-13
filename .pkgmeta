@@ -68,6 +68,11 @@ ignore:
   - Logic/LevelUp.lua
   - UI/LevelUpView.lua
   - UI/LevelUpMini.lua
+  - UI/LevelUpSkipped.lua
+  - Logic/PolestarGrind.lua
+  - Logic/PolestarRoute.lua
+  - Logic/Lockboxes.lua
+  - UI/LockboxView.lua
 
 license-output: LICENSE
 
