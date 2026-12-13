@@ -23,6 +23,20 @@ tell a friend: no hype, no questions to the reader, no exclamation marks
 outside the thanks line, no dashes as punctuation, no "now you can". The
 tool prints a note for a shipped line that reads like an advert.
 
+## 0.52.0
+
+- Kills & Loot and the Zone Board have a round See-Through button to turn it off and on.
+- The Zone Board has no border now. Its buttons show when your mouse is over it.
+- A new lock gem keeps Kills & Loot or the Zone Board in place.
+- The Gather Route window has no border now. Its buttons show when your mouse is over it. Its lock gem keeps it in place.
+- The Rankings tab has a search box. Type a mob, zone, drop or level to find it.
+- Right-click a mob on Rankings and pick Take Me There to get an arrow to it.
+- A goal leads with the place that drops the item most.
+- On a Deutsch client, a mob with a male and a female name counts as one mob.
+
+Fixes and changes:
+- Various bug fixes.
+
 ## 0.51.0
 
 - Settings open in one window. All Addons and Farmer are in the left column, with Farmer's pages next to them.
