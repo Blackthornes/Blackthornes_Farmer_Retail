@@ -34,9 +34,12 @@ ever touch the Forever addon. So:
   from Forever on purpose and whether a sync keeps Retail's lines or blends
   Forever's change in. Every Retail-only PR adds or updates its entry
   there. Last
-  caught up to Forever's `7135811` (2026-12-06, Forever 1.46.0); left
-  out that time: Grind to 60, the Polestar hand-off, the trip's learned
-  roads and minimap trail, and Forever's tag-on-merge workflow.
+  caught up to Forever's `c030826` (2026-12-13, Forever 1.56.1); left
+  out that time: Lockboxes (Classic's Lockpicking skill), Grind to 60's
+  Skipped window and Polestar's Grind tab and route walks. Before it
+  `7135811` (Forever 1.46.0) left out Grind to 60, the Polestar hand-off,
+  the trip's learned roads and minimap trail, and Forever's tag-on-merge
+  workflow.
 - The Retail TOC also leaves out these Forever features
   (`env.RETAIL_LEFT_OUT`, checked by `tools/test_retail.lua`): drop sending
   (`Logic/Contribute.lua`) and Legacy perks (`Logic/Legacy.lua`), both

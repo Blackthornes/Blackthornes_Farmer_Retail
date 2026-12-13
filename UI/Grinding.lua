@@ -347,29 +347,33 @@ function GrindingUI:Build(frame)
     end, ns.LevelUp and ns.LevelUp.MiniOn() or false)
     miniSwitch:Hide()
     self.miniSwitch = miniSwitch
-    -- "Grind Style:" and its menu, left of the Mini Panel switch.
-    local styleMenu = ns.LevelUpView.StyleMenu(view)
-    styleMenu:Hide()
-    self.styleMenu = styleMenu
-    local styleLabel = Theme.CreateLabel(view, "small", "text", "RIGHT")
-    styleLabel:SetText(L["Grind Style:"])
-    styleLabel:SetPoint("RIGHT", styleMenu, "LEFT", -8, 0)
-    styleLabel:Hide()
-    self.styleLabel = styleLabel
-    -- "All Zones:", left of Grind Style: every zone's mobs in the list.
-    local allZones = Widgets.CreateSwitch(view, L["All Zones:"], function(on)
-        if ns.LevelUp then ns.LevelUp:SetAllZones(on) end
-    end, ns.LevelUp and ns.LevelUp.AllZones() or false)
-    allZones:SetPoint("RIGHT", styleLabel, "LEFT", -18, 0)
-    allZones:HookScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(L["Adds mobs from every zone to the list."], Theme.Unpack("text"))
-        GameTooltip:Show()
-    end)
-    allZones:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    allZones:Hide()
-    self.allZonesSwitch = allZones
+    -- Retail: Grind to 60 is left out of the TOC, so no Grind Style or
+    -- All Zones.
+    if ns.LevelUpView then
+        -- "Grind Style:" and its menu, left of the Mini Panel switch.
+        local styleMenu = ns.LevelUpView.StyleMenu(view)
+        styleMenu:Hide()
+        self.styleMenu = styleMenu
+        local styleLabel = Theme.CreateLabel(view, "small", "text", "RIGHT")
+        styleLabel:SetText(L["Grind Style:"])
+        styleLabel:SetPoint("RIGHT", styleMenu, "LEFT", -8, 0)
+        styleLabel:Hide()
+        self.styleLabel = styleLabel
+        -- "All Zones:", left of Grind Style: every zone's mobs in the list.
+        local allZones = Widgets.CreateSwitch(view, L["All Zones:"], function(on)
+            if ns.LevelUp then ns.LevelUp:SetAllZones(on) end
+        end, ns.LevelUp and ns.LevelUp.AllZones() or false)
+        allZones:SetPoint("RIGHT", styleLabel, "LEFT", -18, 0)
+        allZones:HookScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(L["Adds mobs from every zone to the list."], Theme.Unpack("text"))
+            GameTooltip:Show()
+        end)
+        allZones:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        allZones:Hide()
+        self.allZonesSwitch = allZones
+    end
 
     local list = Widgets.CreateRowList(panel, {
         rowHeight = ROW_HEIGHT,

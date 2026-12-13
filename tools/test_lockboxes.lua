@@ -202,7 +202,11 @@ Rogue(95)
 ns.MapMarkers.known = nil
 kinds = ns.MapMarkers:ShownKinds()
 suite.check("a rogue's map shows them", ns.MapMarkers.KindShows("chest", kinds))
-suite.check("a chest pin shows a chest", ns.MapMarkers:IconFor(pins[1]) == ns.MapMarkers.ICONS.chest)
+-- Retail: Lockboxes never loads there, and Retail's map markers draw item
+-- icons their own way (no IconFor), so this one is Forever's alone.
+if ns.MapMarkers.IconFor then
+    suite.check("a chest pin shows a chest", ns.MapMarkers:IconFor(pins[1]) == ns.MapMarkers.ICONS.chest)
+end
 
 --------------------------------------------------------------------------------
 -- The rows
