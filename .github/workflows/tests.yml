@@ -8,6 +8,10 @@ on:
   push:
   pull_request:
 
+# A fork's run gets a read-only token and no secrets.
+permissions:
+  contents: read
+
 jobs:
   lua:
     name: Lua syntax, call names and logic tests
@@ -27,6 +31,9 @@ jobs:
 
       - name: No calls to names the addon never defines
         run: python tools/lintcalls.py
+
+      - name: No bug a past fix found has come back
+        run: python tools/check_bug_patterns.py && python tools/test_check_bug_patterns.py
 
       - name: Logic tests
         run: python tools/runtests.py

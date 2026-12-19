@@ -585,6 +585,8 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
                 entry.label:SetPoint("RIGHT", -8, 0)
                 entry.columns = {}
                 entry.mark = Theme.AccentStripe(entry, 2)
+                -- Above the hover, which is near solid in glass.
+                entry.mark:SetDrawLayer("ARTWORK", 1)
                 entry.mark:Hide()
                 -- An option may carry a one-sentence hover (`option.tip`),
                 -- under its name.
@@ -1406,11 +1408,14 @@ function Widgets.RowLight(row)
 end
 
 --- How lit a row from Widgets.RowLight is: 0 at rest, 1 under the mouse.
+--- In glass the wash is half as strong (UI/GlassLook.lua, HOVER_WASH).
 function Widgets.SetRowLight(row, value)
     row.highlight:SetAlpha(value)
     row.edge:SetAlpha(value)
+    local Glass = ns.GlassLook
+    local wash = (Glass and Glass.On and Glass.On() and Glass.HOVER_WASH) or 0.10
     Theme.LightGradient(row.bleed, "HORIZONTAL", "accent", 0.18, 0, value)
-    Theme.LightGradient(row.lightWash, "HORIZONTAL", "accent", 0.10, 0, value)
+    Theme.LightGradient(row.lightWash, "HORIZONTAL", "accent", wash, 0, value)
 end
 
 --- The small red close gem on a panel that keeps its own frame (the Kills &
@@ -1691,7 +1696,10 @@ function Widgets.CreateChip(parent, text, onClick, opts)
 
     chip.label = Theme.CreateLabel(chip, "tiny", "muted", "CENTER")
     chip.label:SetPoint("CENTER")
+    -- In the glass look a chip's words read in Title Case.
+    Theme.TitleWords(chip.label)
     chip.label:SetText(text)
+    local glass = rawget(chip.label, "titleWords") and true or false
 
     local under, glow
     if not opts.noUnderline then
@@ -1716,7 +1724,7 @@ function Widgets.CreateChip(parent, text, onClick, opts)
     end
 
     -- Sized to its text, so a row of chips packs tightly whatever the labels.
-    chip:SetWidth(math.max(34, Theme.TextWidth("tiny", text) + 16))
+    chip:SetWidth(math.max(34, Theme.TextWidth("tiny", glass and ns.Util.Heading(text) or text) + 16))
 
     -- The All chip holds false; everything else holds a kind. Either way the
     -- caller gets nil or a string back, never an absent field.
@@ -1731,6 +1739,14 @@ function Widgets.CreateChip(parent, text, onClick, opts)
         local hover = Motion:Value(chip, "hover") * (1 - on)
 
         local r, g, b = Motion.Mix("row", "rowActive", on)
+        if glass then
+            -- Picked, a dark face with a faint gold tint, never a bright
+            -- gold one (the glass look's picked chip).
+            local fr, fg, fb = Theme.Unpack("row") -- house-ok: a chip face, not a list row
+            local ar, ag, ab = Theme.Unpack("accent")
+            local tint = 0.16 * on
+            r, g, b = fr + (ar - fr) * tint, fg + (ag - fg) * tint, fb + (ab - fb) * tint
+        end
         local hr, hg, hb = Theme.Unpack("rowHover")
         chip.background:SetColorTexture(r + (hr - r) * hover, g + (hg - g) * hover,
             b + (hb - b) * hover, 1)
@@ -2318,6 +2334,24 @@ local function JoinRow(parent, control)
     end
 end
 
+--- How wide a control's own label draws `text`. The label is at the Text
+--- Size picked now. The shared measure can be older: words measured before
+--- the save was read keep Normal's size, so at Larger text a switch came out
+--- too narrow and the next knob sat on its words. The wider of the two is
+--- used, so a measure that runs wider (an outline) still counts.
+local function LabelWidth(label, text)
+    local own = 0
+    for _, method in ipairs({ "GetUnboundedStringWidth", "GetStringWidth" }) do
+        local measure = label[method]
+        if own == 0 and type(measure) == "function" then
+            local ok, width = pcall(measure, label)
+            if ok and type(width) == "number" and width > 0 then own = width end
+        end
+    end
+    local ok, shared = pcall(Theme.TextWidth, "small", text)
+    return math.max(own, ok and tonumber(shared) or 0)
+end
+
 --- An on and off switch: a small pill with a round knob, gold and to the
 --- right when on. It takes CreateCheckbox's calls (SetChecked, GetChecked,
 --- SetDisabled, .checked, onToggle(checked)), so a row swaps one for the
@@ -2343,8 +2377,7 @@ function Widgets.CreateSwitch(parent, text, onToggle, initial)
         label = Theme.CreateLabel(switch, "small", "text")
         label:SetPoint("LEFT", track, "RIGHT", 6, 0)
         label:SetText(text)
-        local ok, width = pcall(Theme.TextWidth, "small", text)
-        switch:SetWidth(SWITCH_WIDTH + 6 + math.ceil(ok and tonumber(width) or 0) + 2)
+        switch:SetWidth(SWITCH_WIDTH + 6 + math.ceil(LabelWidth(label, text)) + 2)
     else
         switch:SetWidth(SWITCH_WIDTH)
     end
@@ -2437,8 +2470,7 @@ function Widgets.CreateToggleChip(parent, text, onToggle, initial)
     local label = Theme.CreateLabel(chip, "small", "text", "CENTER")
     label:SetPoint("CENTER", 0, 0)
     label:SetText(text or "")
-    local ok, width = pcall(Theme.TextWidth, "small", text or "")
-    chip:SetWidth(math.ceil(ok and tonumber(width) or 0) + 22)
+    chip:SetWidth(math.ceil(LabelWidth(label, text or "")) + 22)
 
     chip.label = label
     chip.isSwitch = true
@@ -2907,31 +2939,38 @@ Widgets.SORT_ARROW = SORT_ARROW
 --   entry here is not made clickable
 -- @param onChange  function(key, ascending) after a click; key nil = own order
 -- @param opts      { startsLow = { [key] = true }, key, ascending } (the last
---   two: the sort to start with)
+--   two: the sort to start with); usual, activeColor, idleColor (see Paint)
 -- @return sorter with :Set(key, ascending) and :Paint()
 function Widgets.SortableHeadings(labels, tips, onChange, opts)
     opts = opts or {}
     local startsLow = opts.startsLow or {}
     local sorter = { key = opts.key, ascending = opts.ascending and true or false, buttons = {} }
+    -- Headings read in Title Case in the glass look.
+    for _, label in pairs(labels or {}) do Theme.TitleWords(label) end
 
+    -- A list may show which heading its own order follows (`opts.usual`,
+    -- highest first) and colour the sorting heading (`opts.activeColor`)
+    -- and the rest (`opts.idleColor`) its own way.
     local function Paint()
         for key, button in pairs(sorter.buttons) do
-            local active = sorter.key == key
+            local usual = sorter.key == nil and opts.usual == key
+            local active = sorter.key == key or usual
+            local ascending = not usual and sorter.ascending
             local label = button.label
 
             if active then
-                label:SetTextColor(Theme.Unpack("text"))
+                label:SetTextColor(Theme.Unpack(opts.activeColor or "text"))
             elseif button.hover then
                 label:SetTextColor(Theme.Unpack("text"))
             else
-                label:SetTextColor(Theme.Unpack("heading"))
+                label:SetTextColor(Theme.Unpack(opts.idleColor or "heading"))
             end
             button.glow:SetAlpha(button.hover and 1 or (active and 0.55 or 0))
 
             local arrow = button.arrow
             arrow:SetShown(active)
             if active then
-                if sorter.ascending then
+                if ascending then
                     arrow:SetTexCoord(0, 1, 1, 0)
                 else
                     arrow:SetTexCoord(0, 1, 0, 1)
@@ -3126,6 +3165,12 @@ function Widgets.CreateSizeGrip(frame, opts)
     grip:SetFrameLevel((frame:GetFrameLevel() or 0) + 20)
     grip:EnableMouse(true)
     if Theme.TopSheen then Theme.TopSheen(grip) end
+    -- In the glass look the grip is bare gold dots on the glass, no box.
+    local bare = Theme.Glass and Theme.Glass()
+    if bare then
+        if grip.background then grip.background:Hide() end
+        for _, edge in ipairs(grip.borderTextures or {}) do edge:Hide() end
+    end
 
     -- Six gold dots in a stair down to the bottom right corner, the shape
     -- every resizable window in the game wears, drawn from plain colour.

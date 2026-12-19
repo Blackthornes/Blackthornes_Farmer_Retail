@@ -58,6 +58,7 @@ ignore:
   - UI/OneKeyFishing.lua
   - Data/Data_KnownDrops.lua
   - Data/Data_Rares.lua
+  - Data/Data_Footlockers.lua
   - Logic/Rares.lua
   - UI/RaresView.lua
   - UI/RarePins.lua

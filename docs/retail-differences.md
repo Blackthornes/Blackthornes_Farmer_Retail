@@ -20,8 +20,9 @@ The rules:
   they do nothing on Retail. A new Forever feature that needs one of these
   is a question for the owner.
 
-Baseline: Forever `main` at `c030826` (2026-12-13, Forever 1.56.1),
-merged in the seventh catch-up; before it `7135811` (2026-12-06, Forever
+Baseline: Forever `main` at `19ffd08` (2026-12-19, Forever 1.60.2),
+merged in the eighth catch-up; before it `c030826` (2026-12-13, Forever
+1.56.1, the seventh catch-up) and `7135811` (2026-12-06, Forever
 1.46.0, the sixth catch-up) and `113fb25` (Forever 1.39.1,
 PR #33) and `eb3d82d` (2026-11-15, Forever 1.18.0: loot
 beacons, node sound, the map gem, quest count position, TSM price sources,
@@ -514,3 +515,32 @@ route rows' icon, written for Retail's spots (items by name, so the ID
 comes from `Value:ItemID`). Tested in `tools/test_retail.lua`.
 
 **Sync rule: Keep Retail** for both; take Forever's other changes.
+
+## 21. The house look stays; Heat map and World Drops as before (eighth catch-up)
+
+Forever 1.57 to 1.60 made Glass the default Window Style for every save,
+with a one-time "A New Look" card and a Glass pick in Settings. Retail keeps
+the house look (Gold Frame): `ns.GLASS_ONLY_WITH_UI = true` in
+`Core/Init.lua`, the default `windowStyle = "titanforged"` there, and three
+guards on it: `Glass.Wanted` and `Glass.CardNeeded` in `UI/GlassLook.lua`
+(glass only with Blackthornes UI, never a card) and the Window Style row in
+`UI/OneSettings.lua` (no Glass pick). The glass code and `Media/Glass` come
+over as they are. Forever's glass suites load with `{ foreverGlass = true }`
+(`tools/testenv.lua`) to test the shared file as Forever runs it;
+`tools/test_retailglass.lua` tests Retail.
+
+Also kept at Retail's version (look changes the owner has not seen for
+Retail): `UI/Heat.lua`, `tools/test_heat.lua`, `tools/make_heat_art.py` and
+`Media/Frame/HeatDot.tga` (Forever's Painted Wash heat map; its new
+`Heat*.tga` files sit unused), and `UI/Rankings.lua`, `Logic/WorldDrops.lua`
+and `tools/test_worlddrops.lua` (Forever's World Drops colour pick,
+`rankingsWorldQuality`).
+
+Left out of the TOC: `Data/Data_Footlockers.lua` (Lockboxes' chests). The
+Lockpicking Route lines in `Logic/GatherRoute.lua` keep Retail's skill and
+foot lines (no Lockpicking), and `UI/GatherRoute.lua` asks
+`MapMarkers.IconFor` only where it exists.
+
+**Sync rule: Keep Retail** for all of these until the owner says yes to
+Glass, the new heat map or the colour pick on Retail; then take Forever's
+files whole.

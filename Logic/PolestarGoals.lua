@@ -49,6 +49,32 @@ local function Polestar()
     return link.board.api.Polestar()
 end
 
+local function Clock()
+    local ok, now = pcall(function() return time() end)
+    return ok and tonumber(now) or 0
+end
+
+local opens = 0
+
+--- A new name for a tab opened again: the time and a count, so it is new
+--- in this session and the next. Also used by the Grind to 60 and Gather
+--- Route tabs.
+function PolestarGoals.NewStamp()
+    opens = opens + 1
+    return ("%d.%d"):format(Clock(), opens)
+end
+
+--- A goto's own `location` for Polestar. Polestar knows a step by its
+--- goals' verbs and ids, a goto's by its `location`, else its map, and
+--- keeps a step's check mark in its save. With the map alone, every place in
+--- one zone was one step to it, so a place reached checked off the next one
+--- there at once (2026-12-15, as Logic/Polestar.lua's FILE_VERSION 2 does
+--- for the shared tab). `part` tells the steps of one tab apart; `stamp` is
+--- new each time the tab is opened.
+function PolestarGoals.Place(kind, stamp, part)
+    return ("Blackthornes %s %s %s"):format(tostring(kind), tostring(stamp or 0), tostring(part))
+end
+
 --- True when Polestar is the arrow picked and there.
 function PolestarGoals.Picked()
     local link = ns.Polestar
@@ -67,9 +93,7 @@ local places = {}
 --- inputs change.
 function PolestarGoals.PickFor(item)
     local player = ns.Spots:Player()
-    local Gathering, Harvest = ns.Gathering, ns.Harvest
-    local key = table.concat({ tostring(player.zone), tostring(player.level),
-        tostring(Gathering and Gathering.spotsVersion or 0), tostring(Harvest and Harvest.changes or 0) }, "|")
+    local key = ns.Spots.Stamp(player)
     local kept = places[item]
     if kept and kept.key == key then return kept.pick end
     local ok, _, _, pick = pcall(ns.Spots.For, ns.Spots, item, player)
@@ -128,7 +152,8 @@ function PolestarGoals.Steps()
         local map, x, y
         if spot then map, x, y = Point(spot) end
         if map then
-            goals[#goals + 1] = { t = "goto", map = map, x = x, y = y, text = spot.name or item }
+            goals[#goals + 1] = { t = "goto", map = map, x = x, y = y, text = spot.name or item,
+                location = PolestarGoals.Place(KIND, PolestarGoals.stamp, item) }
         end
         goals[#goals + 1] = { t = "note", text = ("%s  %d / %d"):format(item, tonumber(goal.have) or 0,
             tonumber(goal.target) or 0) }
@@ -240,6 +265,7 @@ function PolestarGoals:Take(state)
     if self.open then CloseTab(polestar) end
     self.open = nil
     if #PolestarGoals.Steps() == 0 then return false end
+    PolestarGoals.stamp = PolestarGoals.NewStamp()
     local ok, opened = pcall(polestar.Lookup.Guide, KIND, ID)
     if ok and opened then
         self.open, self.key, self.lead, PolestarGoals.refusedAt = true, key, lead, nil

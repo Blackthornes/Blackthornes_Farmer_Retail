@@ -34,7 +34,8 @@
 --   set       function(choice, value): windowScale, oneWindow, combine and
 --             resetWindows, written its own way (optional)
 --   restore   function(): its own Set Default (optional), on a row named
---             restoreLabel ("Farmer Settings:") with restoreHover
+--             restoreLabel ("Farmer Settings:") with restoreHover;
+--             restoreReloads true reloads the screen after it
 --   parts     { tooltips = fn(kit), sounds = fn(kit), sharing = fn(kit) }:
 --             its section on those All Addons pages (optional)
 --   pages     { { key, text }, ... } its own pages (optional; until it has
@@ -51,12 +52,24 @@
 -- FILE_VERSION 4 (2026-12-05): "Use TomTom:" became "Arrow:", a pick of
 -- Blackthornes and whichever of TomTom and Polestar are installed (hidden
 -- when neither is), saved as `arrowBy` (Logic/Polestar.lua).
+--
+-- FILE_VERSION 5 (2026-12-17): Window Style picks Glass, Gold Frame or
+-- Game (UI/GlassLook.lua), and Colors shows only with Gold Frame.
+-- FILE_VERSION 6 (2026-12-17): in the glass look the columns sit on the
+-- window's glass parted by cut lines, a picked row is a gold edge and gold
+-- words, and the scroll bar is a thin quiet line.
+-- FILE_VERSION 7 (2026-12-17, the approved glass mockups): each column is a
+-- well of its own, darker than the window; a picked row has a warm gold
+-- fill; a small B sits before "Settings".
+-- FILE_VERSION 8 (2026-12-18): Reload buttons and a Set Default that
+-- reloads run the game's own /reload through the glass file's secure button
+-- (Glass.ReloadOn); the game blocks ReloadUI from addon code.
 
 local ADDON, ns = ...
 
 local L = ns.L or setmetatable({}, { __index = function(_, key) return key end })
 
-local FILE_VERSION = 4
+local FILE_VERSION = 8
 
 local OneSettings = {}
 ns.OneSettings = OneSettings
@@ -79,6 +92,8 @@ local BAR_WIDTH = 6
 local WHEEL_STEP = 56
 -- The emblem in the left column, and one full turn of its ring.
 local EMBLEM_SIZE = 112
+-- The small B before the window's name in the glass look.
+local MARK_SIZE = 16
 OneSettings.TURN_SECONDS = 50
 
 -- The All Addons pages, in order. A page with nothing on it is left out.
@@ -200,9 +215,21 @@ local function Line(frame, side, key, alpha, layer)
     return line
 end
 
---- A column well: the dark glass with a 1 px edge.
+--- True while the glass look is on (UI/GlassLook.lua).
+local function Glassy()
+    local Glass = ns.GlassLook
+    return Glass and type(Glass.On) == "function" and Glass.On() == true or false
+end
+
+--- A column well: the dark glass with a 1 px edge. In the glass look each
+--- column is a well of its own, sunk darker than the window's glass, with
+--- the window's glass showing in the gap between them (FILE_VERSION 7).
 local function Well(parent)
     local well = CreateFrame("Frame", nil, parent)
+    if Glassy() then
+        Fill(well, "wellDeep")
+        return well
+    end
     Fill(well, "glassAlt")
     for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do Line(well, side, "border", 1, "BORDER") end
     return well
@@ -389,8 +416,9 @@ OneSettings.CONFIRM_WAIT = 4
 
 --- A button that says Confirm on the first click and runs `onConfirm` on a
 --- second click within CONFIRM_WAIT seconds.
-function Kit:Confirm(label, hover, text, onConfirm)
+function Kit:Confirm(label, hover, text, onConfirm, reloads)
     local Widgets = ns.Widgets
+    local Glass = reloads and ns.GlassLook or nil
     local row = self:Row(label, hover)
     local width = math.max(90, math.ceil(math.max(Measure("small", text), Measure("small", L["Confirm"]))) + 28)
     local button
@@ -399,23 +427,34 @@ function Kit:Confirm(label, hover, text, onConfirm)
         armed = 0
         if button.SetText then button:SetText(text) end
         if button.SetConfirming then button:SetConfirming(false) end
+        if Glass and Glass.Unplace then Glass.Unplace(button) end
+    end
+    -- The second click when it reloads: the game's own /reload, laid over
+    -- the button once armed (the game blocks ReloadUI from addon code).
+    local function Confirmed()
+        Disarm()
+        onConfirm()
+        if Glass and Glass.Reload then Glass.Reload() end
     end
     button = Widgets.CreateButton(row, text, function()
         local now = (GetTime and GetTime()) or 0
         if armed > 0 and now - armed <= OneSettings.CONFIRM_WAIT then
-            Disarm()
-            onConfirm()
+            Confirmed()
             return
         end
         armed = now
         if button.SetText then button:SetText(L["Confirm"]) end
         if button.SetConfirming then button:SetConfirming(true) end
+        if Glass and Glass.PlaceReload then Glass.PlaceReload(button, Confirmed) end
         if C_Timer and C_Timer.After then
             C_Timer.After(OneSettings.CONFIRM_WAIT, function()
                 if armed == now then Disarm() end
             end)
         end
     end, { width = width, height = 20 })
+    if Glass and Glass.ReloadOn then
+        Glass.ReloadOn(button, Confirmed, { ready = function() return armed > 0 end })
+    end
     self:Place(row, button)
     return row, button
 end
@@ -485,9 +524,13 @@ end
 --- A Reload button left of a row's control, shown only while `needed()`.
 function Kit:Reload(row, needed)
     local Widgets = ns.Widgets
+    -- The game blocks ReloadUI from addon code: the glass file lays the
+    -- game's own /reload over the button (Glass.ReloadOn).
+    local Glass = ns.GlassLook
     local button = Widgets.CreateButton(row, L["Reload"], function()
-        if ReloadUI then ReloadUI() end
+        if Glass and Glass.Reload then Glass.Reload() end
     end, { width = math.max(60, math.ceil(Measure("small", L["Reload"])) + 24), height = 20 })
+    if Glass and Glass.ReloadOn then Glass.ReloadOn(button) end
     button:SetPoint("RIGHT", row.control, "LEFT", -8, 0)
     button:Hide()
     local function Check()
@@ -535,17 +578,29 @@ local function BuildVisual(kit)
     local Theme = ns.Theme
     local Look = ns.BlizzardLook
 
-    local _, style = kit:Pick(L["Window Style:"], nil, {
-        { text = L["Blackthornes"], value = "titanforged" },
-        { text = L["Game"], value = "blizzard" },
-    }, function()
+    local Glass = ns.GlassLook
+    local hasGlass = Glass and type(Glass.Wanted) == "function"
+    -- Retail: Glass is no pick; it shows only with Blackthornes UI.
+    if hasGlass and ns.GLASS_ONLY_WITH_UI then hasGlass = false end
+    local function Wanted()
+        if hasGlass then return Glass.Wanted() end
         return Look and Look.Wanted and Look.Wanted() or OneSettings.Read("windowStyle", "titanforged")
-    end, function(value)
+    end
+    local styles = {}
+    if hasGlass then styles[#styles + 1] = { text = L["Glass"], value = "glass" } end
+    styles[#styles + 1] = { text = hasGlass and L["Gold Frame"] or L["Blackthornes"], value = "titanforged" }
+    styles[#styles + 1] = { text = L["Game"], value = "blizzard" }
+    local _, style = kit:Pick(L["Window Style:"], nil, styles, Wanted, function(value)
         OneSettings.WriteAll("windowStyle", value)
+        -- A pick here answers the one-time card about the glass look.
+        if hasGlass and type(Glass.Answered) == "function" then
+            Glass.Answered(value == "glass" and "tried" or "kept")
+        end
         kit:Sync()
     end)
     local styleRow = kit.rows[#kit.rows].frame
     kit:Reload(styleRow, function()
+        if hasGlass and type(Glass.Drawn) == "function" then return Wanted() ~= Glass.Drawn() end
         local drawn = Look and Look.Style and Look.Style() or "titanforged"
         return OneSettings.Read("windowStyle", "titanforged") ~= drawn
     end)
@@ -578,10 +633,15 @@ local function BuildVisual(kit)
         local colorNames = { warm = L["Warm"], darker = L["Dark"], blue = L["Blue"] }
         local choices = {}
         for _, value in ipairs(S.LOOKS.colors) do choices[#choices + 1] = { text = colorNames[value] or value, value = value } end
-        kit:Pick(L["Colors:"], nil, choices,
+        local colorsRow = kit:Pick(L["Colors:"], nil, choices,
             function() return S:Look("colors") end,
             function(value) S:SetLook("colors", value) kit:Sync() end)
         kit:Reload(kit.rows[#kit.rows].frame, function() return S:NeedsReload("colors") end)
+        -- Colors belong to Gold Frame: the row shows only while it is picked.
+        -- It is the page's last row, so nothing below it moves.
+        if hasGlass then
+            kit:OnSync(function() colorsRow:SetShown(Wanted() == "titanforged") end)
+        end
     end
     return style
 end
@@ -634,7 +694,7 @@ local function BuildPanels(kit)
     for _, entry in ipairs(OneSettings.Entries()) do
         if type(entry.restore) == "function" then
             local words = entry.restoreHover
-            kit:Confirm(entry.restoreLabel or entry.name, words, L["Set Default"], function() entry.restore() end)
+            kit:Confirm(entry.restoreLabel or entry.name, words, L["Set Default"], function() entry.restore() end, entry.restoreReloads)
         end
     end
 end
@@ -853,6 +913,11 @@ local function Item(parent, width, onClick)
     item.text:SetPoint("RIGHT", -8, 0)
     item.text:SetJustifyH("LEFT")
     item.text:SetWordWrap(true)
+    -- In the glass look a row is a shade lighter than its well, and a
+    -- picked row is a warm gold fill with its gold edge and gold words.
+    if Glassy() then
+        item.fill:SetColorTexture(ns.Theme.Unpack("glassHover", 0.7))
+    end
 
     function item:Paint()
         local picked, over = self.picked, self.over
@@ -860,7 +925,8 @@ local function Item(parent, width, onClick)
         self.hoverFill:SetShown(over and not picked)
         self.edge:SetShown(picked or over)
         self.edge:SetVertexColor(1, 1, 1, picked and 1 or 0.6)
-        self.text:SetTextColor(ns.Theme.Unpack(picked and "heading" or (over and "accentHi" or "text")))
+        local pickedKey = Glassy() and "accentHi" or "heading"
+        self.text:SetTextColor(ns.Theme.Unpack(picked and pickedKey or (over and "accentHi" or "text")))
     end
     item:SetScript("OnEnter", function(self) self.over = true self:Paint() end)
     item:SetScript("OnLeave", function(self) self.over = false self:Paint() end)
@@ -943,15 +1009,27 @@ local function BuildScroll(parent)
     track:SetPoint("TOPRIGHT", -4, -8)
     track:SetPoint("BOTTOMRIGHT", -4, 8)
     track:SetWidth(BAR_WIDTH)
-    Fill(track, "glassAlt")
-    for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do Line(track, side, "border") end
+    -- In the glass look the bar is a thin quiet line with no groove.
+    local glass = Glassy()
+    if not glass then
+        Fill(track, "glassAlt")
+        for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do Line(track, side, "border") end
+    end
 
     local thumb = CreateFrame("Frame", nil, track)
     thumb:SetWidth(BAR_WIDTH)
     thumb:SetPoint("TOP", track, "TOP", 0, 0)
     thumb:SetHeight(40)
-    Fill(thumb, "accent", 0.7)
-    Line(thumb, "TOP", "accentHi", 1, "ARTWORK")
+    if glass then
+        local bar = thumb:CreateTexture(nil, "ARTWORK")
+        bar:SetPoint("TOP", thumb, "TOP", 0, 0)
+        bar:SetPoint("BOTTOM", thumb, "BOTTOM", 0, 0)
+        bar:SetWidth(3)
+        bar:SetColorTexture(ns.Theme.Unpack("muted", 0.55))
+    else
+        Fill(thumb, "accent", 0.7)
+        Line(thumb, "TOP", "accentHi", 1, "ARTWORK")
+    end
     thumb:EnableMouse(true)
 
     local scroll = { view = view, child = child, track = track, thumb = thumb, offset = 0, height = 0 }
@@ -1031,6 +1109,19 @@ function Window:Build()
         self.trim = ns.Titanforged:Dress(frame, { title = L["Settings"], close = function() Window:Hide() end })
     elseif Theme.Border then
         Theme.Border(frame, "borderLit")
+    end
+    -- In the glass look a small B, the emblem's own, sits before the name.
+    local plate = self.trim and rawget(self.trim, "plate")
+    local Glass = ns.GlassLook
+    if Glassy() and plate and Glass and Glass.NAME_X then
+        local mark = self.trim:CreateTexture(nil, "ARTWORK")
+        mark:SetTexture(([[Interface\AddOns\%s\Media\OneSettings\Center]]):format(ADDON or ""))
+        mark:SetTexCoord(60 / 256, 197 / 256, 60 / 256, 197 / 256)
+        mark:SetSize(MARK_SIZE, MARK_SIZE)
+        mark:SetPoint("CENTER", self.trim, "TOPLEFT", Glass.NAME_X + MARK_SIZE / 2, Glass.NAME_Y - 7)
+        self.mark = mark
+        plate:ClearAllPoints()
+        plate:SetPoint("TOPLEFT", self.trim, "TOPLEFT", Glass.NAME_X + MARK_SIZE + 6, Glass.NAME_Y)
     end
     if not (self.trim and rawget(self.trim, "plate")) then
         local title = Theme.CreateLabel(frame, "normal", "accentHi")

@@ -30,6 +30,11 @@ end
 -- to fill in the TOC's version, so this is the one shown.
 ns.RELEASED_VERSION = "0.52.0"
 
+-- Retail: the glass look shows only with Blackthornes UI loaded, never as
+-- a default, a one-time card or a Window Style pick (UI/GlassLook.lua,
+-- UI/OneSettings.lua; docs/retail-differences.md section 21).
+ns.GLASS_ONLY_WITH_UI = true
+
 -- The TOC carries @project-version@, which the release packager rewrites to
 -- the tag it is building, "v0.2.0" say. Running straight from the repository
 -- the keyword arrives unsubstituted, so the version is the changelog's newest.
@@ -561,6 +566,10 @@ local DEFAULTS = {
     -- Window style: "titanforged" (the house look) or "blizzard" (the
     -- game's own frames, buttons and tabs, asked 2026-10-10). Read at
     -- login, so a change waits for /reload. See UI/BlizzardLook.lua.
+    -- Forever made Glass (UI/GlassLook.lua) the default for a new save
+    -- (2026-12-17). Retail keeps the house look: glass only with
+    -- Blackthornes UI loaded, as before, with no card and no Glass pick
+    -- (ns.GLASS_ONLY_WITH_UI; docs/retail-differences.md section 21).
     windowStyle = "titanforged",
 
     -- Sharing kills, drop rates and gathering with the player's other

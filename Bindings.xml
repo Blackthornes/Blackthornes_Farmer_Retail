@@ -3,10 +3,10 @@
      out Forever's One Key Fishing key (UI/OneKeyFishing.lua is not loaded
      here), so its line is gone. -->
 <Bindings>
-    <Binding name="BLACKTHORNESFARMER_TOGGLE" header="BLACKTHORNESFARMER" category="ADDONS">
+    <Binding name="BLACKTHORNESFARMER_TOGGLE" category="BINDING_CATEGORY_BLACKTHORNESFARMER">
         if BlackthornesFarmer and BlackthornesFarmer.UI then BlackthornesFarmer.UI:Toggle() end
     </Binding>
-    <Binding name="BLACKTHORNESFARMER_HUD" category="ADDONS">
+    <Binding name="BLACKTHORNESFARMER_HUD" category="BINDING_CATEGORY_BLACKTHORNESFARMER">
         if BlackthornesFarmer and BlackthornesFarmer.FarmHUD then BlackthornesFarmer.FarmHUD:Toggle() end
     </Binding>
 </Bindings>
