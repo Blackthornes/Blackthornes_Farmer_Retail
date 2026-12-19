@@ -4,6 +4,12 @@ Versions follow [semantic versioning](https://semver.org): the middle number
 moves for new behaviour, the last for fixes alone. The newest version goes at
 the top; a release is refused if its version has no section here.
 
+## 0.53.0
+
+For WoW Retail (interface 120105). A full restart is needed after updating.
+
+- Various bug fixes.
+
 ## 0.52.0
 
 For WoW Retail (interface 120105). A full restart is needed after updating.
