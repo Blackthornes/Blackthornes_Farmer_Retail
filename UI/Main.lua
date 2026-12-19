@@ -46,6 +46,12 @@ UI.HEAD_TOP = HEAD_TOP
 local TAB_HANG = 28
 local TAB_INSET = 34
 
+-- In the glass look the version shares the tabs' row, between Settings and
+-- the size grip: how far in from the right edge it ends (clear of the grip)
+-- and the gap Settings keeps from it.
+local VERSION_GRIP_GAP = 18
+local VERSION_TAB_GAP = 10
+
 -- The Rankings tab never draws the window narrower than this either.
 UI.BASE_WIDTH = WIDTH
 
@@ -115,7 +121,7 @@ function UI:ApplySize()
     if self.frame:GetWidth() ~= width then
         self.frame:SetWidth(width)
         -- Settings stays flush with the window's right end.
-        if self.tabStrip and self.tabStrip.SetRoom then self.tabStrip:SetRoom(width - 2 * TAB_INSET) end
+        if self.tabStrip and self.tabStrip.SetRoom then self.tabStrip:SetRoom(UI.TabRoom(width)) end
     end
     if self.frame:GetHeight() ~= height then self.frame:SetHeight(height) end
 end
@@ -130,14 +136,39 @@ local TABS = {
         return ns.SavedFarms ~= nil and ns.SavedFarms.On()
     end },
     { key = "stats", text = L["Stats"] },
-    -- Always last, on the right (the owner, 2026-10-27: "Last tab on bottom
-    -- right will always be settings"). It opens Settings in the window's
+    -- Always last, on the right (the owner, 2026-10-27). It opens Settings in the window's
     -- place, at the same size (UI/Settings.lua).
     { key = "settings", text = L["Settings"], right = true },
 }
 
 --- The tabs, for Settings to hang the same ones under itself.
 function UI.Tabs() return TABS end
+
+--- How far in from the window's right edge the version ends in the glass
+--- look, where it sits in the tabs' row: clear of the size grip.
+function UI.VersionFootX()
+    return (tonumber(Widgets.SIZE_GRIP) or 20) + VERSION_GRIP_GAP
+end
+
+--- Put the version in the tabs' row in the glass look: under `relative`'s
+--- bottom right corner, `drop` below it, where the tabs hang from.
+function UI.PlaceVersion(version, relative, drop)
+    version:ClearAllPoints()
+    version:SetPoint("TOPRIGHT", relative, "BOTTOMRIGHT", -UI.VersionFootX(), -(tonumber(drop) or 0) - 1)
+end
+
+--- The room the tabs have along a window (or the one window's area)
+--- `width` wide: the width less their inset at each end. In the glass look
+--- the version sits at the right end of their row, so Settings stops short
+--- of it there.
+function UI.TabRoom(width)
+    local room = (tonumber(width) or WIDTH) - 2 * TAB_INSET
+    if Theme.Glass and Theme.Glass() then
+        local words = Theme.TextWidth("tiny", ns.VersionLabel()) or 0
+        room = room - math.max(0, UI.VersionFootX() + words + VERSION_TAB_GAP - TAB_INSET)
+    end
+    return math.max(1, math.floor(room))
+end
 
 --- Saved Farms was ticked or unticked: the Farms tab comes or goes on the
 --- window's tabs and Settings' (the window leaves it if it showed).
@@ -297,6 +328,8 @@ function UI:Build()
         local trim = ns.Titanforged:Dress(frame, {
             title = "Blackthornes Farmer",
             portrait = true,
+            -- In the glass look the short name sits where the emblem was.
+            cornerName = "Farmer",
             close = function() UI:Hide() end,
         })
         self.trim = trim
@@ -414,12 +447,17 @@ function UI:BuildHeader()
 
     -- Hung below the window, as the game's own windows wear their tabs. The
     -- one showing reaches up over the rim and joins the window, and a gold
-    -- line slides along the tabs' feet to the one picked.
+    -- line slides along the tabs' feet to the one picked. Their names are
+    -- sized to fit the narrowest window, the version's place left out.
     local strip = Widgets.CreateTabStrip(frame, TABS, function(key)
         UI:ShowTab(key)
-    end, { width = WIDTH - 2 * TAB_INSET, hanging = true })
+    end, { width = UI.TabRoom(WIDTH), hanging = true })
     strip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", TAB_INSET, 0)
     self.tabStrip = strip
+    -- In the glass look the tabs sit inside the window's glass, as words
+    -- with one short gold line under the open one.
+    local Glass = ns.GlassLook
+    if Glass and Glass.TabsInside then Glass.TabsInside(frame, strip, TAB_HANG) end
 
     self.tabs = {}
     for _, tab in ipairs(strip.tabs) do self.tabs[tab.key] = tab end
@@ -515,12 +553,28 @@ function UI:BuildBody()
     -- tab stop short of it. On the window itself, not the Search tab's
     -- view, or the other tabs hid it with the search.
     local version = Theme.CreateLabel(self.frame, "tiny", "dim", "RIGHT")
-    version:SetPoint("BOTTOMRIGHT", -PADDING, 6)
+    local glass = Theme.Glass()
+    if glass then
+        -- In the glass look it sits in the window's foot with the tabs,
+        -- left of the size grip, so the footers have the whole width.
+        -- Settings stops short of it (UI.TabRoom).
+        version.inFoot = true
+        UI.PlaceVersion(version, self.frame, 0)
+    else
+        version:SetPoint("BOTTOMRIGHT", -PADDING, 6)
+    end
     version:SetHeight(26)
     version:SetJustifyV("MIDDLE")
     version:SetText(ns.VersionLabel())
     self.versionLabel = version
-    UI.VERSION_ROOM = Theme.TextWidth("tiny", ns.VersionLabel()) + 10
+    UI.VERSION_ROOM = glass and 0 or Theme.TextWidth("tiny", ns.VersionLabel()) + 10
+    -- Settings at the right end of the tabs from the first look, not only
+    -- once the window has changed width.
+    local strip = self.tabStrip
+    local okW, width = pcall(self.frame.GetWidth, self.frame)
+    if strip and strip.SetRoom and okW and type(width) == "number" and width > 0 then
+        strip:SetRoom(UI.TabRoom(width))
+    end
 
     local footer = Theme.CreateLabel(frame, "tiny", "dim")
     footer:SetPoint("BOTTOMLEFT", PADDING, 6)
@@ -570,6 +624,8 @@ function UI:BuildEmpty()
     hint:SetText(L["Type an item, a zone, a mob or a place."])
 
     local caption = Theme.CreateLabel(empty, "tiny", "dim", "CENTER")
+    -- "Good at Level 24" in the glass look.
+    Theme.TitleWords(caption)
     caption:SetPoint("TOP", hint, "BOTTOM", 0, -22)
     self.emptyCaption = caption
 
@@ -1752,6 +1808,7 @@ end
 -- No key is set for the player. It does what /farm on its own does, so
 -- with the one window on it opens or closes this addon's tab.
 _G.BINDING_HEADER_BLACKTHORNESFARMER = L["Blackthornes Farmer"]
+_G.BINDING_CATEGORY_BLACKTHORNESFARMER = _G.BINDING_HEADER_BLACKTHORNESFARMER
 _G.BINDING_NAME_BLACKTHORNESFARMER_TOGGLE = L["Open or close the window"]
 
 function UI:Toggle()
@@ -2137,8 +2194,11 @@ function FarmerTabs:LayIn(window)
         strip:SetPoint("TOPLEFT", area, "BOTTOMLEFT", TAB_INSET, -drop)
         local ok, width = pcall(area.GetWidth, area)
         if ok and type(width) == "number" and width > 0 and strip.SetRoom then
-            strip:SetRoom(width - 2 * TAB_INSET)
+            strip:SetRoom(UI.TabRoom(width))
         end
+        -- The version in the tabs' row (glass) moves down with them.
+        local version = rawget(window, "versionLabel")
+        if version and rawget(version, "inFoot") then UI.PlaceVersion(version, area, drop) end
     end
 end
 
@@ -2152,6 +2212,8 @@ function FarmerTabs:LayOut(window)
     if strip then
         strip:ClearAllPoints()
         strip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", TAB_INSET, 0)
+        local version = rawget(window, "versionLabel")
+        if version and rawget(version, "inFoot") then UI.PlaceVersion(version, frame, 0) end
     end
     if window.RestorePosition then pcall(window.RestorePosition, window) end
     -- The size is asked for afresh, so the tabs' room follows it too.

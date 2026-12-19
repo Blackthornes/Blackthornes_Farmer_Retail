@@ -195,7 +195,9 @@ function GrindingUI:Build(frame)
     self.high:SetWidth(96)
     self.high:SetPoint("LEFT", to, "RIGHT", 6, 0)
 
-    local mine = Widgets.CreateButton(band, L["My level"], function()
+    -- The glass look writes its buttons in Title Case.
+    local glass = Theme.Glass()
+    local mine = Widgets.CreateButton(band, glass and L["My Level"] or L["My level"], function()
         Grinding:FollowLevel()
         GrindingUI:Render(true)
     end, { width = 70, height = 20 })
@@ -736,6 +738,7 @@ GrindingUI.ROUTE_TIPS = {
     herbs = L["Plan a loop through your herb spots here. The arrow leads you stop to stop. Untick it to see the list again."],
     ore = L["Plan a loop through your vein spots here. The arrow leads you stop to stop. Untick it to see the list again."],
     skinning = L["Plan a loop through your skinning spots here. The arrow leads you stop to stop. Untick it to see the list again."],
+    lockbox = L["Plan a loop through the footlockers and chests here."],
 }
 
 --- Does page `gives` show the Route Mode tick? Herbs, Ore and Leather, while
@@ -744,6 +747,7 @@ function GrindingUI.OffersRouteMode(gives)
     local route = ns.GatherRoute
     if not (route and route.PAGES and route.PAGES[gives] and route.IsOn()) then return false end
     if gives == "skinning" and not ns.Grinding.OffersLeather() then return false end
+    if gives == "lockbox" and not (ns.Lockboxes and ns.Lockboxes.Known()) then return false end
     return true
 end
 
@@ -1751,7 +1755,8 @@ function GrindingUI:PaintControls(low, high)
     self:LayoutChips()
     self.low:SetValue(low, true)
     self.high:SetValue(high, true)
-    self.mineButton:SetLabelColor(Grinding:FollowsLevel() and "good" or nil)
+    -- Followed, its words light: gold in the glass look, green in the rest.
+    self.mineButton:SetLabelColor(Grinding:FollowsLevel() and (Theme.Glass() and "accentHi" or "good") or nil)
 
     local kind = Grinding:Type()
     for _, chip in ipairs(self.typeChips) do

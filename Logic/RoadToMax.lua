@@ -510,7 +510,7 @@ local function OwnGathering(kind)
     end
     for _, node in pairs(type(gathering.nodes) == "table" and gathering.nodes or {}) do
         if type(node) == "table" and type(node.zone) == "string" and type(node.node) == "string"
-            and node.kind == kind and not ns.DB:HidesSource(node.node)
+            and node.kind == kind and not ns.DB:IsHiddenSource(node.node)
             and not ns.Gathering:FromCreature(node) then
             local zone = ns.Spots.English(node.zone) or node.zone
             local entry = Zone(zone)
@@ -561,7 +561,7 @@ local function OwnSkins()
     end
     for mob, entry in pairs(log) do
         local where = zones[mob]
-        if type(entry) == "table" and where and not ns.DB:HidesSource(mob) then
+        if type(entry) == "table" and where and not ns.DB:IsHiddenSource(mob) then
             local zone = ns.Spots.English(where.zone) or where.zone
             local kept = found[zone] or { gathers = 0, items = {}, nodes = {}, spots = {}, spotCount = 0 }
             kept.gathers = kept.gathers + (tonumber(entry.skins) or 0)
@@ -633,7 +633,7 @@ end
 local function ClassicNodeStops(english, own)
     local stops = {}
     for _, step in ipairs(RoadToMax.CLASSIC[english]) do
-        if not ns.DB:HidesSource(step.node) and not ns.DB:IsHiddenItem(step.item) then
+        if not ns.DB:IsHiddenSource(step.node) and not ns.DB:IsHiddenItem(step.item) then
             local zone, most
             for name, entry in pairs(own) do
                 local count = entry.nodes[step.node]

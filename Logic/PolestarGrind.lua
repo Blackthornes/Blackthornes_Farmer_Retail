@@ -1,8 +1,7 @@
 -- Blackthornes Farmer -- Logic/PolestarGrind.lua
 -- Grind to 60 as its own tab in Polestar's guide panel (the owner,
 -- 2026-12-06: at the mob, Polestar said "Guide complete" in place of the
--- kill count; "track those and list the next steps, progressing only when
--- you complete a step or it changes").
+-- kill count).
 --
 -- With Polestar picked under "Arrow:" and a Grind to 60 lead followed, the
 -- lead goes to a "Grind to 60" tab, not the shared Blackthornes tab
@@ -125,7 +124,10 @@ end
 local function Step(name, zone, kills, map, x, y)
     local goals = {}
     if map then
-        goals[#goals + 1] = { t = "goto", map = map, x = x, y = y, text = name }
+        -- Each mob its own step to Polestar, new each time the tab opens
+        -- (PolestarGoals.Place, 2026-12-15).
+        goals[#goals + 1] = { t = "goto", map = map, x = x, y = y, text = name,
+            location = ns.PolestarGoals.Place(KIND, PolestarGrind.stamp, tostring(name) .. " " .. tostring(zone)) }
     end
     goals[#goals + 1] = { t = "kill", target = name }
     goals[#goals + 1] = { t = "note", text = PolestarGrind.KillsLine(kills) }
@@ -275,6 +277,7 @@ function PolestarGrind:Take(state)
     if self.open then CloseTab(polestar) end
     self.open = nil
     if #PolestarGrind.Steps(state) == 0 then return false end
+    PolestarGrind.stamp = ns.PolestarGoals.NewStamp()
     local ok, opened = pcall(polestar.Lookup.Guide, KIND, ID)
     if ok and opened then
         self.open, self.key, self.lead, PolestarGrind.refusedAt = true, key, lead, nil

@@ -62,14 +62,6 @@ DB:RegisterItem({ name = "Bog Boots", id = 7095, sources = {
 DB:RegisterItem({ name = "Brutish Riverpaw Axe", id = 826, sources = {
     { name = "Riverpaw Brute", zone = "Westfall", location = "Stendel's Pond", coords = { 48.2, 60.8 }, minLevel = 15, maxLevel = 16, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Chimera Leather", id = 15423, category = "Leatherworking", sources = {
-    { name = "Mistwing Rogue", zone = "Azshara", coords = { 32.2, 81.8 }, minLevel = 49, maxLevel = 50, searchOnly = true },
-    { name = "Mistwing Ravager", zone = "Azshara", coords = { 73.6, 28.5 }, minLevel = 52, maxLevel = 53, searchOnly = true },
-    { name = "Fledgling Chillwind", zone = "Winterspring", location = "Lake Kel'Theril", coords = { 51.5, 37.9 }, minLevel = 53, maxLevel = 55, searchOnly = true },
-    { name = "Chillwind Chimaera", zone = "Winterspring", coords = { 66.8, 47.4 }, minLevel = 55, maxLevel = 57, searchOnly = true },
-    { name = "Chillwind Ravager", zone = "Winterspring", coords = { 58.6, 21.5 }, minLevel = 57, maxLevel = 59, searchOnly = true },
-    { name = "Brumeran", zone = "Winterspring", coords = { 62.5, 57.9 }, minLevel = 58, maxLevel = 58, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Circlet of the Order", id = 5624, sources = {
     { name = "Stromgarde Defender", zone = "Arathi Highlands", coords = { 25.4, 58.4 }, minLevel = 38, maxLevel = 39, searchOnly = true },
 } })
@@ -260,9 +252,6 @@ DB:RegisterItem({ name = "Humbert's Pants", id = 4723, sources = {
 DB:RegisterItem({ name = "Ironwood Treebranch", id = 911, sources = {
     { name = "Splinter Fist Ogre", zone = "Duskwood", coords = { 38.5, 72.6 }, minLevel = 25, maxLevel = 26, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Korg Bat", id = 1679, sources = {
-    { name = "Mosh'Ogg Brute", zone = "Stranglethorn Vale", location = "Mizjah Ruins", coords = { 37.0, 31.9 }, minLevel = 36, maxLevel = 37, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Large Ogre Chain Armor", id = 914, sources = {
     { name = "Splinter Fist Enslaver", zone = "Duskwood", coords = { 38.1, 80.8 }, minLevel = 30, maxLevel = 31, searchOnly = true },
 } })
@@ -400,9 +389,6 @@ DB:RegisterItem({ name = "Sacrificial Robes", id = 2566, sources = {
 DB:RegisterItem({ name = "Sapper's Gloves", id = 2274, sources = {
     { name = "Dark Iron Sapper", zone = "Loch Modan", coords = { 56.4, 13.2 }, minLevel = 17, maxLevel = 17, searchOnly = true },
 } })
-DB:RegisterItem({ name = "Scarlet Initiate Robes", id = 3260, sources = {
-    { name = "Scarlet Initiate", zone = "Tirisfal Glades", location = "Deathknell", coords = { 37.5, 67.7 }, minLevel = 3, maxLevel = 4, searchOnly = true },
-} })
 DB:RegisterItem({ name = "Scimitar of Atun", id = 1469, sources = {
     { name = "Squiddic", zone = "Redridge Mountains", coords = { 38.7, 56.3 }, minLevel = 19, maxLevel = 19, searchOnly = true },
     { name = "Murloc Scout", zone = "Redridge Mountains", coords = { 40.5, 49.0 }, minLevel = 19, maxLevel = 20, searchOnly = true },
@@ -511,11 +497,6 @@ DB:RegisterItem({ name = "Stonesplinter Dagger", id = 2266, sources = {
 } })
 DB:RegisterItem({ name = "Stonesplinter Mace", id = 2267, sources = {
     { name = "Stonesplinter Shaman", zone = "Loch Modan", location = "Stonesplinter Valley", coords = { 33.9, 93.0 }, minLevel = 15, maxLevel = 16, searchOnly = true },
-} })
-DB:RegisterItem({ name = "Stonevault Shiv", id = 9384, sources = {
-    { name = "Shadowforge Digger", zone = "Badlands", location = "Uldaman", coords = { 38.6, 15.5 }, minLevel = 35, maxLevel = 36, searchOnly = true },
-    { name = "Shadowforge Surveyor", zone = "Badlands", location = "The Maker's Terrace", coords = { 47.5, 10.5 }, minLevel = 35, maxLevel = 36, searchOnly = true },
-    { name = "Shadowforge Ruffian", zone = "Badlands", location = "Dig One", coords = { 35.3, 14.9 }, minLevel = 36, maxLevel = 37, searchOnly = true },
 } })
 DB:RegisterItem({ name = "Sturdy Leather Bracers", id = 2327, sources = {
     { name = "Rusty Harvest Golem", zone = "Westfall", location = "The Jansen Stead", coords = { 57.0, 20.2 }, minLevel = 9, maxLevel = 10, searchOnly = true },

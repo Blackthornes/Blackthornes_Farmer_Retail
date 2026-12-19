@@ -1,7 +1,7 @@
 -- Blackthornes Farmer -- UI/Stats.lua
 -- The Stats tab of the main window: your farming in charts (Logic/Stats.lua).
 --
--- The owner asked (2026-10-13, "gold goblin farmers are data nerds") for a
+-- The owner asked (2026-10-13) for a
 -- tab that is only charts, in the house look, and picked the mockup with a
 -- row of numbers across the top and six cards under it:
 --
@@ -138,7 +138,8 @@ function StatsUI:Card(parent, x, y, width, height, title, subtitle)
     head:SetPoint("TOPLEFT", 1, -1)
     head:SetPoint("TOPRIGHT", -1, -1)
     head:SetHeight(CARD_HEAD)
-    Theme.Fill(head, "glassActive", 0.55)
+    -- In the glass look the band is dark glass, a faint gold tint only.
+    Theme.Fill(head, "glassActive", Theme.Glass() and 0.2 or 0.55)
     Theme.HouseHeader(head, 22)
 
     card.title = Theme.CreateLabel(head, "normal", "accentHi")

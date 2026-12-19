@@ -322,8 +322,7 @@ want, records) through hooks on the partner state (`sections`, `store`,
   worth a kill at the top follows the rows. A zone's line takes that
   zone's guild records only; suffixes group as the player's do. Kills,
   "12 of 40", "x57", which rows show, the kills panel, Rankings, tooltips
-  and every saved count are untouched; no new rows. Nothing in the windows says "guild" (the owner, 2026-10-13:
-  "The UI should be all about the player"): no tag, no note; only Settings
+  and every saved count are untouched; no new rows. Nothing in the windows says "guild" (the owner, 2026-10-13): no tag, no note; only Settings
   and `/farm share` name it. Turned off, the rows leave and the data stays.
 - Safety: records must pass `GuildShare.Plausible`, at most `MAX_GUILDMATES`
   (20) are kept, the other account named in Settings is left to account
@@ -511,8 +510,7 @@ section "f"), so the pace never leaves the account.
 
 ## Schools told by the game
 
-A player's screenshot (2026-11-16, the owner: "school detection is not
-working great"): schools were known only by English name endings
+A player's screenshot (2026-11-16): schools were known only by English name endings
 (`Fishing.IsSchool`) and only when moused over just before the cast, so a
 German client, a new Forever school name or a cast with no look all went
 to open water. Now the loot window decides (`Fishing:SchoolFromLoot`): the
@@ -531,8 +529,7 @@ learned school a school by its guid. A client that names no loot source
 keeps the old way. Chests are still told by English endings. Tested in
 `tools/test_fishschools.lua`.
 
-The owner (2026-11-20): "fished lots of schools and it doesn't detect it
-even with mouse over it". His save had 31 fishing spots, one school and an
+The owner (2026-11-20): schools were still missed, even moused over. His save had 31 fishing spots, one school and an
 empty `fishingSchools`: on his client a school's catch seems to come off
 the bobber too, so "off the bobber is open water" overruled every school he
 moused over. Now the bobber means open water only once `fishingSchools`
@@ -673,8 +670,7 @@ perks that change what a gather or a cast gives, and records made with
 them would push the shipped rates up. `Logic/Legacy.lua` reads, inside a
 pcall, the ranks the character has set in two of them, Bountiful Harvest
 (herbs, ore, skins) and Luremaster (fish, with a lure on). It never
-spends a point and never suggests one (the owner: "we just read what
-they have set"). The config is found by a trait system the client calls
+spends a point and never suggests one (the owner). The config is found by a trait system the client calls
 Legacy (`GetConfigIDBySystemID`), else by the trees holding nodes in
 `NODE_RANGES` (110284 to 110319 and 113506 to 113513, trees 1187 to 1189
 in the Forever client's game tables, 2026-10-28; a few trees a frame,
@@ -718,6 +714,14 @@ level, spots, `GrindGather.paceVersion` (moved by `NoteGather` and
 `NoteSkin`) or `DB.hiddenVersion` move. Hidden nodes and sources are left
 out, and guild data never reaches it. Tested in
 `tools/test_gathertocap.lua`.
+
+Each stop's gold an hour follows the prices (bug pass, 2026-12-14): the
+kept path's key holds `Value.Stamp()`, which moves when a price source is
+picked (`Value.version`) or an auction scan ends (the Zone Board hears
+Tradeskills' `WatchScans`, `ZoneBoard.worthVersion`). Grind to 60's
+`LevelUp.Prices` uses the same stamp. Any number made from prices and
+kept on a key takes it; `tools/test_pricestamp.lua` fails when another
+file reads the scan count itself.
 
 ## Gather Route
 
@@ -991,8 +995,7 @@ skinning). Ticked, `DB:HidesItem` and `DB:HidesSource`
 leave out every `kind = "skinning"` source and every item the data names a
 skinning spot for (`item.fromSkinning`: leather, hides, scales), since a
 skin opens a loot window and recorded loot has the leather as a drop. The
-search is the exception (the owner, 2026-10-15: "skinning should be
-searchable, it just doesn't pollute mob value"): it lists skinning items and
+search is the exception (the owner, 2026-10-15): it lists skinning items and
 spots ticked or not and leaves out only the hide list (`DB:IsHiddenItem`),
 while its PER KILL worth (`Value:ForMob`) still leaves skinning out.
 `DB:ByName` (Rankings, worth estimates), `Value:FromTally`,
@@ -1023,6 +1026,17 @@ hidden`, Settings > Loot, `hiddenScale`) lists them with Show again;
 mobs (`Tracker:SessionMobs`) and the Loot tab (`TrackerUI:SessionItems`)
 leave hidden ones out; recorded data is never changed. Tested in
 `tools/test_hidelist.lua`.
+
+The hide list reaches the Gather Route, Gather to cap and a goal's places
+too (bug pass, 2026-12-14). The route and the path passed a name to
+`DB:HidesSource`, which answered only for a source table; they ask
+`DB:IsHiddenSource` now, and `HidesSource` answers for a name as well.
+`Spots:Candidates` leaves hidden mobs, nodes and clams out, so a goal's
+Where list, its arrow, its card's line and Polestar's goal step never lead
+with one; the three kept rankings hang on `Spots.Stamp(player)`, which
+holds `DB.hiddenVersion`. Tested in `tools/test_hidelistreach.lua`.
+Our own gathered spots on the maps still show a hidden node's pins (left
+as is).
 
 ## The one window
 
@@ -1228,8 +1242,7 @@ Sharing, General and About (2026-10-29: UI and Advanced became General;
 a saved `settingsPage` of "windows" or "advanced" opens General,
 `SettingsUI.OLD_PAGES`). The minimap button always shows: no setting,
 no `/farm minimap`, and a saved `minimapHidden` is kept but not read.
-Settings is the main window's last tab (the owner, 2026-10-27: "Last tab
-on bottom right will always be settings", in every addon): SEARCH,
+Settings is the main window's last tab (the owner, 2026-10-27, in every addon): SEARCH,
 RANKINGS, GRIND, STATS, then SETTINGS flush right (`right = true` in
 `Widgets.CreateTabStrip`, kept flush by `strip:SetRoom` as the window
 grows). There is no header Settings button. Settings hangs the same tabs
@@ -1921,7 +1934,7 @@ never rename either; `/farm tracker transparent [on|off|some|more|most]`. Tested
 `tools/test_seethrough.lua`.
 
 The other panels that stay on screen have it too (the owner asked the same
-day, "a button for each unique window"): the goals panel, Where to farm,
+day): the goals panel, Where to farm,
 the rank-up board, the run recap and the XP bar (the whole bar since
 2026-10-17, the well alone hardly showed: its gold keeps at least
 `XPBarUI.GOLD_FLOOR` and its rim `RIM_FLOOR`). `UI/SeeThrough.lua`
@@ -2047,6 +2060,35 @@ turn the saved spot (in the map's lengths) into the card's own by the ratio
 of the two effective scales, so it stays inside the map at any size. Window
 Spots' Set Default runs `HeatUI:ResetCard` (signed up as `farmer.heatcard`):
 spot and size go back. Tested in `tools/test_heat.lua`.
+
+### Painted Wash (2026-12-15)
+
+The owner picked a new look from a mockup (Painted Wash) and tapped Build
+it; an art panel (one Fable, one Opus reviewer) passed the build against
+the mockup before merge. It replaces the soft dots and the marching-squares
+outline above (`HeatUI.Outline` is gone; `Heat.Colour` in Logic/Heat.lua is
+no longer drawn; the Zone Board still uses `HeatDot.tga`). Only the drawing
+changed: `killHeat`, the grid and every saved key are the same.
+
+`HeatUI.Shape(list, highest, cw, ch)` turns the kill cells into a gold wash
+that hugs them, never grown by a cell: three steps (`HeatUI.STEPS`, by
+`MORE_FROM` of the busiest; a lone spot takes the middle step) with a dark
+layer under each (`DARK_SHARE`), drawn so each step's total is one colour
+(`HeatUI.StepColours`). Outer corners round by `ROUND` of a cell (less where
+a side is short, `Rounding`), inside corners sweep round (`SWEEP`), a set of
+one cell is a round-cornered oval (`LONE`). Corner pieces are
+`HeatCorner.tga`, sweeps `HeatFillet.tga`, and where the middle step fades
+into the faint one (`SOFT`) the joins are `HeatSoft.tga` and gradient
+strips (`tools/make_heat_art.py`). The deepest step and its pale edge sit
+`INSET` of a cell in. `HeatUI.Edges` traces each step's edge as merged
+straight runs and quarter arcs; `HeatUI.STROKES` lays the dark halo, the
+pooled gold band, the 1 px edge and the pale busiest edge as Lines, in 4K
+screen pixels, placed again when the zoom changes the scale by `RESCALE`
+(`HeatUI.PixelUnits`), and `HeatUI.Lines` drops the faint ones first when a
+map has more than the cap. The minimap draws the same, fainter
+(`MINIMAP_SHARE`), cut to its round or square rim (`ClipToMinimap`). The
+card's colour key is three gold parts at `KEY_ALPHAS`, the last with the
+pale edge. Tested in `tools/test_heat.lua`.
 
 ## Kills on the mob tooltip
 
@@ -3121,9 +3163,7 @@ addon's notes; keep them the same.
 
 ### No red gems on a rim's ends
 
-The owner (2026-11-22, on the Farmer unlock placard mockup): "Get rid of
-the red circles on the left and right of the windows. Never use them again
-in any addon." The gold plaque (`UI/Plaque.lua`, the same file in Farmer,
+The owner (2026-11-22, on the Farmer unlock placard mockup): no red circles on a window's left and right ends, in any addon. The gold plaque (`UI/Plaque.lua`, the same file in Farmer,
 Pets, Equipment and Tradeskills) lost its two end gems that day; its
 `button.gems` stays as an empty list. The red close gem (the X) and the
 house frame's corner gems are not end gems and stay. Tested in
@@ -3132,10 +3172,7 @@ the same.
 
 ### No title plate across a window's top
 
-The owner (2026-12-02, on the Zone Board): "I don't like the title bar
-... that diamond shaped title. I'm not even sure that is needed. The kills
-and loot panel doesn't have it and looks better. ... it just makes the
-windows look bigger with no real value", and the same for every window
+The owner (2026-12-02, on the Zone Board): the diamond title plate was not needed; the Kills & Loot panel looks better without one, and the same for every window
 with that bar. He picked "Take it off everywhere". `Titanforged:Dress`
 (`UI/Titanforged.lua`) no longer draws the pointed plate: `title` is now
 plain gold words in the top left corner, as Kills & Loot names itself,
@@ -3162,8 +3199,7 @@ same.
 
 ### The owner's standing rules (all the addons)
 
-- **Every list is dark glass** (the owner, 2026-10-12: "keep this as the
-  standard across all Blackthornes addons", after Farmer's Kills & Loot
+- **Every list is dark glass** (the owner, 2026-10-12, after Farmer's Kills & Loot
   panel was given the look of Tradeskills' queue). Rows or lines take
   `glass` and `glassAlt` in turn, by place, with a 1 px `border` line
   (alpha 0.6) under each; under the mouse `glassHover` and a gold edge,
@@ -3172,7 +3208,7 @@ same.
   list, a panel's lines or cards. A gradient fades through
   `Theme.LightGradient` or is hidden, never with SetAlpha alone (it stayed
   lit on Forever). This rule is in every addon's notes; keep them the same.
-- **"Always check that it's clear to post."** Anything public is checked for
+- **Check that it's clear to post.** Anything public is checked for
   private or unexpected content first, and nothing is published or uploaded
   without the owner's go-ahead. He tags releases himself.
 - **Changelogs come from git history,** never from asking the owner. Claude drafts
@@ -3262,8 +3298,7 @@ bag helpers on the Loot page (Trash Can, Opening Note, Bags Full Notice,
 Open Button, Open Automatically) got their own BAGS heading; they sat
 under SKINNING.
 
-Where to Farm went back to DIALOG the same day (the owner: "It never
-shows up"). It is opened on purpose, by Places or `/farm where`, and on
+Where to Farm went back to DIALOG the same day (the owner). It is opened on purpose, by Places or `/farm where`, and on
 LOW it opened behind Farmer's own window at the middle of the screen, or
 under the goals panel when the screen's edge pushed it back. Keep it on
 DIALOG; `GoalsUI:OpenSpots` raises it too. Tested in
@@ -4026,6 +4061,14 @@ since those are shared by all five. `tools/test_restoredefaults.lua` clicks
 every Settings control twice and fails if one writes a key that is neither
 in `SETTING_KEYS` nor in its kept list: a new setting must join the list.
 
+The "Arrow:" pick (`arrowBy`) is on the list (bug pass, 2026-12-14): it
+shows only with TomTom or Polestar installed, so the sweep never clicked
+it, and Set Default put `useTomTom` back while the pick kept Blackthornes'
+arrow. The test fakes TomTom and Polestar and clicks the ALL ADDONS rows
+too; a row there that Farmer keeps in its own save is a Farmer setting
+unless it is one of the shared choices (What's New's two switches join
+the kept list).
+
 ## The step box (Your Way There, 2026-11-24)
 
 The owner said build it, from the mockup `Docs/mockups/way-there-step-box.html`
@@ -4178,6 +4221,9 @@ never rename it; it is in `SettingsUI.SETTING_KEYS`. `UI/SlimBar.lua`
   tooltip is the shared file's and was left alone.
 - The fake game's frames have `HookScript` now, as the game's do.
 - Tested in `tools/test_slimbar.lua`. Not yet seen in game.
+- With the session timer started, "this run" and the kills are the timer's
+  (`SessionTimer:Gained`), as the clock and the gold an hour already were
+  (bug pass, 2026-12-14; `tools/test_runnumbers.lua`).
 
 ## The run graph and a Run Recap that stays (2026-11-26)
 
@@ -4844,6 +4890,14 @@ it does on most kills; `RankUp:Compare` still looks at every tally a
 second after a kill (about 1 ms with 1,100 mobs). Keeping a mob's worth
 between redraws needs a way to know a price moved, which nothing gives yet.
 
+The Search tab's Goal buttons (bug pass, 2026-12-14): a goal's count that
+moves calls `GoalsUI:RedrawSearch(true)`, which draws the rows on screen
+again from the results they hold (`UI.list:Refresh`). Before, it ran the
+whole search again, and every corpse moves what the search is kept on, so
+each loot of a goal item with the Search tab up cost 130 ms on a big save.
+A list made stale by anything else is still drawn in full. Tested in
+`tools/test_goalsearchredraw.lua`.
+
 ## Grind to 60 on the Zone Board (taken out 2026-12-01)
 
 Taken out the same day, before any release (the owner, 2026-12-01: FINISH
@@ -5247,6 +5301,17 @@ out unless Card is picked. Tested in `tools/test_recapchoice.lua`.
 
 Stop on the session timer passes `asked` to `RecapUI:Deliver` (2026-12-04): with no pick made (`recapShow` unset) it shows the card even with Milestone Fanfare off, as it did before the choice. A run that ends by itself still follows the fanfare then. Tested in `tools/test_recapchoice.lua`.
 
+"Last Time:" is kept by character (bug pass, 2026-12-14): `Moments:Logout`
+keeps the run in `lastRecaps[guid]` (never rename it), writes nothing when
+the GUID can't be read, and lets go of runs older than `RECAP_KEEP`.
+`Moments:ShowLast` shows only the playing character's; an old save's single
+`lastRecap` is still shown once to whoever logs in first. Before, the next
+character in was shown another's run. A run also starts before its first
+corpse's coin is counted (`Tracker:Record` calls `Moments:Run` before
+`CoinYours`), so the recap's gold no longer leaves that coin out. Tested in
+`tools/test_runnumbers.lua`, which logs one character out and another in
+on the same save.
+
 ## My data only on Rankings (2026-12-03)
 
 The owner said build it, from a mockup: a fourth tick on the Rankings tick
@@ -5524,6 +5589,21 @@ in all.
   name, `putAway`, `open`); the highest FILE_VERSION's functions run it.
 - Read against Polestar 0.4.3.1. Tested with a fake Polestar in
   `tools/test_polestar.lua` (the same file in all five).
+- Each place gets its own step key (FILE_VERSION 2, 2026-12-15). Polestar
+  knows a step by its goals' verbs and ids: a goto's `location`, else its
+  map. With the map alone, every place in one zone was the same step, so a
+  place reached left the next one there checked off at once (Take Me There
+  showed Polestar's check mark and 100%). `Board.Offer` names each new
+  place (`source.place`: key, `time()`, count) and `Board.Steps` passes it
+  as the goal's `location`. Read against Polestar 0.5.0.2
+  (`Own.stepParts`, `Engine.ReplaceSteps` in Core/Engine.lua). Farmer's own
+  Goals, Grind to 60 and Gather Route tabs do the same (2026-12-15):
+  `PolestarGoals.NewStamp()` names the tab each time it is opened, and
+  `PolestarGoals.Place(kind, stamp, part)` is each goto's `location` (part:
+  the goal's item, the mob and zone, or the stop's map and spot). Guarded in
+  `tools/test_polestargoals.lua`, `test_polestargrindsteps.lua` and
+  `test_polestarroute.lua` (its fake Polestar keeps done marks by key, as
+  Polestar's save does).
 
 No doubled minimap line (the owner, 2026-12-08): while `arrowBy` is "polestar", `UI/TravelTrail.lua` (shared) lays no trail dots (`TravelTrail.PolestarGuides`), since Polestar draws its own minimap line. Another pick brings them back. Tested in `tools/test_travelcorpse.lua`. Farmer's Gather Route minimap (`UI/RouteMap.lua`) also leaves its lines out then and keeps the stop rings; the world map keeps the whole loop (`tools/test_gatherroute.lua`).
 
@@ -5927,7 +6007,7 @@ that merge in each of the five.
   `GoldGoalUI.MakeRound`; the owner, 2026-12-10) turn into glass gems
   (`Glass.RestyleRound`): a grey disc in a thin ring, with a small ring
   whose left half is the house gold. A no-op in an addon without one.
-- `UI/GlassLook.lua` (FILE_VERSION 6, the same in all five) loads right
+- `UI/GlassLook.lua` (FILE_VERSION 9, the same in all five) loads right
   after `UI/HouseKit.lua`. `Glass.On()` decides once
   per session, the first time it is asked after the saved data loads. The
   player's pick of the Blizzard window style wins over glass.
@@ -5950,8 +6030,7 @@ that merge in each of the five.
   toward the glass body's middle with a raised alpha (`Tint`), so house code
   that paints a key's red, green and blue solid gets a dark grey, never
   solid white.
-- Buttons are Bronze Plate in glass (the owner, 2026-12-10: "I don't like
-  that bright gold button look"; follow the Bronze Plate pattern): a solid
+- Buttons are Bronze Plate in glass (the owner, 2026-12-10; follow the Bronze Plate pattern): a solid
   face, lighter at the top, smoked glass for plain buttons and bronze for
   the main one and for anything painted "on" through `PaintPlate` (a
   switch, a picked chip), lit under the mouse, a step darker held
@@ -5988,6 +6067,27 @@ that merge in each of the five.
   was). Nothing is hooked without the glass look. The watcher is its own
   frame, as the file's `ADDON_LOADED` one is, because `ns.RegisterEvent`
   takes different arguments in the five addons.
+- The bar moved (FILE_VERSION 7, 2026-12-14): Blackthornes UI's Unlock
+  Bar lets the player drag the bar anywhere and leave it there. Only a bar
+  whose top is at the screen's top (within `Glass.BAR_TOP_SLACK`, 2 units)
+  counts in `Glass.BarDrop`: one left lower down holds no window under it.
+  A drag fires no OnSizeChanged, so `Glass.WatchBar` also hears the bar's
+  SetPoint (`hooksecurefunc`; Blackthornes UI sets it again at each drop),
+  reads it then and once more on the next frame, and `BarAt` counts the
+  bar's top too. Tested in `tools/test_glasslook.lua` (Unlock Bar section).
+- In a fight (FILE_VERSION 8, 2026-12-15, from the speed and save
+  check): a window holding a secure button (Pets' Feed button and Pet
+  Strip, Butler's Bags, Farmer's fishing bars) is protected, and the game
+  blocks an addon changing it in a fight. The bar can move in a fight
+  (Blackthornes UI fits it again on UNIT_AURA), so `Glass.BarMoved`, a
+  kept frame's OnShow and the house's own `SetClampRectInsets` skip a
+  frame whose `IsProtected` answers true while `InCombatLockdown` does,
+  and keep it in a weak list. `Glass.fightWatcher` (its own frame)
+  listens for PLAYER_REGEN_ENABLED only while something waits;
+  `Glass.FightOver` then holds each one below the bar as it is. A frame
+  that isn't protected follows at once, as before. Tested in
+  `tools/test_glasslook.lua` (in a fight). Not seen in game: whether
+  Forever blocks SetClampRectInsets on a protected frame at all.
 - The gems sit inside the window's top right corner (close at `GEM_X` in,
   middle at `GEM_Y` down; fold and swap left of it), where the house frame
   has them on its rim (2026-12-10: they sat over Butler's Bags button and
@@ -6016,6 +6116,39 @@ that merge in each of the five.
   no edge at rest and a gold edge under the mouse. With an older
   Blackthornes UI that has no `close_x`, its `cross` is drawn at 1.05 of
   the gem instead. Blackthornes UI's own close gem matches.
+- The new look (2026-12-15, FILE_VERSION 9, with Blackthornes UI's new
+  kit): buttons are square Bronze Plate in a thin gold edge with a bevel
+  lit from above. `PaintPlate` gives a plain face a step lighter under the
+  mouse and sinks it while held (darker at the top); the `PlateSheen` is
+  the bevel's light line (warm on the main button); the
+  `Widgets.CreateButton` wrap adds a dark line along the foot
+  (`glassBevel`, faded with the face) and `Glass.OwnEdges` takes over the
+  edges' `SetColorTexture`, so whenever the house paints them they come
+  out gold at rest, brighter under the mouse (as far as the house's
+  hover has got, `Motion:Value`), bronze's own round a bronze face and
+  faded on a button that can't be pressed. A danger button, one waiting
+  for its second click, one with an outline and one with a face of its
+  own keep the house's edges. The `Widgets.CreateSwitch` wrap
+  (`Glass.Switch`) puts out the pill and draws a groove with a diamond
+  knob (Blackthornes UI's `knob_off` and `knob_on`), gold up to the knob
+  when on; the house still moves the knob and says when it changes. With
+  an older Blackthornes UI that has no knob art the house switch stays.
+  The switch keeps Blackthornes UI's proportions: the groove a third of
+  the track's height (a shade fading down inside its top), the gold a
+  fifth, the diamond's art four thirds.
+- A button that can't be pressed (the house's `disabled` or the game's
+  `IsEnabled`, `Glass.Off`) fades its face, edge, top light line and gold
+  words together to `Glass.DIM` (0.42), as Blackthornes UI's: `PaintPlate` keeps the
+  main one bronze (`glassBronze` on the face), `Glass.DimWords` takes
+  over the label's `SetTextColor` (the house would grey it), and the
+  game's own Disable and Enable repaint through `Glass.Repaint`.
+- The gems, with Blackthornes UI's `gem_light` and `gem_shine` art: a
+  disc in the rim's color with the light in its body over it, a light
+  inside the top, round the red one a thin dark ring two pixels out, and
+  round a glass one its ring, two pixels wide, just outside it. Gems sit
+  `Glass.GEM_GAP` (S(16)) apart, as the mockups', and `Glass.GemRoom`
+  follows it.
+  Without that art the disc is one flat color, as before.
 - No new player words. No saved keys.
 - Tested in `tools/test_glasslook.lua` (the same in all five): without
   Blackthornes UI nothing changes; loaded or loadable turns glass on; off,
@@ -6027,8 +6160,8 @@ that merge in each of the five.
 
 ## Lockboxes on the Grind tab (2026-12-10)
 
-The owner asked for rogue lockbox tracking "like ore and herbs", then said
-"build it with chest pins" over the mockup (words approved). A
+The owner asked for rogue lockbox tracking like ore and herbs, then said
+build it over the mockup (words approved). A
 **Lockboxes** chip on the Grind tab (`grindGives` "lockbox"), shown only
 while the character knows Lockpicking. `Logic/Lockboxes.lua` builds the
 rows, `UI/LockboxView.lua` draws them over the list (as RaresView does).
@@ -6129,3 +6262,218 @@ keys (`KeyOf`) are kept by spot table, so the look builds no strings.
 Test: `tools/test_routework.lua` counts prices, zone layouts and sorts
 over ten still looks (1,600 prices before), and checks the map lines are
 not drawn again while you stand still.
+
+## World Drops colour pick and open bands (2026-12-14)
+
+The owner asked for a World Drops view (Rankings) where something can be
+clicked and the rarer colours show. Built from the approved mockup:
+
+- The four tiles pick the colour the list counts. Saved per account as
+  `rankingsWorldQuality` (2 to 5, green when unset; never rename). The
+  count and chance headings, bars, percent, 1 in, BEST and the worth line
+  follow it. The picked tile grows down to meet the list and drops its
+  bottom line (`RankingsUI:PaintTile`). Under ALL the rows stay about
+  greens (`WorldData(2)`).
+- The sorted heading shows in `heading` yellow with its arrow, the rest
+  `dim`. With no sort saved, the chance heading shows the arrow (the list's
+  own order is best chance first): `Widgets.SortableHeadings` opts
+  `usual`, `activeColor`, `idleColor`.
+- A band row opens in place (one at a time, `RankingsUI.openBand`, not
+  saved) to `witems` rows: the item icons of the picked colour that
+  dropped there, most first, wrapped to the list's width. Hover shows the
+  game's tooltip, Shift-click links it. No mobs, no Take Me There (the
+  owner's word).
+- `WorldDrops` bands now keep `items[quality][id]` (corpses) and
+  `values`/`pricedBy` per colour beside the old green `value`/`priced`.
+  `WorldDrops.Items(entry, quality)` sorts once and keeps the list on the
+  band, which is summed again after a kill. `WorldDrops.Worth(entry, q)`;
+  `GreenWorth` is `Worth(entry, 2)`.
+- "RARE" was already the Rares tab's word for a rare mob (German keeps
+  "RARE"), so the drops heading's key is `L["RARE (drops)"]`, cut back to
+  "RARE" in English.
+- The heading hovers still say "uncommon" when another colour is picked:
+  new words for them wait on the owner.
+- Tests: `tools/test_worlddrops.lua` (items, worth, the pick, open bands,
+  wrapping, and the tab on screen).
+
+## Shared drops, skins and creature types kept small (2026-12-15)
+
+From the speed and save check.
+- Shared drops (`sharedIn`, MAX_SENDERS 200) and guild sharing (`guildIn`,
+  MAX_GUILDMATES 20): when full, `Share.MakeRoom` drops the ledger heard
+  from longest ago (its `at`), as Tradeskills and Equipment do. Its drops
+  stay in `sharedDrops`/`guildDrops`. Anyone heard this session is kept;
+  if all are, the new one waits as before. A dropped sender who comes back
+  has their counts taken again from zero. Tests in `test_contribute.lua`
+  and `test_guildshare.lua`.
+- `GrindGather.skinned[guid]` is cleared in `Harvest:Reborn` and ages out
+  after `Harvest.OPENED_KEEP` like opened corpses (`test_grindgather.lua`).
+- `Grinding:Learn` saves a new creature type only for a mob Farmer knows
+  (`Grinding.KnownMob`: saved before, shipped types, killed, or on the kept
+  Grind list) or one the player can attack. Types saved before stay.
+  `zoneBoardLeftOut` "faction" guards are still saved for any name
+  (`test_grinding.lua`). The Zone Board needs those.
+
+## Key Bindings sections (2026-12-16)
+
+The game's Key Bindings page (a retail engine) makes one titled section per
+binding `category`, titled with `_G[category]`, and draws a `header="..."`
+line as a blank spacer, never as words. So with every addon on
+`category="ADDONS"`, five rows read "Open or close the window" with no name
+over them (a player's report). Each Blackthornes addon's Bindings.xml now puts
+every key in `category="BINDING_CATEGORY_BLACKTHORNESFARMER"`, with no `header`, and the
+Lua sets `_G.BINDING_CATEGORY_BLACKTHORNESFARMER` to the addon's name beside
+`BINDING_HEADER_BLACKTHORNESFARMER` (kept). A new key takes the same category.
+`tools/test_keysections.lua` builds the page as the client does and checks
+it. The same in all five addons; Blackthornes UI has no keys.
+
+## Stays shut after a close on leaving (2026-12-17)
+
+A player's video: the one window up on Butler, a vendor opened, Tradeskills
+("Open By Itself At: Vendors") turned the window to itself, and when the
+vendor closed the window came back on Butler. `SharedWindow.Left` kept
+"go back to Butler" and Tradeskills' close came after it, so the go-back
+ran anyway. Now any close that is not an addon's own close on leaving
+(`Close(true)`) counts up `hub.closes`, and the go-back does nothing when
+the count moved since `Left`. `UI/SharedWindow.lua` FILE_VERSION 20, the
+same in all five; section 19 of `tools/test_sharedwindow.lua`. In
+Tradeskills, `UI:OpenWithShop` also leaves the one window alone when it is
+already up (`tools/test_stayclosed.lua`).
+
+## Lockpicking Route on the Lockboxes page (2026-12-17)
+
+The owner said build it over the mockup (words approved). Route Mode on
+the Lockboxes page walks a loop of **world footlockers and chests only**,
+picked like herb nodes. Never mob lockboxes, never Pick Pocket: those stay
+on the list view.
+
+- `GatherRoute.PAGES.lockbox = "chest"`, `KINDS.chest` (`pageOnly`: the
+  Herbs, Ore and Skins ticks never take chests; done word "Opened"). Shown
+  only while you know Lockpicking (`GrindingUI.OffersRouteMode`,
+  `GatherRoute.Kinds`). A chest zone needs `CHEST_MIN_SPOTS` (2) stops.
+- Stops (`GatherRoute:ChestSpots`): your chest pins plus the shipped
+  spawns in `Data/Data_Footlockers.lua` (`Lockboxes.ShippedSpots`, made
+  once, names in the client's language). A pin within `CHEST_JOIN` yards of
+  a spawn of that name replaces it and takes its Lockpicking
+  (`GatherRoute.chestNeeds`). Chests above your skill and chests inside an
+  instance are left out; the hide list applies.
+- A chest's need: the spawn's own number (`spot.need`), else the joined
+  spawn's, else the name's (`Lockboxes:Need`: tooltip, then the lowest
+  shipped number for that name). Same-named spawns can need different
+  numbers (Battered Footlocker is 70, 110 or 150 by spawn).
+- Tiers use the Lockboxes colors (`GatherRoute.ChestTier`). Lockpicking
+  stops at five a level (300 at most): `Lockboxes.Cap()` reads the skill
+  line's top, else level x 5; at the cap every chest is grey ("No skill
+  here") until you level. No trainer line for chests. The best zone is the
+  one with the most chests that still give skill. The loop line is time
+  only.
+- The Lockboxes list also shows unopened shipped chests (one row a chest
+  and zone, "--" level and yours) while they give you skill; a chest you
+  opened in that zone wins. Its click points at the spawns
+  (`Lockboxes.ChestSpots` falls back to them).
+- `Data/Data_Footlockers.lua` is written by `tools/make_footlockers.py
+  <world database> <Classic data> <Forever tables folder>`: chests (type 3)
+  whose lock in Forever's own `Lock.csv` asks for Lockpicking, coming back
+  on a timer of 300 s or more, not named for someone (no "'s"), on Forever's
+  zone maps. Rerun it, never edit by hand.
+
+Also fixed the same day: `Lockboxes:Camps` kept mob rows with no level
+(instance drops) in every level band; it now uses `Grinding.InRange`.
+
+Tested in `tools/test_lockpickingroute.lua` and `tools/test_lockboxes.lua`.
+
+## Glass as the default look (2026-12-17)
+
+The owner approved the mockups and the new words. Shared files copied word for word from Tradeskills' main: `UI/GlassLook.lua` FILE_VERSION 12 (gold rim with cut corners, the one-time card for every old save), `UI/OneSettings.lua` FILE_VERSION 6, `UI/SharedChoices.lua` (a `glass` look kind) and the art in `Media/Glass` (16 files, never rename). Window Style is Glass (`"glass"`, the default for a new save), Gold Frame (`"titanforged"`) or Game (`"blizzard"`); a saved pick is never changed, and the card's answer is `lookChoices.glass`. Set Default keeps `windowStyle`. The suites run in Gold Frame unless `env.Load({ glass = true })`.
+
+Farmer's own parts, all only while `Theme.Glass()` is true:
+- **Title Case:** `Util.TitleCase` / `Util.Heading` (Core/Util.lua) turn ALL CAPS into each language's heading case (English and German every word but small ones, French, Spanish and Russian the first word, Chinese as is; XP and the like stay). `Theme.TitleWords(label)` wraps a label's SetText once; every `"heading"` label, every chip and every sortable heading gets it. Mixed-case words are never touched.
+- **Main window:** `cornerName = "Farmer"`, tabs inside the glass (`Glass.TabsInside`, one short gold line), the version in the foot left of the grip (`UI.VERSION_ROOM` is 0 so footers use the whole width), the size grip bare dots.
+- **Chips:** picked is the dark face with a 16% gold tint, never the bright gold face.
+- **Money:** `Value.Coins` shows coin pictures (`Glass.Coin`); `Value.Money` keeps letters for chat.
+- **Kills & Loot:** Farm and Loot are plain words (`TrackerUI.tabsPlain`), one short sliding gold line, no glow; body solid (See-Through still fades it). Run Recap solid.
+- **Words:** "My Level" (Grind), "Outside Dungeons Only", "Vendor Prices Only", "Near My Level", "My Data Only" (Rankings), in all six languages.
+- Tested in `tools/test_farmerglass.lua` and `tools/test_glassdefault.lua`.
+
+## Big files map (moved from CLAUDE.md, 2026-12-17)
+
+Reading a huge file whole runs the session out of room. Sizes are
+from 2026-11-03 and only grow. Find more with `find . -name '*.lua' | xargs wc -lc | sort -n`.
+
+Keep command output short too: `python tools/runtests.py -q` prints only
+failures and the total, `-q perf tracker` runs only the suites whose name
+holds a word given, and `python tools/syntaxcheck.py -q` prints only failures.
+
+- Never read a file below whole. Use `grep -n` to find the spot, then read
+  about 150 lines at a time (Read with `offset` and `limit`).
+- Never read data tables or locale files whole. Grep them for one key.
+- CLAUDE.md is big too. Grep it for a heading, then read that part only.
+- Generated files (`Data/`) are written by their `tools/` script. Never edit
+  them by hand, and never open them to see what they hold.
+
+Data tables (generated, grep only):
+- `Data/Data_Harvested.lua` 8214 lines, 475 KB: shipped drop records.
+- `Data/Data_ClassicDrops.lua` 4611 lines, 470 KB: Classic drops for the search.
+- `Data/NpcNames.lua` 3365 lines, 115 KB and `Data/ForeverNpcNames.lua` 1215 lines, 39 KB: mob names by ID.
+
+Locale (grep one key, never read): `Locale/ruRU.lua` 1785 lines, 150 KB; `frFR`, `esES`, `deDE`, `zhCN` are each about 1780 lines, 115 to 120 KB.
+
+Code over 1500 lines:
+- `UI/Tracker.lua` 3557 lines, 137 KB: the Kills & Loot panel.
+- `UI/Widgets.lua` 2496 lines, 94 KB: shared widgets.
+- `Logic/Harvest.lua` 2345 lines, 92 KB: drop records.
+- `UI/Main.lua` 2119 lines, 79 KB: main window and its tabs.
+- `UI/Goals.lua` 2100 lines, 79 KB: goals panel.
+- `UI/Settings.lua` about 1320 lines: saved keys, Set Default, window sizes, slash commands and Farmer's pages in the one Settings window.
+- `Logic/Tracker.lua` 1824 lines, 72 KB: kill tally.
+- `UI/TrackerFX.lua` 1830 lines, 68 KB: panel effects.
+- `UI/Grinding.lua` 1743 lines, 71 KB: Grind tab.
+
+Over 800 lines or 30 KB, same rule: `UI/Rankings.lua`, `UI/Stats.lua`, `UI/XPBar.lua`, `UI/NodeSparkle.lua`, `UI/WhatsNew.lua`, `UI/MapMarkers.lua`, `UI/SharedWindow.lua`, `UI/LootTable.lua`, `UI/Heat.lua`, `UI/FishingBar.lua`, `Logic/Share.lua`, `Logic/Arrow.lua`, `Logic/Search.lua`, `Logic/Gathering.lua`, `Logic/Stats.lua`, `Logic/Travel.lua`, `Logic/Value.lua`, `Logic/Fishing.lua`, `CHANGELOG.md` (1169 lines).
+
+The same file lives in several addons: `Logic/Polestar.lua` (FILE_VERSION 2, the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (FILE_VERSION 4, see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets), `UI/GlassLook.lua` (FILE_VERSION 9, see "The glass look with Blackthornes UI (2026-12-10)"). A fix to one belongs in all.
+## Settings polish in glass (2026-12-17)
+
+GlassLook FILE_VERSION 14 and OneSettings FILE_VERSION 7, the same in all
+five addons, from the approved glass mockups:
+
+- The Settings window's three columns are wells of their own (`wellDeep`,
+  a color only the glass look has, added by `Glass.Apply`). Rows are a
+  shade lighter than the well; a picked row has the warm `glassActive`
+  fill and its gold edge. A small B (the emblem's `Center` art) sits
+  before "Settings", level with the name.
+- A pick bar's picked choice has a thin gold line along its foot
+  (`Glass.MarkPicked`, wrapped over `CreatePickDropdown` and
+  `CreatePickBar`). Hidden when greyed out or when nothing is picked.
+- The gold line under an open tab is as wide as its words plus
+  `Glass.TAB_LINE_PAD` each side (`Glass.LineUnder`). A strip's gliding
+  line (`Glass.ShortLine`) blends the gap it takes off from the old tab's
+  to the new one's as the slide goes, so a slide never jumps at its start.
+- `Glass.EMBLEM` is 20 (was 26), centred on `Glass.GEM_Y`.
+- `Glass.TuckGrip` hides every BACKGROUND and BORDER region of a grip, so
+  only its dots stay (the grip's `Theme.TopSheen` line read as a dash).
+  Words at a window's foot keep `Glass.GripRoom()` clear of the right
+  edge (Pets' version text).
+
+## Easier to read glass (2026-12-18)
+
+`UI/GlassLook.lua` FILE_VERSION 17, the same file in all five, with
+Blackthornes UI's `UI/Theme.lua` to match. Every word in glass reads at
+4.5 to 1 or more against what is behind it; `tools/test_glassread.lua`
+holds that (its first part is the same in all five).
+
+- Darker smoke (`bodyMid` 15,16,18), lighter greys (`muted` 190,183,170,
+  `dim` 164,158,147, `mutedSeeThrough` 206,199,186), lighter red (`loss`
+  255,124,110), a clearer stripe (`glassAlt` 0.06) and a softer picked
+  fill (`glassActive` 0.12).
+- The row under the mouse is one near-solid shade (`glassHover` and
+  `rowHover` 43,44,46 at 0.95). Its gold wash is `Glass.HOVER_WASH` (0.05)
+  in glass, 0.10 in the other looks. A picked row gets no hover light.
+  A tint drawn under a row's hover is covered while the mouse is on it.
+- Poor, rare and epic item names take a lighter shade (`Glass.QUALITY`)
+  only on labels made by `Theme.CreateLabel` in glass: `Glass.LiftLabel`
+  wraps SetText (color codes, Forever's named link colors `|cnIQ3:`, and
+  the grey codes in `Glass.GREY_CODE`) and SetTextColor (the game's poor,
+  rare and epic colors). GetText and GetTextColor answer what was given.
+  A label made with CreateFontString directly does not lift. Icon rings,
+  game tooltips and chat keep the game's colors.

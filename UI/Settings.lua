@@ -227,7 +227,7 @@ end
 --- five addons share are left out on purpose. tools/test_restoredefaults.lua
 --- clicks every control and fails if one writes a key missing here.
 SettingsUI.SETTING_KEYS = {
-    "arrowCorpse", "arrowDanger", "arrowRoute", "arrowShown", "arrowSize", "arrowTeleports", "arrowTrail", "arrowTurnedOff", "autoOpen",
+    "arrowBy", "arrowCorpse", "arrowDanger", "arrowRoute", "arrowShown", "arrowSize", "arrowTeleports", "arrowTrail", "arrowTurnedOff", "autoOpen",
     "bagsFullNotice", "farmHud", "farmHudSize", "farmHudTurn", "fishingBar", "fishingBarBare",
     "fishingPanel", "gatherRoute", "gatherRouteDraw", "gatherRouteZoneOnly",
     "goalSpotsDockMap", "goalSpotsSeeThrough", "goalsSeeThrough", "grindPins",
@@ -283,13 +283,9 @@ function SettingsUI:RestoreDefaults()
         db[key] = defaults[key]
     end
 
-    -- Said after the reload, once.
+    -- Said after the reload, once. The one Settings window's Set Default
+    -- reloads (restoreReloads): the game blocks ReloadUI from addon code.
     db.settingsRestored = true
-    if type(ReloadUI) == "function" then
-        ReloadUI()
-    else
-        self:SayRestored()
-    end
     return true
 end
 
@@ -531,7 +527,7 @@ local function WriteShared(choice, value)
     if choice == "textSize" then
         if ns.Theme.TEXT_STEPS and ns.Theme.TEXT_STEPS[value] then ns.db.textSize = value end
     elseif choice == "windowStyle" then
-        if value == "titanforged" or value == "blizzard" then ns.db.windowStyle = value end
+        if value == "glass" or value == "titanforged" or value == "blizzard" then ns.db.windowStyle = value end
     elseif choice == "effects" then
         if value == "full" or value == "subtle" or value == "off" then if ns.TrackerFX then ns.TrackerFX:SetLevel(value) end end
     elseif choice == "useTomTom" then
@@ -1334,6 +1330,7 @@ if ns.OneSettings then
             end
         end,
         restore = function() SettingsUI:RestoreDefaults() end,
+        restoreReloads = true,
         restoreLabel = L["Farmer Settings:"],
         restoreHover = L["Puts Farmer's settings back to how they started. Your kills, loot, farms and goals stay."],
         parts = SettingsUI.OneSettingsParts,

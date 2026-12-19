@@ -41,8 +41,22 @@ local function Stub(fields)
     -- Recorded; the game's labels wrap unless told not to.
     function frame:SetWordWrap(value) self._wrap = value and true or false end
     function frame:GetWordWrap() return rawget(self, "_wrap") ~= false end
-    -- About as wide as the game's small font: 6 pixels a character.
-    function frame:GetStringWidth() return #(self._text or "") * 6 end
+    -- About as wide as the game's small font: 6 pixels a character. With
+    -- env.sizedFonts on, the width follows the font size instead: half the
+    -- size a letter, the whole size for a Chinese character.
+    function frame:SetFont(font, size, flags) self._fontSize = size end
+    function frame:GetStringWidth()
+        local text = self._text or ""
+        local size = rawget(self, "_fontSize")
+        if not (env.sizedFonts and size) then return #text * 6 end
+        local width = 0
+        -- One step per character: a lead byte starts one, and a lead byte
+        -- of 0xE2 or more (three bytes) is counted as Chinese.
+        for byte in text:gmatch("[%z\1-\127\194-\244]") do
+            width = width + (byte:byte() >= 0xE2 and size or size / 2)
+        end
+        return width
+    end
 
     function frame:SetScript(script, fn) self._scripts[script] = fn end
     function frame:GetScript(script) return self._scripts[script] end
@@ -402,6 +416,7 @@ local FILES = {
     "Data/Data_ClassicDrops.lua",
     "Data/Data_KnownDrops.lua",
     "Data/Data_Rares.lua",
+    "Data/Data_Footlockers.lua",
     "Data/Harvest_Carryover.lua",
     "Logic/Search.lua",
     "Logic/Looted.lua",
@@ -567,6 +582,9 @@ env.FOREVER_DATA = {
     ["Data/Data_Harvested.lua"] = true,
     ["Data/Data_KnownDrops.lua"] = true,
     ["Data/Data_Rares.lua"] = true,
+    -- Eighth catch-up (Forever 1.60.2): the chests a rogue picks, for
+    -- Lockboxes, which Retail leaves out.
+    ["Data/Data_Footlockers.lua"] = true,
 }
 
 --- Forever's features the Retail TOC leaves out: drop sending and Legacy
@@ -688,6 +706,22 @@ function env.Load(opts)
     -- The one window is on unless unticked; the suites written before it
     -- test each window in its own place. tools/test_onewindow.lua turns it on.
     ns.db.oneWindow = false
+
+    -- A new save draws Glass (2026-12-17); suites test the house look unless
+    -- they pick Glass (test_glassdefault.lua checks the default), and the
+    -- one-time card about it stays shut unless a suite opens it.
+    if not opts.glass then ns.db.windowStyle = "titanforged" end
+    -- Retail keeps the house look (ns.GLASS_ONLY_WITH_UI, Core/Init.lua).
+    -- Forever's glass suites load with { foreverGlass = true } to test the
+    -- shared file as Forever runs it; tools/test_retailglass.lua tests Retail.
+    if opts.foreverGlass then
+        ns.GLASS_ONLY_WITH_UI = nil
+        ns.DEFAULTS.windowStyle = "glass"
+        if opts.glass then ns.db.windowStyle = "glass" end
+    end
+    if ns.SharedChoices and type(ns.SharedChoices.board) == "table" then
+        ns.SharedChoices.board.glassCard = true
+    end
 
     env.ns = ns
     return ns

@@ -231,7 +231,66 @@ suite.check("camps by place", pocket and pocket.camp.location == "Render's Camp"
 
 -- A level band that leaves the mobs out keeps the chest (it has no level).
 local high = Box:Camps(40, 45, 95)
-suite.check("a chest shows at any level", #high == 1 and high[1].rows[1].how == "chest", #high)
+local ownChests, mobRows = 0, 0
+for _, camp in ipairs(high) do
+    for _, row in ipairs(camp.rows) do
+        if row.how == "chest" and not row.shipped then ownChests = ownChests + 1 end
+        if row.how ~= "chest" then mobRows = mobRows + 1 end
+    end
+end
+suite.check("a chest shows at any level", ownChests == 1 and mobRows == 0, ownChests .. "/" .. mobRows)
+
+-- A mob row with no level (one inside an instance, where the game hides
+-- levels) stays out of every level band, as on the rest of the Grind tab.
+-- It showed at 23 to 27 before (2026-12-17). A chest still shows.
+do
+    local keptRecords = Harvest.records
+    Harvest.records = {
+        ["Gnomeregan Trogg|Gnomeregan|"] = { mob = "Gnomeregan Trogg", zone = "Gnomeregan",
+            corpses = 50, items = { ["Iron Lockbox"] = { id = 4634, count = 2, corpses = 2 } } },
+    }
+    local trogg, chests = false, 0
+    for _, camp in ipairs(Box:Camps(23, 27, 95)) do
+        for _, row in ipairs(camp.rows) do
+            if row.mob == "Gnomeregan Trogg" then trogg = true end
+            if row.how == "chest" then chests = chests + 1 end
+        end
+    end
+    suite.check("a mob row with no level stays out of the band", not trogg)
+    suite.check("a chest row still shows with no level", chests >= 1, chests)
+    Harvest.records = keptRecords
+end
+
+-- A mob that dropped a box at two camps in one zone keeps both camps, each
+-- with its own kills (bug hunt 2026-12-15: the second camp was dropped).
+do
+    local keptRecords = Harvest.records
+    Harvest.records = {
+        ["Defias Pillager|Westfall|Moonbrook"] = { mob = "Defias Pillager", zone = "Westfall",
+            location = "Moonbrook", minLevel = 14, maxLevel = 15, corpses = 200,
+            items = { ["Iron Lockbox"] = { id = 4634, count = 9, corpses = 9 } } },
+        ["Defias Pillager|Westfall|The Dead Acre"] = { mob = "Defias Pillager", zone = "Westfall",
+            location = "The Dead Acre", minLevel = 14, maxLevel = 15, corpses = 40,
+            items = { ["Iron Lockbox"] = { id = 4634, count = 1, corpses = 1 } } },
+    }
+    local yours, places, dataRows = {}, {}, 0
+    for _, row in ipairs(Box:AllRows()) do
+        if row.mob == "Defias Pillager" and row.zone == "Westfall" then
+            if row.got then yours[#yours + 1] = Box.YoursText(row) else dataRows = dataRows + 1 end
+        end
+    end
+    for _, camp in ipairs(Box:Camps(10, 20, 95)) do
+        for _, row in ipairs(camp.rows) do
+            if row.mob == "Defias Pillager" and row.got then places[camp.location] = true end
+        end
+    end
+    table.sort(yours)
+    suite.check("two camps in one zone keep two rows", #yours == 2
+        and yours[1] == "1 in 40 kills" and yours[2] == "9 in 200 kills", table.concat(yours, "; "))
+    suite.check("both camps show", places["Moonbrook"] and places["The Dead Acre"])
+    suite.check("the data adds no row for a mob your drops already show", dataRows == 0, dataRows)
+    Harvest.records = keptRecords
+end
 
 -- Skill words and colors.
 local text, short = Box.SkillText(125, 95)
@@ -284,7 +343,7 @@ local aimed
 local oldGrind = ns.Arrow.Grind
 ns.Arrow.Grind = function(_, camp) aimed = camp end
 for _, line in ipairs(view.list.data) do
-    if line.type == "box" and line.row.how == "chest" then view:ShowWay(line) end
+    if line.type == "box" and line.row.how == "chest" and not line.row.shipped then view:ShowWay(line) end
 end
 ns.Arrow.Grind = oldGrind
 suite.check("a chest's click aims at its pin", aimed and aimed.mobs[1].coords
@@ -303,7 +362,7 @@ do
     end
     local chestLine
     for _, line in ipairs(view.list.data) do
-        if line.type == "box" and line.row.how == "chest" then chestLine = line end
+        if not chestLine and line.type == "box" and line.row.how == "chest" then chestLine = line end
     end
     view:ShowWay(chestLine)
     suite.check("the arrow follows the chest", ns.Arrow.grind ~= nil and ns.Arrow.grind.lockbox ~= nil)
@@ -319,10 +378,16 @@ ns.Grinding:SetRange(55, 60)
 Box.version = (Box.version or 0) + 1
 local savedNodes = ns.db.gathering.nodes
 ns.db.gathering.nodes = {}
+-- No shipped chests either: they show at any level while they give skill.
+local savedChests = ns.FootlockerData.chests
+ns.FootlockerData.chests = {}
+Box.shippedSpots, Box.shippedNeeds = nil, nil
 GUI:Render()
 suite.check("the empty line", view.empty:IsShown()
     and view.empty:GetText() == "Farmer doesn't know any lockboxes from level 55 to 60 yet.", view.empty:GetText())
 ns.db.gathering.nodes = savedNodes
+ns.FootlockerData.chests = savedChests
+Box.shippedSpots, Box.shippedNeeds = nil, nil
 
 -- A warrior: no chip, and the list comes back.
 Warrior()
