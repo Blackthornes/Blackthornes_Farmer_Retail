@@ -72,12 +72,14 @@ local TOOLTIP_ITEMS = 4
 -- A soft round alpha mask the game ships: it rounds the icon and, tinted,
 -- makes the ring behind it.
 local ROUND = [[Interface\CharacterFrame\TempPortraitAlphaMask]]
-local CHECK = [[Interface\RaidFrame\ReadyCheck-Ready]]
+local CHECK = [[Interface\AddOns\Blackthornes_Farmer\Media\Arrow\Check]]
 
 MapMarkers.FRESH = FRESH
 MapMarkers.OLD = OLD
 MapMarkers.WORLD_SIZE = WORLD_SIZE
 MapMarkers.JOIN_PIXELS = JOIN_PIXELS
+MapMarkers.FRESH_ALPHA = FRESH_ALPHA
+MapMarkers.ICONS = ICONS
 
 --- Cut `icon` round. Retail rounds a texture with a mask texture of its
 --- own; through Texture:SetMask, which the first pins used, the icon showed
@@ -113,6 +115,7 @@ end
 function MapMarkers:SetWorld(on)
     ns.db.markersWorld = on and true or false
     self:Refresh()
+    if ns.MapToggle then ns.MapToggle:Paint() end
 end
 
 function MapMarkers:SetMinimap(on)
@@ -557,9 +560,14 @@ local function ShowTooltip(pin)
     GameTooltip:Show()
 end
 
---- A joined pin's hover: the node gathered most there, what the spots gave
---- together, how many spots and gathers, and one line or two for when they
---- grow back.
+--- An item's name: the client's, else the data's; nil while neither knows it.
+function MapMarkers.ItemName(id)
+    local client, data = ns.Harvest.OwnNames(id)
+    return client or data
+end
+
+--- A joined pin's hover: the node gathered most there, what the spots gave,
+--- how many spots and gathers, and when they grow back.
 function MapMarkers.ShowGroupTooltip(pin, group)
     pcall(GameTooltip.SetOwner, GameTooltip, pin, "ANCHOR_RIGHT")
 
@@ -1067,7 +1075,7 @@ function MapMarkers.MinimapRadius()
 end
 
 --- Does the minimap turn with you, and which way are you facing (radians)?
-local function Facing()
+function MapMarkers.Facing()
     if type(GetCVar) ~= "function" then return nil end
 
     local ok, rotate = pcall(GetCVar, "rotateMinimap")
@@ -1079,7 +1087,7 @@ local function Facing()
 end
 
 --- Is the minimap square? Some UI addons make it so.
-local function IsSquare()
+function MapMarkers.IsSquare()
     if type(GetMinimapShape) ~= "function" then return false end
     local ok, shape = pcall(GetMinimapShape)
     return ok and shape == "SQUARE"
@@ -1113,15 +1121,11 @@ end
 --- What the minimap markers depend on: where you stand and face, the
 --- minimap's zoom, shape and size, and the spots. Standing still, nothing in
 --- it changes, so the markers are left where they are rather than placed
---- again ten times a second. The age fade, which moves once a second, is not
---- in it: it used to be, and every saved spot on the map was gathered up,
---- sorted and placed again once a second even standing still, a hitch a
---- player saw as a jerky craft bar (2026-10-09). FadeMinimap moves the fade
---- on the markers already placed instead.
+--- again ten times a second. The age fade, which moves once a second, is
+--- never in it: FadeMinimap moves the fade on the markers already placed.
 ---
 --- The numbers go into `into` (a table kept between calls) as they are, and
---- SameMinimapKey compares them one by one: no text is built and no table
---- made ten times a second, as the old nine-part string was.
+--- SameMinimapKey compares them one by one, so no text or table is made.
 function MapMarkers:MinimapKey(into)
     into = into or {}
     if not MapMarkers.MinimapOn() then
@@ -1141,7 +1145,7 @@ function MapMarkers:MinimapKey(into)
     local _, kindStamp = self:ShownKinds()
     into.n = 10
     into[1], into[2], into[3] = mapID, px, py
-    into[4], into[5], into[6] = Facing(), IsSquare(), MapMarkers.MinimapRadius()
+    into[4], into[5], into[6] = MapMarkers.Facing(), MapMarkers.IsSquare(), MapMarkers.MinimapRadius()
     into[7], into[8], into[9] = size, ns.Gathering.spotsVersion or 0, kindStamp
     into[10] = MapMarkers.Size()
     return into
@@ -1242,7 +1246,7 @@ function MapMarkers:PlaceMinimap(pool)
     if not size then return end
 
     local player = { x = px, y = py }
-    local facing, square = Facing(), IsSquare()
+    local facing, square = MapMarkers.Facing(), MapMarkers.IsSquare()
 
     local near = {}
     for _, spot in ipairs(spots) do
@@ -1308,8 +1312,6 @@ end
 function MapMarkers:OnEnable()
     local driver = CreateFrame("Frame", nil, UIParent)
     driver:SetScript("OnUpdate", function(_, elapsed) MapMarkers:Step(elapsed) end)
-    driver:Show()
-    self.driver = driver
 
     -- A skill learned or dropped shows or hides its spots at once.
     ns.RegisterEvent(self, "SKILL_LINES_CHANGED", function()

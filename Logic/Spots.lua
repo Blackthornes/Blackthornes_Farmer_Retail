@@ -1,7 +1,6 @@
 -- Blackthornes Farmer -- Logic/Spots.lua
--- The best places near you to farm something (2026-09-27: "a button
--- to the goal that allows the player to click and find the best place to farm
--- each goal near me").
+-- The best places near you to farm something, behind a goal's Where button
+-- (2026-09-27).
 --
 -- Every place the addon knows for the item is ranked:
 --
@@ -165,6 +164,21 @@ function Spots.ZoneOf(place)
     if place:lower():find("^any ") then return nil end
     place = Spots.English(place)
     return INSIDE[place] or place
+end
+
+--- A place on its zone's own map, from the shipped map IDs: map, x, y (0
+--- to 1), or nil. The spot's `coords` when it is out in the zone, else the
+--- zone's middle. Works for a zone on any continent, where the arrow can't
+--- measure (Polestar plans that trip itself).
+function Spots.ZonePoint(spot)
+    if type(spot) ~= "table" then return nil end
+    local zone = Spots.ZoneOf(spot.zone)
+    local map = zone and Spots.ZONE_MAPS[zone]
+    if not map then return nil end
+    local coords = type(spot.coords) == "table" and Spots.English(spot.zone) == zone and spot.coords
+    local x, y = coords and tonumber(coords[1]), coords and tonumber(coords[2])
+    if x and y then return map, x / 100, y / 100 end
+    return map, 0.5, 0.5
 end
 
 --- The client's language when it is one the zone names are shipped in
@@ -630,7 +644,6 @@ function Spots.DistanceText(hops, zone, travel)
     -- `travel` stays English (Arrow reads it); only the words shown change.
     if travel == "by boat" then return L["by boat"] end
     if travel == "other continent" then return L["other continent"] end
-    if travel then return travel end
     if hops == 0 then return L["you are here"] end
     if hops == 1 then return L["next zone over"] end
     return L.Format("%d zones away", hops)
@@ -655,7 +668,6 @@ function Spots:Score(spot, player)
         local above = spot.minLevel - player.level
         -- A couple of levels over is fine; more starts to cost.
         if above > 2 then score = score + (above - 2) * PER_LEVEL_ABOVE end
-        spot.danger = above > 2 and above or nil
     end
 
     local rate = spot.measured or spot.chance
@@ -887,17 +899,5 @@ ns.RegisterCommand("where", L["the best places near you to farm an item: /farm w
         return
     end
 
-    if ns.GoalsUI and ns.GoalsUI.OpenSpots then
         ns.GoalsUI:OpenSpots(name)
-        return
-    end
-
-    local spots = Spots:For(name)
-    if #spots == 0 then
-        ns.Print(L.Format("no places known for %s yet.", name))
-        return
-    end
-    for index, spot in ipairs(spots) do
-        ns.PrintRaw(("  %d. %s"):format(index, Spots:Line(spot)))
-    end
 end)

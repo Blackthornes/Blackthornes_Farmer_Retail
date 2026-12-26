@@ -38,16 +38,52 @@ local GUIDE = "lookup/" .. KIND .. "/" .. ID
 PolestarGoals.GUIDE = GUIDE
 PolestarGoals.RETRY = 10
 
-local function Now()
-    local ok, now = pcall(function() return GetTime() end)
-    return ok and tonumber(now) or 0
+--- What a tab of `module`'s needs from Polestar; the Grind to 60 and Gather
+--- Route tabs use it too.
+function PolestarGoals.Tab(module, kind, guide)
+    local tab = {}
+
+    function tab.Now()
+        local ok, now = pcall(function() return GetTime() end)
+        return ok and tonumber(now) or 0
+    end
+
+    function tab.Polestar()
+        local link = ns.Polestar
+        if not (link and link.board and link.board.api) then return nil end
+        return link.board.api.Polestar()
+    end
+
+    function tab.Plan(polestar)
+        if module.planned then return end
+        local ok = pcall(polestar.Lookup.RegisterPlanner, kind, function()
+            return module.Build()
+        end)
+        module.planned = ok or nil
+    end
+
+    function tab.IsOpen(polestar)
+        local ok, ids = pcall(function() return polestar.Engine.TabIds() end)
+        if not (ok and type(ids) == "table") then return nil end
+        return ids[guide] ~= nil and ids[guide] ~= false
+    end
+
+    function tab.Close(polestar)
+        pcall(function()
+            local engine = polestar.Engine
+            for index, open in ipairs(engine.GetTabs()) do
+                if open.guideId == guide then
+                    engine.CloseTab(index, true)
+                    return
+                end
+            end
+        end)
+    end
+
+    return tab
 end
 
-local function Polestar()
-    local link = ns.Polestar
-    if not (link and link.board and link.board.api) then return nil end
-    return link.board.api.Polestar()
-end
+local Tab = PolestarGoals.Tab(PolestarGoals, KIND, GUIDE)
 
 local function Clock()
     local ok, now = pcall(function() return time() end)
@@ -117,13 +153,23 @@ function PolestarGoals.ChanceLine(spot)
 end
 
 --- Where on the map a place is: map, x, y (0 to 100), or nil.
-local function Point(spot)
+function PolestarGoals.Point(spot)
     local Arrow = ns.Arrow
     local okHere, here = pcall(Arrow.Here, Arrow)
     local ok, target = pcall(Arrow.SpotTarget, Arrow, spot, okHere and here or nil, 1)
-    if not (ok and type(target) == "table") then return nil end
-    if type(target.map) ~= "number" or type(target.x) ~= "number" or type(target.y) ~= "number" then return nil end
-    return target.map, math.max(0, math.min(100, target.x * 100)), math.max(0, math.min(100, target.y * 100))
+    local map, x, y
+    if ok and type(target) == "table" and type(target.map) == "number"
+        and type(target.x) == "number" and type(target.y) == "number" then
+        map, x, y = target.map, target.x, target.y
+    elseif ok and type(target) == "table" and target.far then
+        -- On another continent: its zone's own map; Polestar plans the trip.
+        local okZone
+        okZone, map, x, y = pcall(ns.Spots.ZonePoint, spot)
+        if not (okZone and map) then return nil end
+    else
+        return nil
+    end
+    return map, math.max(0, math.min(100, x * 100)), math.max(0, math.min(100, y * 100))
 end
 
 --- The goals in the tab: the one followed first, then the rest as the
@@ -150,7 +196,7 @@ function PolestarGoals.Steps()
         local spot = PolestarGoals.PickFor(item)
         local goals = {}
         local map, x, y
-        if spot then map, x, y = Point(spot) end
+        if spot then map, x, y = PolestarGoals.Point(spot) end
         if map then
             goals[#goals + 1] = { t = "goto", map = map, x = x, y = y, text = spot.name or item,
                 location = PolestarGoals.Place(KIND, PolestarGoals.stamp, item) }
@@ -193,32 +239,6 @@ function PolestarGoals.Build()
     return { title = L["Goals"], steps = steps }
 end
 
-local function Plan(polestar)
-    if PolestarGoals.planned then return end
-    local ok = pcall(polestar.Lookup.RegisterPlanner, KIND, function()
-        return PolestarGoals.Build()
-    end)
-    PolestarGoals.planned = ok or nil
-end
-
-local function IsOpen(polestar)
-    local ok, ids = pcall(function() return polestar.Engine.TabIds() end)
-    if not (ok and type(ids) == "table") then return nil end
-    return ids[GUIDE] ~= nil and ids[GUIDE] ~= false
-end
-
-local function CloseTab(polestar)
-    pcall(function()
-        local engine = polestar.Engine
-        for index, tab in ipairs(engine.GetTabs()) do
-            if tab.guideId == GUIDE then
-                engine.CloseTab(index, true)
-                return
-            end
-        end
-    end)
-end
-
 --- Is `state` a goal list Polestar should show here? A goal followed, not
 --- a grinding camp or a pinned place, with Polestar picked.
 function PolestarGoals.Fits(state)
@@ -228,7 +248,7 @@ function PolestarGoals.Fits(state)
     local Arrow = ns.Arrow
     if Arrow.grind or Arrow.pinned or Arrow.pinnedZone then return false end
     if not PolestarGoals.Picked() then return false end
-    if PolestarGoals.refusedAt and Now() - PolestarGoals.refusedAt < PolestarGoals.RETRY then return false end
+    if PolestarGoals.refusedAt and Tab.Now() - PolestarGoals.refusedAt < PolestarGoals.RETRY then return false end
     return true
 end
 
@@ -239,12 +259,12 @@ function PolestarGoals:Take(state)
         self:Clear()
         return false
     end
-    local polestar = Polestar()
+    local polestar = Tab.Polestar()
     if not polestar then return false end
-    Plan(polestar)
+    Tab.Plan(polestar)
 
     -- The player closed the tab: the goal arrow is put away.
-    if self.open and IsOpen(polestar) == false then
+    if self.open and Tab.IsOpen(polestar) == false then
         self.open, self.key, self.lead = nil, nil, nil
         ns.Arrow:SetOn(false)
         return true
@@ -262,7 +282,7 @@ function PolestarGoals:Take(state)
     end
 
     -- A new goal followed (a card clicked): open the tab again on it.
-    if self.open then CloseTab(polestar) end
+    if self.open then Tab.Close(polestar) end
     self.open = nil
     if #PolestarGoals.Steps() == 0 then return false end
     PolestarGoals.stamp = PolestarGoals.NewStamp()
@@ -272,7 +292,7 @@ function PolestarGoals:Take(state)
         if ns.Polestar then ns.Polestar:Clear() end
         return true
     end
-    PolestarGoals.refusedAt = Now()
+    PolestarGoals.refusedAt = Tab.Now()
     if ns.Debug then ns.Debug("Polestar would not open the Goals tab:", tostring(opened)) end
     return false
 end
@@ -281,6 +301,6 @@ end
 function PolestarGoals:Clear()
     if not self.open then return end
     self.open, self.key, self.lead = nil, nil, nil
-    local polestar = Polestar()
-    if polestar then CloseTab(polestar) end
+    local polestar = Tab.Polestar()
+    if polestar then Tab.Close(polestar) end
 end

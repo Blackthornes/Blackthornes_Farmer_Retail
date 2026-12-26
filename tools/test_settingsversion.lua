@@ -8,7 +8,8 @@
 --   1. In the glass look Settings ends short of the version, in every
 --      language, at the narrowest window and a wide one.
 --   2. After the window grows, and in the one window, it still does; there
---      the version moves down with the tabs, and back with them after.
+--      the window stops short of the area's foot and the tabs and version
+--      sit under it, inside the one window, and go back with it after.
 --   3. Settings sits at the right end of the tabs from the first look, not
 --      only once the window has changed width.
 --   4. In the house look nothing moves: the version is inside the window
@@ -97,12 +98,9 @@ end
 
 -- 2. The one window.
 do
-    _G.BlackthornesWindow = nil
     local ns = Load(true, nil, 724)
     local UI, Tabs, SW = ns.UI, ns.FarmerTabs, ns.SharedWindow
-    for _, module in ipairs(ns.moduleOrder) do
-        if module.OnEnable then module:OnEnable() end
-    end
+    env.Enable(ns)
     UI:JoinSharedMinimap()
     SW.SetOn(true)
     UI:Show()
@@ -113,16 +111,29 @@ do
     Tabs:LayIn(UI)
     check("one window: Settings ends short of the version", Gap(ns, 1200) >= 8, Gap(ns, 1200))
     check("one window: Settings at the right end", Gap(ns, 1200) <= 30, Gap(ns, 1200))
+    -- In the glass look the tabs sit inside the window's glass, which
+    -- reaches below it over them. Hung below the area, the tabs and their
+    -- glass fell out past the one window's foot (a report, 2026-12-20), so
+    -- the window stops that far short of the area's foot and the tabs and
+    -- the version sit under it, inside the area.
+    local hang = tonumber(rawget(UI.frame, "glassTabsInside")) or 0
+    check("one window: the window's glass reaches over its tabs", hang > 0, hang)
+    -- The fake frames keep the last point set: the foot is set last.
+    local foot = rawget(UI.frame, "_point")
+    foot = foot and foot[1] == "BOTTOMRIGHT" and foot or nil
+    check("one window: the window stops short of the area's foot by the tabs", foot
+        and foot[2] == area and foot[3] == "BOTTOMRIGHT" and foot[5] == hang,
+        foot and ("%s %s %s"):format(tostring(foot[2] == area), tostring(foot[3]), tostring(foot[5])) or "no foot")
     local strip, version = rawget(UI.tabStrip, "_point"), rawget(UI.versionLabel, "_point")
-    check("one window: the version moves down with the tabs", version[2] == area and strip[2] == area
-        and version[5] == strip[5] - 1, ("%s / %s"):format(tostring(version[5]), tostring(strip[5])))
+    check("one window: the tabs hang under the window, inside the area", strip[2] == UI.frame
+        and strip[3] == "BOTTOMLEFT" and strip[5] == 0, ("%s %s"):format(tostring(strip[3]), tostring(strip[5])))
+    check("one window: the version shares the tabs' row", version[2] == UI.frame
+        and version[3] == "BOTTOMRIGHT" and version[5] == -1, tostring(version[5]))
     Tabs:LayOut(UI)
     version = rawget(UI.versionLabel, "_point")
     check("its own place again: the version back under the window", version[2] == UI.frame
         and version[3] == "BOTTOMRIGHT" and version[5] == -1)
 end
-
-UIParent._width = nil
 
 -- 4. The house look: as before.
 do

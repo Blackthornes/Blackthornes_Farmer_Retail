@@ -35,7 +35,10 @@ ever touch the Forever addon. So:
   from Forever on purpose and whether a sync keeps Retail's lines or blends
   Forever's change in. Every Retail-only PR adds or updates its entry
   there. Last
-  caught up to Forever's `19ffd08` (2026-12-19, Forever 1.60.2); kept
+  caught up to Forever's `ccc17e2` (2026-12-26, Forever 1.64.2); kept
+  out that time: the same three look changes as before (section 21) and
+  Forever's code cleanup of those files. Before it `19ffd08` (2026-12-19,
+  Forever 1.60.2); kept
   out that time: Glass as the default look (Retail stays Gold Frame,
   `ns.GLASS_ONLY_WITH_UI`), the new heat map, the World Drops colour pick
   and the footlocker data. Before it `c030826` (Forever 1.56.1) left
@@ -159,7 +162,7 @@ one you need.
 Before every PR, follow `.claude/skills/verify/SKILL.md`: a bug fix starts
 with a test that fails the way the game failed; act the steps out in the
 fake game; run `python tools/check_house_rules.py` (player words, labels, dots,
-dark glass, colors, Settings switches, muted sounds and German lines, on
+dark glass, colors, Settings switches, muted sounds and translations, on
 lines this change adds) and `python tools/checklist_for_change.py`
 (the items in `Docs/change-checklist.md` this change touches). A fresh reviewer then reads the diff
 (step 5). Every PR body ends with `Checked:`, `Not checked:` and
@@ -190,8 +193,8 @@ in `Docs/claude-notes.md`; read it before touching character keys.
 
 Every word a player reads is plain, warm and human, at a sixth grade
 reading level: short sentences, everyday words, what the player sees or
-does. No hype, no filler, no em-dashes, no questions to the reader. deDE
-changes with the English, in the "du" voice. Farmer's play cheers keep
+does. No hype, no filler, no em-dashes, no questions to the reader. All
+six languages change together, deDE in the "du" voice. Farmer's play cheers keep
 their "!", and `About.NOTE` is the owner's own wording. Full wording under
 "Standing rules in full" in `Docs/claude-notes.md`.
 A hover says only what the player needs: no second sentence that
@@ -238,7 +241,8 @@ before work that leans on it.
   house frame names a window in plain gold words inside its top left
   corner, never on a pointed plate over the top edge.
 - **Check that it's clear to post.** Nothing is published or
-  uploaded without the owner's go-ahead. He tags releases himself.
+  uploaded without the owner's go-ahead. Merging a release PR tags and
+  uploads it, so it waits for his word.
 - **Keep his data safe.** Never commit saved variables, tokens or anything
   from his machine (`tools/check_private_files.py` refuses them). Never ask
   him to paste a key. The repos are public, so anything committed is seen
@@ -372,6 +376,22 @@ These hold for every job in every addon, so a brief need not repeat them
   Español, Русский and 简体中文.
 - **Big features start switched off.** Never change a player's settings,
   overwrite saved data, rename a saved variable or delete an item.
+- **Test once, then all once** (the owner, 2026-12-21): run the tests for
+  what you changed once, then the full suite once at the end. After a
+  failure, run only what failed until it is fixed. Check hard bugs and risky
+  changes as much as they need. The fresh review above stays.
+- **Do what was asked** (the owner, 2026-12-21). List other ideas at the end
+  instead of building them.
+- **Effort** (the owner, 2026-12-21, on trial): small fixes start at Medium;
+  go higher if that falls short. Visual work stays at High or better, and
+  all Blackthornes UI work, small fixes too, at Extra High.
+- **A marked-up screenshot** (the owner, 2026-12-21): whatever is not marked
+  stays as it was.
+- **Speed work** (the owner, 2026-12-21): measure first and fix the biggest
+  cause. Keep the change only if it is clearly faster and all tests pass.
+  Show the times before and after.
+- **The art review panel has no limit on rounds** (the owner, 2026-12-23).
+  While it still finds things to improve, fix them and have it look again.
 - **Commit and push each step,** so a new session can pick up from the
   branch.
 
@@ -396,7 +416,7 @@ Reading a huge file whole runs the session out of room.
 - The old map of big files and their sizes is under "Big files map" in
   `Docs/claude-notes.md`.
 
-The same file lives in several addons: `Logic/Polestar.lua` (the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets), `UI/GlassLook.lua` (see "The glass look with Blackthornes UI (2026-12-10)"). Where one has a FILE_VERSION, read it in the file itself; the number
+The same file lives in several addons: `Logic/Polestar.lua` (the Blackthornes tab in Polestar; see "The Polestar tab (2026-12-05)" in Docs/claude-notes.md), `UI/SharedWindow.lua`, `UI/OneSettings.lua` (see "One Settings window (2026-12-04)"), `UI/WhatsNew.lua`, `Logic/Travel.lua`, `UI/TooltipBlock.lua` (not Pets), `UI/GlassLook.lua` (see "The glass look with Blackthornes UI (2026-12-10)" and "Glass as the default look (2026-12-17)"). Where one has a FILE_VERSION, read it in the file itself; the number
 changes too often to keep here.
 A fix to one belongs in all.
 

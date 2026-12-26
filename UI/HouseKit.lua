@@ -12,6 +12,9 @@
 --     button when there is a next step ("Clear Search", "Show All").
 --   * Panel gems: the gold fold gem and red close gem for panels that stay
 --     up while you play (Farmer's Kills & Loot, Equipment's Upgrade Hunts).
+--   * Gem marks (2026-12-21): the bar, ring and padlock drawn on the small
+--     round gems, one file a mark (tools/make_gem_marks.py), and the
+--     See-Through button's ring and gold half.
 --
 -- The same file in all five addons (a fix to it belongs in all five). It
 -- reads only the shared parts of each addon's Theme (Fill, Border,
@@ -25,16 +28,7 @@ ns.HouseKit = HouseKit
 
 local EMBLEM = ([[Interface\AddOns\%s\Media\Frame\Emblem.tga]]):format(ADDON)
 
-local function Theme() return ns.Theme end
-
-local function Color(key, alpha)
-    local theme = Theme()
-    if theme and theme.Unpack then
-        local ok, r, g, b, a = pcall(theme.Unpack, key, alpha)
-        if ok and r then return r, g, b, a or alpha or 1 end
-    end
-    return 0.8, 0.65, 0.3, alpha or 1
-end
+local function Color(key, alpha) return ns.Theme.Unpack(key, alpha) end
 
 local function Fill(frame, key, alpha, layer)
     local tex = frame:CreateTexture(nil, layer or "BACKGROUND")
@@ -43,13 +37,7 @@ local function Fill(frame, key, alpha, layer)
     return tex
 end
 
-local function Label(parent, size, key, justify)
-    local theme = Theme()
-    if theme and theme.CreateLabel then return theme.CreateLabel(parent, size, key, justify) end
-    local label = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    if justify and label.SetJustifyH then label:SetJustifyH(justify) end
-    return label
-end
+local function Label(parent, size, key, justify) return ns.Theme.CreateLabel(parent, size, key, justify) end
 
 -- How wide `text` is in `label`'s font, measured, never guessed by eye.
 local function Measure(label, text)
@@ -114,15 +102,13 @@ function HouseKit.CreateViewTabs(parent, tabs, onSelect, opts)
         strip.used = math.max(0, x - HouseKit.TAB_GAP)
         if not opts.width then strip:SetWidth(math.max(strip.used, 1)) end
     end
-    strip.Layout = Layout
 
     for _, spec in ipairs(tabs) do
         local tab = CreateFrame("Button", nil, strip)
         tab:SetHeight(opts.height or HouseKit.TAB_HEIGHT)
         tab.key = spec.key
         tab.fill = Fill(tab, "metal", 0.55)
-        local theme = Theme()
-        if theme and theme.Border then pcall(theme.Border, tab, "metal", 0.8) end
+        ns.Theme.Border(tab, "metal", 0.8)
         tab.top = tab:CreateTexture(nil, "ARTWORK")
         tab.top:SetPoint("TOPLEFT")
         tab.top:SetPoint("TOPRIGHT")
@@ -159,11 +145,6 @@ function HouseKit.CreateViewTabs(parent, tabs, onSelect, opts)
         tab.wide = math.ceil(Measure(tab.label, text) + HouseKit.TAB_PAD * 2)
         Layout()
     end
-    function strip:Keys()
-        local keys = {}
-        for _, tab in ipairs(self.tabs) do keys[#keys + 1] = tab.key end
-        return keys
-    end
 
     Layout()
     if opts.selected then strip:Select(opts.selected, true) end
@@ -187,8 +168,7 @@ function HouseKit.CreateChip(parent, text, onClick, opts)
     local chip = CreateFrame("Button", nil, parent)
     chip:SetHeight(opts.height or 18)
     chip.fill = Fill(chip, "glass")
-    local theme = Theme()
-    if theme and theme.Border then pcall(theme.Border, chip, "metal", 0.7) end
+    ns.Theme.Border(chip, "metal", 0.7)
     chip.under = chip:CreateTexture(nil, "ARTWORK")
     chip.under:SetPoint("BOTTOMLEFT", 3, 1)
     chip.under:SetPoint("BOTTOMRIGHT", -3, 1)
@@ -295,6 +275,266 @@ local function Text(key)
     return L and L[key] or key
 end
 
+--------------------------------------------------------------------------------
+-- Gem marks
+--------------------------------------------------------------------------------
+
+-- Each mark is white and spans the whole gem, drawn on a grid of 24
+-- squares with one stroke the close X's weight and round ends, so the game
+-- lays it over the gem and tints it: the gem's own ink in the house look,
+-- the close X's white in the glass look.
+
+--- Does the client have this file of Media/Frame? Asked once a file; a
+--- client that cannot say is taken at its word. A file added since the game
+--- started is missing until a full restart, and the caller then draws the
+--- mark it drew before.
+local known = {}
+local tester
+function HouseKit.HasArt(name)
+    if known[name] ~= nil then return known[name] end
+    local found = true
+    pcall(function()
+        tester = tester or CreateFrame("Frame")
+        local texture = tester:CreateTexture()
+        if texture:SetTexture(MEDIA .. name) == false then found = false return end
+        if type(texture.GetTextureFileID) == "function" then
+            local id = texture:GetTextureFileID()
+            if id == nil or id == 0 then found = false end
+        end
+        texture:SetTexture(nil)
+    end)
+    known[name] = found
+    return found
+end
+
+--- Mark `button` with Media/Frame/<name> over its whole face, in r, g, b.
+--- nil when the client lacks the file.
+function HouseKit.Mark(button, name, r, g, b)
+    if not HouseKit.HasArt(name) then return nil end
+    local mark = button:CreateTexture(nil, "OVERLAY", nil, 2)
+    pcall(mark.SetTexture, mark, MEDIA .. name)
+    mark:SetAllPoints(button)
+    if mark.SetVertexColor then pcall(mark.SetVertexColor, mark, r, g, b, 1) end
+    return mark
+end
+
+--- Stand a mark on its end: the fold bar turned into the plus's upright.
+function HouseKit.Upright(mark)
+    if mark then mark:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0) end
+    return mark
+end
+
+-- The dark ink of the gold gems' marks.
+local GEM_INK = { 0.12, 0.08, 0.03 }
+
+--- The See-Through button (Farmer's panels, Tradeskills' Goblin Gold, the
+--- Pets shard bar): a dark disc `size` across with a gold `half`. With the
+--- ring's art the ring goes over the disc in the close X's white and the
+--- half sits inside it, shown only while on (HouseKit.PaintSee). Without
+--- it the button keeps its old half, always shown.
+---
+--- opts.gem (a button that sits beside the gold lock and fold gems: Farmer's
+--- panels, Goblin Gold) makes it a gold gem like them in the house look,
+--- its ring and half in their dark ink, and lit under the mouse by
+--- `round.Light` as theirs are. The glass look draws its own gem and
+--- quiets these (Glass.RestyleRound), so they are not made while it is on.
+function HouseKit.SeeMark(round, size, opts)
+    local gem = type(opts) == "table" and opts.gem and not HouseKit.GlassOn()
+        and HouseKit.HasArt("FoldGem") and HouseKit.HasArt("MarkRing")
+    local r, g, b = Color("text")
+    if gem then r, g, b = GEM_INK[1], GEM_INK[2], GEM_INK[3] end
+    local ring = HouseKit.Mark(round, "MarkRing", r, g, b)
+    if not ring then return nil end
+    round.seeRing = ring
+    local half = rawget(round, "half")
+    if half then
+        half:ClearAllPoints()
+        half:SetPoint("RIGHT", round, "CENTER", 0, 0)
+        half:SetSize(size * 4.4 / 24, size * 8.8 / 24)
+    end
+    if gem then
+        local glow = round:CreateTexture(nil, "BACKGROUND")
+        pcall(glow.SetTexture, glow, MEDIA .. "Glow")
+        glow:SetPoint("CENTER")
+        glow:SetSize(size * 2.2, size * 2.2)
+        if glow.SetVertexColor then pcall(glow.SetVertexColor, glow, Color("accent")) end
+        if glow.SetBlendMode then pcall(glow.SetBlendMode, glow, "ADD") end
+        local face = round:CreateTexture(nil, "ARTWORK", nil, 3)
+        pcall(face.SetTexture, face, MEDIA .. "FoldGem")
+        face:SetAllPoints(round)
+        local lit = round:CreateTexture(nil, "ARTWORK", nil, 4)
+        pcall(lit.SetTexture, lit, MEDIA .. "FoldGem")
+        lit:SetAllPoints(round)
+        if lit.SetBlendMode then pcall(lit.SetBlendMode, lit, "ADD") end
+        -- The half in the ring's own ink reaches under the ring, or a light
+        -- line shows between the two.
+        if half then
+            pcall(half.SetDrawLayer, half, "ARTWORK", 5)
+            half:SetSize(size * 5 / 24, size * 10 / 24)
+        end
+        -- The dark disc stays, unseen under the gem.
+        for _, key in ipairs({ "back", "face" }) do
+            local part = rawget(round, key)
+            if part and part.SetAlpha then part:SetAlpha(0) end
+        end
+        round.seeGem = { glow = glow, face = face, lit = lit }
+        function round.Light(p)
+            if rawget(round, "glassGem") then return end
+            glow:SetAlpha(0.25 + 0.55 * p)
+            lit:SetAlpha(0.45 * p)
+        end
+        round.Light(0)
+    end
+    return ring
+end
+
+--- Is the glass look on? Asked of UI/GlassLook.lua, which loads after this
+--- file; false before it has decided or without it.
+function HouseKit.GlassOn()
+    local glass = ns.GlassLook
+    if type(glass) ~= "table" or type(glass.On) ~= "function" then return false end
+    local ok, on = pcall(glass.On)
+    return ok and on == true
+end
+
+--- Light a See-Through button under the mouse: the gold gem's own light,
+--- or the dark disc's rim in gold.
+function HouseKit.LightSee(round, on)
+    if type(round) ~= "table" then return end
+    local light = rawget(round, "Light")
+    if rawget(round, "seeGem") and type(light) == "function" then
+        light(on and 1 or 0)
+        return
+    end
+    local back = rawget(round, "back")
+    if back and back.SetVertexColor then back:SetVertexColor(Color(on and "accent" or "border")) end
+end
+
+--- Paint a See-Through button: an empty ring while off, its left half
+--- filled in gold while on (on the gold gem, in its dark ink). The old
+--- half brightens instead.
+function HouseKit.PaintSee(round, on)
+    local half = type(round) == "table" and rawget(round, "half")
+    if not half then return end
+    if rawget(round, "seeRing") then
+        half:SetShown(on and true or false)
+        if rawget(round, "seeGem") and not rawget(round, "glassGem") then
+            half:SetVertexColor(GEM_INK[1], GEM_INK[2], GEM_INK[3], 1)
+        else
+            half:SetVertexColor(Color("accent"))
+        end
+        half:SetAlpha(1)
+    else
+        half:SetVertexColor(Color(on and "accentHi" or "accent"))
+        half:SetAlpha(on and 1 or 0.75)
+    end
+end
+
+--------------------------------------------------------------------------------
+-- Small marks: open and shut, more and less, take away, search, better gear
+--------------------------------------------------------------------------------
+
+-- One size for the marks that stand where a letter did: the fold bar is 8
+-- across in a box of 14.
+HouseKit.SMALL_MARK = 14
+
+local function SmallMark(parent, name, at)
+    local mark = parent:CreateTexture(nil, "OVERLAY", nil, 2)
+    pcall(mark.SetTexture, mark, MEDIA .. name)
+    mark:SetSize(HouseKit.SMALL_MARK, HouseKit.SMALL_MARK)
+    mark:SetPoint("CENTER", at, "CENTER", 0, 0)
+    return mark
+end
+
+--- Open and shut, for a heading or row that folds: the bar, and the bar
+--- stood on its end across it while folded. A frame that takes no clicks;
+--- show, hide and place it like any other. mark:SetFolded(folded) draws the
+--- state, mark:SetColor(key) the color (gold to start). nil when the client
+--- lacks the art, and the caller keeps the mark it had.
+function HouseKit.FoldMark(parent, colorKey)
+    if not HouseKit.HasArt("MarkFold") then return nil end
+    local mark = CreateFrame("Frame", nil, parent)
+    mark:SetSize(HouseKit.SMALL_MARK, HouseKit.SMALL_MARK)
+    mark.bar = SmallMark(mark, "MarkFold", mark)
+    mark.stem = HouseKit.Upright(SmallMark(mark, "MarkFold", mark))
+    mark.stem:Hide()
+    mark.SetFolded = function(self, folded) self.stem:SetShown(folded and true or false) end
+    mark.SetColor = function(self, key)
+        self.bar:SetVertexColor(Color(key))
+        self.stem:SetVertexColor(Color(key))
+    end
+    mark:SetColor(colorKey or "accent")
+    return mark
+end
+
+-- The letters a small button used to type, and the pieces each is drawn from.
+local SIGNS = {
+    ["+"] = { bar = true, stem = true }, ["-"] = { bar = true },
+    ["x"] = { cross = true }, ["X"] = { cross = true },
+}
+
+--- Draw a "+", "-" or "x" that `label` (on `parent`) says in our own marks,
+--- in the label's place and color. The label stays: it still holds the spot
+--- and takes the color, and any other word it is given shows as before.
+function HouseKit.Sign(parent, label, text)
+    if not SIGNS[text] or type(label) ~= "table" or rawget(label, "signs") then return end
+    if not (HouseKit.HasArt("MarkFold") and HouseKit.HasArt("MarkClose")) then return end
+    local signs, tint = {}, { 1, 1, 1, 1 }
+    label.signs = signs
+    local setText, getText, setColor = label.SetText, label.GetText, label.SetTextColor
+    local said
+
+    label.SetText = function(self, value, ...)
+        local want = SIGNS[value] or {}
+        said = SIGNS[value] and value or nil
+        for _, part in ipairs({ "bar", "stem", "cross" }) do
+            if want[part] and not signs[part] then
+                signs[part] = SmallMark(parent, part == "cross" and "MarkClose" or "MarkFold", self)
+                if part == "stem" then HouseKit.Upright(signs[part]) end
+                signs[part]:SetVertexColor(tint[1], tint[2], tint[3], tint[4])
+            end
+            if signs[part] then signs[part]:SetShown(want[part] and true or false) end
+        end
+        -- A space, not nothing: an empty label has no size to stand a mark on.
+        return setText(self, SIGNS[value] and " " or value, ...)
+    end
+    -- Read back, it still says the sign it was given.
+    label.GetText = function(self) return said or getText(self) end
+    label.SetTextColor = function(self, r, g, b, a)
+        tint[1], tint[2], tint[3], tint[4] = r, g, b, a or 1
+        for _, mark in pairs(signs) do mark:SetVertexColor(r, g, b, a or 1) end
+        return setColor(self, r, g, b, a)
+    end
+
+    if type(label.GetTextColor) == "function" then
+        local ok, r, g, b, a = pcall(label.GetTextColor, label)
+        if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            tint[1], tint[2], tint[3], tint[4] = r, g, b, type(a) == "number" and a or 1
+        end
+    end
+    label:SetText(text)
+end
+
+--- A search box's magnifying glass on `texture`; the game's on a client
+--- that lacks ours.
+function HouseKit.SearchArt(texture)
+    if HouseKit.HasArt("MarkSearch") then
+        texture:SetTexture(MEDIA .. "MarkSearch")
+    else
+        texture:SetTexture([[Interface\Common\UI-Searchbox-Icon]])
+    end
+end
+
+--- Better gear, on an item's icon: the gain arrow in a dark edge, tinted
+--- `colorKey`. false when the client lacks it, and the caller keeps the
+--- game's green arrow.
+function HouseKit.UpgradeBadge(texture, colorKey)
+    if not HouseKit.HasArt("UpgradeBadge") then return false end
+    texture:SetTexture(MEDIA .. "UpgradeBadge")
+    texture:SetVertexColor(Color(colorKey))
+    return true
+end
+
 local function GemButton(parent, art, glowKey, size)
     local button = CreateFrame("Button", nil, parent)
     button:SetSize(size, size)
@@ -348,8 +588,15 @@ function HouseKit.CreatePanelGems(header, opts)
         bar:SetPoint("CENTER", 0, 0)
         return bar
     end
-    fold.across = Bar(math.floor(size * 0.55), 2)
-    fold.down = Bar(2, math.floor(size * 0.55))
+    -- The bar with round ends; folded, a plus of two.
+    local across = HouseKit.Mark(fold, "MarkFold", 0.12, 0.08, 0.03)
+    if across then
+        fold.across = across
+        fold.down = HouseKit.Upright(HouseKit.Mark(fold, "MarkFold", 0.12, 0.08, 0.03))
+    else
+        fold.across = Bar(math.floor(size * 0.55), 2)
+        fold.down = Bar(2, math.floor(size * 0.55))
+    end
     fold.down:Hide()
     gems.fold = fold
 
@@ -360,11 +607,7 @@ function HouseKit.CreatePanelGems(header, opts)
         GameTooltip:Show()
     end
     local function Hover(button, on, text)
-        if ns.Motion and type(ns.Motion.Blend) == "function" then
-            ns.Motion:Blend(button, "hover", on and 1 or 0, on and 0.12 or 0.18, button.Light)
-        else
-            button.Light(on and 1 or 0)
-        end
+        ns.Motion:Blend(button, "hover", on and 1 or 0, on and 0.12 or 0.18, button.Light)
         if on then Tip(button, text()) elseif GameTooltip then GameTooltip:Hide() end
     end
     local round = opts.round

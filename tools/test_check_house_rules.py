@@ -16,6 +16,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import check_house_rules as rules  # noqa: E402
+import check_locale  # noqa: E402
 
 
 def flags(line):
@@ -26,19 +27,16 @@ def _git(folder, *args):
     subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)
 
 
-def german_lines():
-    """A new key needs a deDE line; an old key missing one does not."""
+def translated_lines():
+    """A new key needs a line in every language; an old key missing one does not."""
     if not shutil.which("git"):
-        print("skip: no git for the German line check")
+        print("skip: no git for the translation check")
         return 0
     bad = 0
-    here = os.path.dirname(os.path.abspath(__file__))
     with tempfile.TemporaryDirectory() as root:
         os.makedirs(os.path.join(root, "tools"))
         os.makedirs(os.path.join(root, "UI"))
         os.makedirs(os.path.join(root, "Locale"))
-        for name in ("check_house_rules.py", "check_locale.py"):
-            shutil.copy(os.path.join(here, name), os.path.join(root, "tools", name))
 
         def write(path, text):
             with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
@@ -46,51 +44,54 @@ def german_lines():
 
         write("UI/Main.lua", 'a:SetText(L["Old Words"])\n')
         write("Locale/deDE.lua", 'L["Other"] = "Andere"\n')
+        write("Locale/frFR.lua", 'L["Other"] = "Autre"\n')
         _git(root, "init", "-q", "-b", "main")
         _git(root, "-c", "user.name=t", "-c", "user.email=t@t", "add", ".")
         _git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
         _git(root, "branch", "base")
-        sys.path.insert(0, os.path.join(root, "tools"))
+        real, check_locale.ROOT = check_locale.ROOT, root
         try:
-            import importlib
-            import check_locale as fresh
-            fresh = importlib.reload(fresh)
-
             def missing():
-                return [key for key, _ in fresh.new_keys_missing(root, "base")]
+                return [key for key, _, _ in check_locale.new_keys_missing(root, "base")]
 
             # An old key, missing before, written again on a new line: fine.
             write("UI/Main.lua", 'a:SetText(L["Old Words"])\nb:SetText(L["Old Words"])\n')
             if missing():
                 bad += 1
-                print("FAIL: an old key with no German line was flagged")
-            # A new key with no German line: flagged, by both tools.
+                print("FAIL: an old key with no translation was flagged")
+            # A new key with no translation: flagged, by both tools.
             write("UI/Main.lua", 'a:SetText(L["Old Words"])\nb:SetText(L.Format("New %s", x))\n')
             if missing() != ["New %s"]:
                 bad += 1
-                print("FAIL: a new key with no German line was not flagged: %r" % missing())
+                print("FAIL: a new key with no translation was not flagged: %r" % missing())
             with contextlib.redirect_stdout(io.StringIO()):
-                if fresh.main(["--new", "--base", "base"]) != 1:
+                if check_locale.main(["--new", "--base", "base"]) != 1:
                     bad += 1
                     print("FAIL: check_locale.py --new should fail on a new key")
             # Called as ns.L.Format, as some files do: flagged too.
             write("UI/Main.lua", 'a:SetText(L["Old Words"])\nb:SetText(ns.L.Format("Spot %s", x))\n')
             if missing() != ["Spot %s"]:
                 bad += 1
-                print("FAIL: a new ns.L.Format key with no German line was not flagged: %r" % missing())
+                print("FAIL: a new ns.L.Format key with no translation was not flagged: %r" % missing())
             # Marked on purpose: let through.
             write("UI/Main.lua", 'b:SetText(L["New %s"]) -- house-ok\n')
             if missing():
                 bad += 1
                 print("FAIL: a house-ok line was flagged")
-            # With its German line: fine.
+            # Only in German: still flagged, and French is named.
             write("UI/Main.lua", 'b:SetText(L.Format("New %s", x))\n')
             write("Locale/deDE.lua", 'L["New %s"] = "Neu %s"\n')
+            lacking = [files for _, _, files in check_locale.new_keys_missing(root, "base")]
+            if lacking != [["Locale/frFR.lua"]]:
+                bad += 1
+                print("FAIL: a new key with only a German line should name frFR: %r" % lacking)
+            # In every language: fine.
+            write("Locale/frFR.lua", 'L["New %s"] = "Nouveau %s"\n')
             if missing():
                 bad += 1
-                print("FAIL: a new key with a German line was flagged")
+                print("FAIL: a new key in every language was flagged")
             with contextlib.redirect_stdout(io.StringIO()):
-                if fresh.main(["--new", "--base", "base"]) != 0:
+                if check_locale.main(["--new", "--base", "base"]) != 0:
                     bad += 1
                     print("FAIL: check_locale.py --new should pass")
             # Keys in comments and in tools/ are not player words.
@@ -101,13 +102,11 @@ def german_lines():
                 print("FAIL: a key in a comment or tools/ was flagged")
             # No base to compare with: nothing checked, passes.
             with contextlib.redirect_stdout(io.StringIO()):
-                if fresh.main(["--new", "--base", "nowhere"]) != 0:
+                if check_locale.main(["--new", "--base", "nowhere"]) != 0:
                     bad += 1
                     print("FAIL: no base should pass")
         finally:
-            sys.path.remove(os.path.join(root, "tools"))
-            sys.modules.pop("check_locale", None)
-            import check_locale  # noqa: F401  the real one again
+            check_locale.ROOT = real
     return bad
 
 
@@ -217,7 +216,7 @@ def main():
         if got != want:
             bad += 1
             print("FAIL: sound %r flagged %d, wanted %d" % (line, got, want))
-    bad += german_lines()
+    bad += translated_lines()
     for path, want in [
         ("UI/Main.lua", True),
         ("Locale/deDE.lua", False),

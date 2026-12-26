@@ -15,10 +15,9 @@ added or removed line (both are regular expressions; either one matching is
 enough). `Check` is what to make sure of. `Why` is the miss behind it.
 
 ## A file shared by all five addons
-Files: ^(UI/(SharedWindow|WhatsNew|SettingsPages|SharedMinimap|About|HouseKit|TooltipShift|FoldWindow|BlizzardLook|SharedChoices|TravelMap)|Logic/(Travel|ClassTraining)|Core/SisterNote)\.lua$
+Files: ^(UI/(SharedWindow|WhatsNew|SharedMinimap|About|HouseKit|TooltipShift|FoldWindow|BlizzardLook|SharedChoices|TravelMap|GlassLook|OneSettings|TravelCard|TooltipBlock)|Logic/(Travel|ClassTraining|Polestar)|Core/SisterNote)\.lua$
 Check: Make the same change in each sister addon that has this file, and bump
-  FILE_VERSION when the file has one (then update the FILE_VERSION line in
-  every addon's CLAUDE.md).
+  FILE_VERSION when the file has one. The number lives in the file only.
 Why: Fixes landed in one addon only, and the newest copy loaded first won.
 
 ## Dragging or placing a window
@@ -68,7 +67,8 @@ Why: Mute All Sounds must quiet every sound in all five addons.
 Lines: \bC_[A-Za-z]+\.[A-Za-z]+\(|\bGet[A-Z][A-Za-z]+Info\(
 Check: Client values are read inside a pcall. Inside an instance some come
   back as secret values that raise when touched. Never assume an API exists
-  on Forever: note what the probe shows in docs/FOREVER_API_FINDINGS.md.
+  on Forever: note what the probe shows in Tradeskills'
+  docs/FOREVER_API_FINDINGS.md.
 Why: Forever is a retail engine with classic rules; several calls are
   missing or locked in dungeons.
 
@@ -82,7 +82,7 @@ Why: Hitches while crafting and a once-a-second minimap redraw (2026-10-09).
   A window that waited for a fight to end and never heard it (2026-11-20).
 
 ## A list that filters by rarity
-Lines: QualityOf|ItemQuality|EXCLUDE_FROM|IsUncommonOrBetter
+Lines: QualityOf|ItemQuality|EXCLUDE_FROM
 Check: An item's rarity can come in late. A list that leaves items out by
   rarity must ask through `Util.ItemQuality` (it asks the game) and build
   again in its `Util.OnRarity` watcher, not only take the new colour.
@@ -138,15 +138,28 @@ Why: Standing rule from the owner. Set Default put useTomTom back but left
 
 ## Sharing code (Farmer)
 Files: ^Core/(Comm|Serialize)\.lua$|^Logic/Contribute\.lua$
-Check: Core/Comm.lua and Core/Serialize.lua match Tradeskills' copies. The
-  recipient lists in Logic/Contribute.lua match Tradeskills' and Equipment's.
+Check: Core/Serialize.lua matches Tradeskills' but for its header. In
+  Core/Comm.lua the wire matches (names, sending, the queue and its pacing,
+  the chunks). Farmer's own: the prefix, the last-name lookup, the heard
+  lists and Start/Stop. Equipment has copies too (slower pacing, no
+  DecodeInSteps). A fix to a shared part belongs in all three. The recipient
+  lists in Logic/Contribute.lua match Tradeskills' and Equipment's.
 Why: The two copies drifted and shared data stopped reading.
 
 ## Drop records (Farmer)
 Files: ^Data/Data_Harvested\.lua$|^tools/Data_Harvested_corpses\.txt$
 Check: Commit Data_Harvested.lua and Data_Harvested_corpses.txt together,
   made by tools/harvest_import.py with --keep-published, from the live save only.
-Why: A release must never lose drops, and the corpse notes live beside the data.
+  A second run on the same save changes no corpse count.
+Why: A release must never lose drops or count them twice, and the corpse notes
+  live beside the data.
+
+## A harvested row (Farmer)
+Lines: pairs\((source|row|src|spot)\)|getmetatable
+Check: A row from Data_Harvested.lua holds only its chance and shares the rest
+  with its spot. Read fields by name; never walk, copy or save one with pairs,
+  and never write into its coords.
+Why: Sixty thousand rows share seven thousand spots (tools/test_harvestpack.lua).
 
 ## Goals and their owner (Farmer)
 Lines: IsOwner|goal\.owner|\.owner\s*=
@@ -179,6 +192,13 @@ Check: In a fight a plate's edges are secret and the game can refuse a
   PLAYER_REGEN_ENABLED. Hiding keeps the spot.
 Why: The quest count (1.9.2) and later the kill count (2026-11-30) went
   missing over plates that showed up mid-fight, most of all in a group.
+
+## Under a nameplate's cast bar
+Lines: castBar|CastBar
+Check: A frame put under a plate's cast bar also clears the spell's name
+  and icon, which Forever draws on their own line under the bar.
+Why: The kill count set below the plate sat on the spell name while a
+  mob cast (2026-12-21, `tools/test_killplates.lua`).
 
 ## Patterns over the client's words
 Lines: %a|%w|%l|%u
@@ -367,3 +387,49 @@ Check: In the glass look the tabs, the version and the size grip share the
   drawn on top of each other.
 Why: Farmer's Settings tab and version were drawn over each other once the
   window grew (2026-12-18, `tools/test_settingsversion.lua`).
+
+## Farmer laid into the one window
+Lines: FarmerTabs:(LayIn|Grow)|GlassHang|glassTabsInside
+Check: In the glass look the tabs and the version sit inside the one
+  window (`FarmerTabs.GlassHang`): the window stops that far short of the
+  area's foot and its tabs hang under it, never below the area.
+Why: In the glass look Farmer's tabs and their glass hung off the one
+  window's bottom, as Tradeskills' did before (2026-12-20).
+
+## A value moved off its row's line (Farmer)
+Lines: row\.(sub|below|right):SetPoint|subStop|rightWidth
+Check: Each line of a row stops short of what is drawn at its own right end.
+  When a value moves or goes away, look at every line that kept clear of it.
+Why: The Loot tab's count moved onto the icon, and the places under an
+  item's name then ran under its price (2026-12-21, `tools/test_textfit.lua`).
+
+## A box that catches a long paste
+Lines: SetMaxLetters|SetMaxBytes|"OnChar"|ImportCatch|ImportEmpty|CATCH_EVERY
+Check: A box that reads a paste through OnChar has no letter limit and is
+  emptied as the letters come in. Don't count on one way the game pastes:
+  `tools/test_importwindow.lua` acts out several.
+Why: The Take data box held 256 letters at most, so a whole paste could look
+  cut and be turned away (2026-12-23).
+
+## A number guessed once and used for hours
+Files: ^(Logic/Travel\.lua|Data/Travel\.lua|tools/make_travel\.py)$
+Check: A guessed length (a ship's loop, a respawn) is never run forward for
+  hours, since a small miss grows each time round. Take it from the client's
+  tables, or stop using it after a while. A spot that stands for a thing (a
+  sign for its ship) is checked against where the thing itself is.
+Why: A zeppelin's loop was guessed at 270 seconds for 356, so its wait was
+  wrong within the hour and sent a player the long way round (2026-12-23).
+
+## A window shown again while it fades out
+Lines: "fade"|FadeOut|FadeCheer|SetAlpha\(1\)
+Check: Showing a window stops its own "fade" first (`Motion:Stop(frame,
+  "fade")`). The end of the old fade hides the window, whatever it shows now.
+Why: A run's card and a level's banner that came up while the last one was
+  fading went away with it (2026-12-25, `tools/test_recapchoice.lua`).
+
+## A gem or button added to the Kills & Loot title bar
+Lines: gems\.\w+\s*=|openAnchor|WidthFor
+Check: Slim Bar's `WidthFor` counts it. The words on the bar end where the
+  last gem starts.
+Why: The see-through gem and the Open button came later, and the clock ran up
+  against one and under the other (2026-12-25, `tools/test_slimbar.lua`).

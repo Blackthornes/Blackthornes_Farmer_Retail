@@ -56,7 +56,6 @@ local LAUREL_KILLS = 300
 local SLAYER_KILLS = 500
 local BEAST_KILLS = 666
 local FEAR_KILLS = 750
-Tracker.CUTE_KILLS = CUTE_KILLS
 Tracker.LAUREL_KILLS = LAUREL_KILLS
 Tracker.SLAYER_KILLS = SLAYER_KILLS
 Tracker.BEAST_KILLS = BEAST_KILLS
@@ -125,7 +124,6 @@ Tracker.clock = 0
 -- Kill streak (2026-09-26): kills with no more than STREAK_GAP seconds
 -- between them. `streak` is the one running, `bestStreak` this session's best.
 local STREAK_GAP = 60
-Tracker.STREAK_GAP = STREAK_GAP
 Tracker.streak = 0
 Tracker.bestStreak = 0
 Tracker.streakAt = nil
@@ -196,10 +194,9 @@ end
 -- One line a zone
 --------------------------------------------------------------------------------
 
--- The owner asked (2026-10-16): a mob with the same name in another zone gets
--- its own line. Two mobs can share a name and little else (a level 25 Ghoul
--- in Duskwood, a level 55 one in the Plaguelands), so their drops and worth
--- are kept apart once a name has kills in two zones.
+-- Two mobs can share a name and little else (a level 25 Ghoul in Duskwood,
+-- a level 55 one in the Plaguelands), so their drops and worth are kept
+-- apart once a name has kills in two zones.
 --
 -- The tally by name stays exactly as it was: kill counts, milestones, shares
 -- and imports all keep using it. Beside it each mob keeps `zones[zone]`, a
@@ -368,7 +365,6 @@ function Tracker:SeedAllZones()
             mob.zones = Tracker.SeedZones(mob, byMob[name])
         end
     end
-    self.zonesVersion = (self.zonesVersion or 0) + 1
 end
 
 --- The zones a mob has kills in, most kills first.
@@ -413,6 +409,76 @@ function Tracker:Lines(name)
     return keys
 end
 
+-- One mob ID, one zone (2026-12-19). The zone a kill is kept under is the
+-- one the client names where you stand. On a zone line, or in a spot the
+-- client names as a zone of its own ("Dalaran" beside Old Dalaran Ruins,
+-- "Azurelode Mine" in Hillsbrad), that split one mob into two lines. So
+-- each mob keeps `npcZones[npcID] = zone` (never rename): the zone its
+-- ID's first kill was kept in, where every later kill of that ID goes.
+-- Two mobs that only share a name have two IDs, and keep a line a zone.
+-- A kill with no readable ID is kept where you stand, as before. An ID
+-- first met after kills were kept without it joins the zone with the most
+-- of those kills whose loot records hold its level (a level 33 Elemental
+-- Slave joins Alterac Mountains, a level 55 Ghoul is not a Duskwood one).
+-- An ID that truly lives in two zones keeps every kill in its first one.
+-- Lines split before this stay as they are; nothing kept is moved.
+
+-- How far a kill's level may sit outside a zone's level band and still be
+-- the same mob.
+local LEVEL_SLACK = 2
+
+--- Do your loot records of `name` in `zone` hold a mob of `level`?
+function Tracker.LevelFits(name, zone, level)
+    local Harvest = ns.Harvest
+    local records = Harvest and Harvest.records
+    if type(records) ~= "table" or not tonumber(level) then return false end
+    for _, record in pairs(records) do
+        if type(record) == "table" and record.mob == name and record.zone == zone then
+            local low, high = tonumber(record.minLevel), tonumber(record.maxLevel)
+            if low and high and level >= low - LEVEL_SLACK and level <= high + LEVEL_SLACK then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+--- Where a mob ID met for the first time joins the kills kept before it:
+--- the zone with the most kills that fits its level, or nil.
+local function KeptZoneFor(name, mob, guid)
+    local Harvest = ns.Harvest
+    local known = Harvest and Harvest.KnownUnit and Harvest:KnownUnit(guid)
+    local level = type(known) == "table" and tonumber(known.level) or nil
+    if not level and Harvest and Harvest.Corpse then
+        -- The corpse this window is open on, as the loot records read it.
+        local ok, _, corpseLevel, corpseGuid = pcall(Harvest.Corpse, Harvest)
+        if ok and corpseGuid == guid then level = tonumber(corpseLevel) end
+    end
+    if not level or type(mob.zones) ~= "table" then return nil end
+    local best, most = nil, 0
+    for where, tally in pairs(mob.zones) do
+        local kills = type(tally) == "table" and tonumber(tally.kills) or 0
+        if type(where) == "string" and kills > most and Tracker.LevelFits(name, where, level) then
+            best, most = where, kills
+        end
+    end
+    return best
+end
+
+--- The zone of `mob`'s tally a kill of `guid` goes in, `zone` being where
+--- the client says you are and `name` the mob's kept name.
+function Tracker.KillZone(mob, guid, zone, name)
+    local Harvest = ns.Harvest
+    local npcID = Harvest and Harvest.NpcID and Harvest.NpcID(guid) or nil
+    if not npcID or type(mob) ~= "table" then return zone end
+    if type(mob.npcZones) ~= "table" then mob.npcZones = {} end
+    local home = mob.npcZones[npcID]
+    if type(home) == "string" and home ~= "" then return home end
+    home = KeptZoneFor(name, mob, guid) or zone
+    if type(home) == "string" and home ~= "" then mob.npcZones[npcID] = home end
+    return home
+end
+
 --- The key of `name`'s line in `zone`: its zone's once split, else its name.
 function Tracker:KeyFor(name, zone)
     if type(name) ~= "string" then return name end
@@ -426,10 +492,18 @@ function Tracker:KeyFor(name, zone)
     return name
 end
 
---- The key of `name`'s line in the zone you are in.
-function Tracker:KeyHere(name)
+--- The key of `name`'s line in the zone you are in, or, given the live
+--- mob's `guid`, in the zone its mob ID's kills are kept in.
+function Tracker:KeyHere(name, guid)
     if not self:IsSplit(name) then return name end
-    local zone = ns.Harvest and ns.Harvest:Where()
+    local Harvest = ns.Harvest
+    local npcID = guid and Harvest and Harvest.NpcID(guid)
+    local homes = npcID and self:Store()[name].npcZones
+    local home = type(homes) == "table" and homes[npcID] or nil
+    if type(home) == "string" and self:KeyFor(name, home) ~= name then
+        return Tracker.ZoneKey(name, home)
+    end
+    local zone = Harvest and Harvest:Where()
     return self:KeyFor(name, zone)
 end
 
@@ -649,8 +723,9 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
         if place then
             mob.places[place] = (tonumber(mob.places[place]) or 0) + 1
 
-            -- And in its zone's tally, which takes the corpse's drops below.
-            local zone = Tracker.PlaceZone(place)
+            -- And in its zone's tally, which takes the corpse's drops below:
+            -- the zone its mob ID is kept in, near a zone line too.
+            local zone = Tracker.KillZone(mob, guid, Tracker.PlaceZone(place), mobName)
             local tally = mob.zones[zone]
             if type(tally) ~= "table" then
                 tally = NewZoneTally()
@@ -749,14 +824,20 @@ function Tracker:Record(mobName, guid, items, quantities, copper, place, haul, s
     -- on its line played it, 2026-11-17).
     local line = self:Tally(key)
     local lineKills = type(line) == "table" and tonumber(line.kills) or mob.kills
+    -- The same kill can be a bigger one for the whole name, its 100th say:
+    -- then that show plays, and the rates get only their chat line.
+    local bigger = newKill and mob.kills ~= MIN_KILLS and Tracker.HasFanfare(mob.kills, mobName)
     if newKill and lineKills == MIN_KILLS then
-        self:Celebrate(key)
-    elseif newKill and mob.kills == CHAMPION_KILLS then
-        self:Champion(mobName)
-    elseif newKill and mob.kills == BANE_KILLS then
-        self:Bane(mobName)
-    elseif newKill and Tracker.IsMilestone(mob.kills, mobName) then
-        self:Milestone(mobName, mob.kills)
+        self:Celebrate(key, bigger)
+    end
+    if bigger then
+        if mob.kills == CHAMPION_KILLS then
+            self:Champion(mobName)
+        elseif mob.kills == BANE_KILLS then
+            self:Bane(mobName)
+        else
+            self:Milestone(mobName, mob.kills)
+        end
     end
 
     -- A kill that moves the mob up your top 15 gets a pop-up, a second
@@ -834,9 +915,8 @@ end
 -- Party loot
 --
 -- In a party or raid the loot window shows what dropped, not what you got:
--- an item someone else rolled for or looted first was counted as yours (a
--- player's report, 2026-11-13). So while grouped the session's loot and
--- Stats' gold count only what the game's own chat line says you received
+-- someone else may roll for an item or loot it first. So while grouped the
+-- session's loot and Stats' gold count only what the game's own chat line says you received
 -- ("You receive loot: [Item]x2."), matched to an item a loot window showed.
 -- Drop rates and kill tallies still read the window, and solo play is as
 -- it was.
@@ -846,9 +926,12 @@ end
 --- can take a while), and how long a chat line waits for its window.
 Tracker.PEND_FOR = 300
 Tracker.LINE_WAIT = 3
+Tracker.NOT_KILL_OPEN = 60
 
 Tracker.pending = {}
 Tracker.lines = {}
+-- [name] = { count, at }: lines due from a window that was no kill's.
+Tracker.notKill = {}
 
 --- In a party or raid? Only a plain true says so.
 function Tracker.InGroup()
@@ -933,6 +1016,57 @@ function Tracker:GiveYou(name, mobName, count)
     end
 end
 
+--- Grouped, the open window is a vein's, a herb's, a catch's or a clam's:
+--- the game's lines for its items are due, and they are no kill's. Gathering
+--- and fishing count that window themselves. Without this a vein's line
+--- also counted for a kill that had shown the same ore in the last few
+--- minutes, and a kill's window just after took the vein's held line as
+--- its own: one vein of 2 ore showed 4.
+function Tracker:NotAKill()
+    if not Tracker.InGroup() then return end
+    local items, quantities = self:LootedItems(true)
+    local now = Now()
+    for _, name in ipairs(items) do
+        local count = tonumber(quantities[name]) or 1
+        -- A line that came before its window is this window's.
+        for i = #self.lines, 1, -1 do
+            local line = self.lines[i]
+            if count > 0 and line.name == name and now - line.at <= Tracker.LINE_WAIT then
+                count = count - line.count
+                table.remove(self.lines, i)
+            end
+        end
+        if count > 0 then
+            local other = self.notKill[name]
+            if other and other.open then
+                -- The same window read again: its count, not twice.
+                other.count = count
+            elseif other and Tracker.NotKillDue(other, now) then
+                other.count, other.open, other.at = other.count + count, true, now
+            else
+                self.notKill[name] = { count = count, open = true, at = now }
+            end
+        end
+    end
+end
+
+--- The window closed: its lines may still come for LINE_WAIT more.
+function Tracker:NotAKillClosed()
+    local now = Now()
+    for _, other in pairs(self.notKill) do
+        if other.open then other.open, other.at = nil, now end
+    end
+end
+
+--- Is a set-aside line still due? While its window is open (a player who
+--- loots by hand can leave it up a while, held to NOT_KILL_OPEN in case
+--- the close never comes), and LINE_WAIT after it closed.
+function Tracker.NotKillDue(other, now)
+    local at = tonumber(other.at) or 0
+    if other.open then return now - at <= Tracker.NOT_KILL_OPEN end
+    return now - at <= Tracker.LINE_WAIT
+end
+
 --- A loot window showed `name` while grouped: it counts once a chat line
 --- says it is yours. A line that came first is taken now.
 function Tracker:Pend(name, mobName, corpse)
@@ -958,6 +1092,14 @@ function Tracker:OnLootChat(message)
     local name, count = Tracker.ParseLootLine(message)
     if not name then return false end
     local now = Now()
+    -- A vein's, a catch's or a clam's own line: already counted where it
+    -- belongs, and never a kill's.
+    local other = self.notKill[name]
+    if other and Tracker.NotKillDue(other, now) then
+        other.count = other.count - count
+        if other.count <= 0 then self.notKill[name] = nil end
+        return false
+    end
     local waiting = self.pending[name]
     if waiting and now - (tonumber(waiting.at) or 0) <= Tracker.PEND_FOR then
         self:GiveYou(name, waiting.mob, count)
@@ -1291,6 +1433,14 @@ end
 -- [line key] = { summary and what it was worked out from }. In memory only.
 Tracker.summaryKept = {}
 
+--- What every line's summary hangs on beside its own tally: the hide list
+--- with Hide Skinning, and the items' looks and icons.
+local function SummaryStamp()
+    local DB = ns.DB
+    return (DB and DB.hiddenVersion or 0) .. (ns.db and ns.db.hideSkinning == false and "s" or ""),
+        Tracker.looksVersion or 0, Tracker.iconsVersion or 0
+end
+
 --- One line's summary, kept until its tally changes or something every line
 --- reads does: the hide list (with Hide Skinning), or an item's look (its ID
 --- decides what a random suffix counts as, its icon which suffix stands in).
@@ -1329,8 +1479,7 @@ end
 function Tracker:SessionMobs()
     local mobs = {}
     local DB = ns.DB
-    local hidden = (DB and DB.hiddenVersion or 0) .. (ns.db and ns.db.hideSkinning == false and "s" or "")
-    local looks, icons = self.looksVersion or 0, self.iconsVersion or 0
+    local hidden, looks, icons = SummaryStamp()
 
     for name in pairs(self.session) do
         -- A mob on the hide list is not on the panel (DB:IsHiddenSource).
@@ -1366,24 +1515,10 @@ end
 --- it is left out: skinning hidden, or on the hide list (DB:HidesItem).
 --- The session's counts keep it either way.
 function Tracker.Counts(name)
+    local Value = ns.Value
+    if Value and Value.Hides then return not Value:Hides(name) end
     local DB = ns.DB
     return not (DB and DB.HidesItem and DB:HidesItem(name))
-end
-
---- This session's loot, most first: { name, count }.
-function Tracker:SessionLoot()
-    local loot = {}
-
-    for name, count in pairs(self.sessionLoot) do
-        if Tracker.Counts(name) then loot[#loot + 1] = { name = name, count = count } end
-    end
-
-    table.sort(loot, function(a, b)
-        if a.count ~= b.count then return a.count > b.count end
-        return a.name < b.name
-    end)
-
-    return loot
 end
 
 --- This session's kills, all mobs together.
@@ -1447,6 +1582,7 @@ function Tracker:Reset()
     self.sessionPocketFrom = {}
     self.pending = {}
     self.lines = {}
+    self.notKill = {}
     self.sessionCopper = 0
     self.recent = {}
     self.current = nil
@@ -1461,11 +1597,7 @@ function Tracker:Reset()
 end
 
 --- The game's clock, in seconds. Nil where there is none (the tests).
-local function Now()
-    if type(GetTime) ~= "function" then return nil end
-    local ok, now = pcall(GetTime)
-    return ok and type(now) == "number" and now or nil
-end
+local Now = ns.Util.Now
 
 --- A new kill: the streak goes on if the last kill was recent, else starts
 --- again at one.
@@ -1500,12 +1632,6 @@ end
 --------------------------------------------------------------------------------
 -- Reading the loot window
 --------------------------------------------------------------------------------
-
---- The corpse's guid, if the client will say. Read, not compared, like every
---- other value off this client.
-function Tracker:CorpseID()
-    return ns.Harvest:CorpseID()
-end
 
 --------------------------------------------------------------------------------
 -- How an item looks
@@ -1711,7 +1837,7 @@ end
 
 --- Copper in a coin slot's name: "1 Gold 2 Silver 3 Copper" is 10203.
 -- Nil for anything that is not plainly coin. The coin words are the
--- client's too (Harvest.CoinValue: "1 Gold 2 Silber 3 Kupfer").
+-- client's too (Harvest.ReadCoins: "1 Gold 2 Silber 3 Kupfer").
 
 function Tracker.CoinCopper(name)
     if not ns.Harvest:NameLooksLikeMoney(name) then return nil end
@@ -1890,8 +2016,12 @@ function Tracker:OnLoot()
     local caps = ns.Harvest:Capabilities()
     if not caps.usable then return end
 
-    -- Fishing pools, herbs and veins are not kills.
-    if ns.Harvest:IsNodeLoot() then return end
+    -- Fishing pools, herbs and veins are not kills. In a group their own
+    -- loot lines are not a kill's either (Tracker:NotAKill).
+    if ns.Harvest:IsNodeLoot() then
+        self:NotAKill()
+        return
+    end
 
     -- Same rule as the harvester: if the target is not plainly the corpse,
     -- count nothing rather than count it against the wrong mob.
@@ -1972,7 +2102,8 @@ end
 
 --- The one line a kill reports, or nil if the mob has no tally.
 function Tracker:ReportLine(mobName)
-    local summary = self:Summary(mobName)
+    -- The one the panel's redraw of this kill then reads too.
+    local summary = self:KeptSummary(mobName, SummaryStamp())
     if not summary then return nil end
 
     local line = L.Format("%s: kill %d (%d this session)",
@@ -2050,17 +2181,18 @@ function Tracker.PlayFile(path)
 end
 
 --- Drop rates just unlocked for `mobName`: a sound, a line in your own chat
---- and the banner. Nothing is said in public: the /emote it once sent went
---- (the owner, 2026-10-13), after Forever blocked it as "ADDON BLOCKED" at a
---- fishing spot's 20th cast. `/farm celebrate off` turns it all off.
-function Tracker:Celebrate(mobName)
+--- and the banner. Nothing is said in public: Forever blocks an emote sent
+--- by an addon. `/farm celebrate off` turns it all off. `chatOnly` leaves
+--- the sound and banner to a bigger show for the same kill.
+function Tracker:Celebrate(mobName, chatOnly)
     if ns.db.trackerCelebrate == false then return end
 
     local summary = self:Summary(mobName)
     if not summary then return end
 
+    local shown = Tracker.ShowKey(summary.mob)
     local line = L.Format("Drop rates unlocked for %s after %d kills.",
-        Util.Colored("accent", summary.mob), summary.kills)
+        Util.Colored("accent", shown), summary.kills)
 
     local best = summary.items[1]
     if best then
@@ -2070,8 +2202,9 @@ function Tracker:Celebrate(mobName)
         line = line .. L[" Nothing has dropped yet."]
     end
 
+    if chatOnly then return self:SayFanfare(line) end
     self:Fanfare(line,
-        { title = L["DROP RATES UNLOCKED"], subject = L.Format("%s  |  %d kills", summary.mob, summary.kills),
+        { title = L["DROP RATES UNLOCKED"], subject = L.Format("%s  |  %d kills", shown, summary.kills),
             key = "mob:" .. summary.mob })
 end
 
@@ -2084,9 +2217,10 @@ function Tracker:Champion(mobName)
     local summary = self:Summary(mobName)
     if not summary then return end
 
+    local shown = Tracker.ShowKey(summary.mob)
     self:Fanfare(L.Format("%d kills of %s! You're its champion now.", summary.kills,
-            Util.Colored("accent", summary.mob)),
-        { title = L["CHAMPION"], subject = L.Format("%s  |  %d kills", summary.mob, summary.kills),
+            Util.Colored("accent", shown)),
+        { title = L["CHAMPION"], subject = L.Format("%s  |  %d kills", shown, summary.kills),
             key = "mob:" .. summary.mob, champion = true },
         "champion")
 end
@@ -2118,10 +2252,11 @@ function Tracker:Bane(mobName, preview)
     local name = summary and summary.mob or mobName
     local kills = math.max(BANE_KILLS, summary and summary.kills or 0)
 
+    local shown = Tracker.ShowKey(name)
     self:Fanfare(L.Format("%d kills of %s! You're the bane of its kind now.", kills,
-            Util.Colored("accent", name)),
-        { title = L["BANE OF ITS KIND"], subject = L.Format("%s  |  %d kills", name, kills),
-            key = "mob:" .. name, bane = true, mob = name, kills = kills },
+            Util.Colored("accent", shown)),
+        { title = L["BANE OF ITS KIND"], subject = L.Format("%s  |  %d kills", shown, kills),
+            key = "mob:" .. name, bane = true, mob = Tracker.NameOf(name), kills = kills },
         "bane")
 end
 
@@ -2146,11 +2281,13 @@ function Tracker.BabyTalk(text)
     return (text:gsub("[rl]", "w"):gsub("[RL]", "W"))
 end
 
---- The words, banner and sound for each milestone kill.
-local function MilestoneShow(kind, name, kills)
-    local colored = Util.Colored("accent", name)
-    local subject = L.Format("%s  |  %d kills", name, kills)
-    local key = "mob:" .. name
+--- The words, banner and sound for each milestone kill of `mob`, the kill
+--- counter's key: its name, and its zone when the name is split by zone.
+local function MilestoneShow(kind, mob, kills)
+    local name, shown = Tracker.NameOf(mob), Tracker.ShowKey(mob)
+    local colored = Util.Colored("accent", shown)
+    local subject = L.Format("%s  |  %d kills", shown, kills)
+    local key = "mob:" .. mob
 
     if kind == CUTE_KILLS then
         local plural = ns.TrackerFX and ns.TrackerFX.Plural(name) or name
@@ -2241,11 +2378,17 @@ function Tracker:ChampionPreview()
     -- The voice line waits a while between plays; a test plays it now.
     if ns.TrackerFX then ns.TrackerFX.saidAt.champion = nil end
 
+    local shown = Tracker.ShowKey(mobName)
     self:Fanfare(L.Format("%d kills of %s! You're its champion now.", kills,
-            Util.Colored("accent", mobName)),
-        { title = L["CHAMPION"], subject = L.Format("%s  |  %d kills", mobName, kills),
+            Util.Colored("accent", shown)),
+        { title = L["CHAMPION"], subject = L.Format("%s  |  %d kills", shown, kills),
             key = "mob:" .. mobName, champion = true },
         "champion")
+end
+
+--- A fanfare's line in your own chat.
+function Tracker:SayFanfare(line)
+    ns.PrintRaw(("|c%sBlackthornes Farmer:|r %s"):format(ns.COLORS.accent, line))
 end
 
 --- The fanfare itself: `line` in your own chat, the sound, and `banner`
@@ -2255,7 +2398,7 @@ end
 --- node's gather rates at 20 gathers. The caller checks /farm celebrate.
 --- It never sends chat: Forever blocks that from a loot event.
 function Tracker:Fanfare(line, banner, voice, sound)
-    ns.PrintRaw(("|c%sBlackthornes Farmer:|r %s"):format(ns.COLORS.accent, line))
+    self:SayFanfare(line)
 
     if banner and ns.TrackerFX then
         local ok, err = pcall(ns.TrackerFX.Unlocked, ns.TrackerFX, banner)
@@ -2292,6 +2435,7 @@ function Tracker:OnEnable()
     if not ns.Harvest:Capabilities().usable then return end
 
     ns.OnLootWindow(self, function() Tracker:OnLoot() end)
+    ns.RegisterEvent(self, "LOOT_CLOSED", function() Tracker:NotAKillClosed() end)
     ns.RegisterEvent(self, "CHAT_MSG_LOOT", function(_, _, message)
         local ok, err = pcall(Tracker.OnLootChat, Tracker, message)
         if not ok then ns.Debug("loot line:", tostring(err)) end

@@ -21,7 +21,8 @@
 --   1. your own tally, once a mob has MIN_KILLS kills -- measured amounts and
 --      coin, the real thing;
 --   2. the database's drop rates for that mob -- one of each item at its
---      rate, no coin, so an underestimate, and labelled as one.
+--      rate, no coin, so an underestimate, and labelled as one. (Rankings
+--      adds your coin for mobs of its level on top: Rankings.CoinNear.)
 -- Below that there is no value at all. A price times a guessed rate is a
 -- guess with a gold sign on it.
 
@@ -173,16 +174,20 @@ function Value:TSMSourceRefused()
     return text ~= nil and TSMCall() ~= nil and not self:TSMSourceValid(text)
 end
 
---- Save the TSM source (nil or empty for DBRecent) and forget kept prices.
-function Value:SetTSMSource(text)
+-- Save a typed TSM source under `key` (nil or empty for none) and forget
+-- kept prices.
+local function SaveSource(key, text)
     if not ns.db then return end
     if type(text) == "string" then text = text:match("^%s*(.-)%s*$") end
     if text == "" then text = nil end
-    ns.db.tsmPriceSource = text
+    ns.db[key] = text
     otherCache = {}
     Value.version = Value.version + 1
     sourceValid = {}
 end
+
+--- Save the TSM source (nil or empty for DBRecent) and forget kept prices.
+function Value:SetTSMSource(text) SaveSource("tsmPriceSource", text) end
 
 --- True while a typed gear source is one TSM says it doesn't know.
 function Value:TSMGearSourceRefused()
@@ -200,15 +205,7 @@ end
 
 --- Save the TSM gear source (nil or empty for the TSM Price Source) and
 --- forget kept prices.
-function Value:SetTSMGearSource(text)
-    if not ns.db then return end
-    if type(text) == "string" then text = text:match("^%s*(.-)%s*$") end
-    if text == "" then text = nil end
-    ns.db.tsmGearPriceSource = text
-    otherCache = {}
-    Value.version = Value.version + 1
-    sourceValid = {}
-end
+function Value:SetTSMGearSource(text) SaveSource("tsmGearPriceSource", text) end
 
 --- true for gear that binds when worn, false for anything else, nil while
 --- the client hasn't loaded the item's bind type.
@@ -321,12 +318,6 @@ local tooltipSellPrice = {}
 local waiting = {}
 local WAIT = 5
 
-local function Now()
-    if type(GetTime) ~= "function" then return 0 end
-    local ok, now = pcall(GetTime)
-    return ok and tonumber(now) or 0
-end
-
 --- The item arrived: its tooltip can be read now.
 function Value:ItemArrived(itemID)
     local id = ns.Harvest.ReadableNumber(itemID)
@@ -349,7 +340,7 @@ function Value:TooltipSellPrice(itemID)
     if type(getTooltip) ~= "function" then return nil end
 
     local asked = itemID and waiting[itemID]
-    local now = Now()
+    local now = Clock()
     if asked and now - asked < WAIT and now >= asked then return nil end
 
     local ok, price, read = pcall(function()
@@ -579,6 +570,12 @@ end
 function Value:UnitPriceNow(itemID)
     local vendor = self:VendorPrice(itemID)
     local isPoor, sure = self:IsPoor(itemID)
+    -- The client has yet to say all it will of this item, so a redraw soon
+    -- may price it otherwise (TrackerUI:RanksStand).
+    if self.pass and (not sure or (vendorPrice[itemID] == nil
+        and (vendor == nil or (C_TooltipInfo and C_TooltipInfo.GetItemByID)))) then
+        self.pass.due = true
+    end
     -- Not known yet counts as grey: right after login a grey the client
     -- had not loaded took a thin market's auction price (a 3c fang at 50s).
     -- Asking has the client load it, and the next draw has its quality.
@@ -668,16 +665,21 @@ function Value:WorthOf(name, id)
     -- Inside a pass each item is worked out once, like UnitPrice.
     local pass = self.pass
     if pass and name then
-        local kept = pass.worth
+        -- By ID, then by name: no text is built to look one up.
+        local worth = pass.worth
+        if not worth then
+            worth = {}
+            pass.worth = worth
+        end
+        local kept = worth[id or 0]
         if not kept then
             kept = {}
-            pass.worth = kept
+            worth[id or 0] = kept
         end
-        local key = tostring(id or "") .. ":" .. tostring(name)
-        local seen = kept[key]
+        local seen = kept[name]
         if not seen then
             seen = { self:WorthOfNow(name, id) }
-            kept[key] = seen
+            kept[name] = seen
         end
         return seen[1], seen[2]
     end
@@ -759,20 +761,17 @@ function Value:FromTally(mobName)
     -- Skinning left out ("Hide skinning") and items on the hide list
     -- (DB:HidesItem) are left out of the worth.
     for name, corpses in pairs(type(mob.items) == "table" and mob.items or {}) do
-        if ns.DB and ns.DB:HidesItem(name) then corpses = nil end
-        local perCorpse = corpses and Tracker:StackSize(mobName, name)
-        local unit, from
-        if corpses then unit, from = self:WorthOf(name) end
-
-        if not corpses then
-            -- Left out: neither priced nor listed as unpriced.
-        elseif unit then
-            local perKill = (tonumber(corpses) or 0) / kills * perCorpse * unit
-            total = total + perKill
-            details.priced[#details.priced + 1] = { name = name, perKill = perKill, unit = unit,
-                from = from, chance = (tonumber(corpses) or 0) / kills * 100 }
-        else
-            details.unpriced[#details.unpriced + 1] = name
+        if not ns.DB:HidesItem(name) then
+            local perCorpse = Tracker:StackSize(mobName, name)
+            local unit, from = self:WorthOf(name)
+            if unit then
+                local perKill = (tonumber(corpses) or 0) / kills * perCorpse * unit
+                total = total + perKill
+                details.priced[#details.priced + 1] = { name = name, perKill = perKill, unit = unit,
+                    from = from, chance = (tonumber(corpses) or 0) / kills * 100 }
+            else
+                details.unpriced[#details.unpriced + 1] = name
+            end
         end
     end
 
@@ -867,18 +866,17 @@ function Value:RatedRows(mobName)
     end
     if found and kept.at[mobName] == moved then return found end
     local rows = byName[name] or {}
+    local here = false
     if zone then
-        local here = {}
         for _, source in ipairs(rows) do
-            if source.zone == zone then here[#here + 1] = source end
+            if source.zone == zone then here = true break end
         end
-        if #here > 0 then rows = here end
     end
 
     found = {}
     local seen = {}
-    for _, source in ipairs(rows) do
-        local item = ns.DB:ItemOf(source)
+    for index, source in ipairs(rows) do
+        local item = (not here or source.zone == zone) and ns.DB:ItemAt(name, index)
         if item and source.chance and not seen[item.name] then
             seen[item.name] = true
             found[#found + 1] = { item, source }
@@ -894,6 +892,88 @@ function Value:ForMob(mobName)
     if value then return value, details end
 
     return self:FromDatabase(mobName)
+end
+
+--- Is the item named `name` left out (DB:HidesItem)? Inside a pass each
+--- name is looked up once: a redraw asks for every item of the session
+--- three times over.
+function Value:Hides(name)
+    local DB = ns.DB
+    if not (DB and DB.HidesItem) then return false end
+    local pass = self.pass
+    if not pass or name == nil then return DB:HidesItem(name) end
+    local kept = pass.hides
+    if not kept then
+        kept = {}
+        pass.hides = kept
+    end
+    local known = kept[name]
+    if known == nil then
+        known = DB:HidesItem(name) and true or false
+        kept[name] = known
+    end
+    return known
+end
+
+--- What a drop called `name` adds to a kill's worth, per one: its unit
+--- price, or false when it is left out (DB:HidesItem) or has no price.
+--- Inside a pass each name is worked out once.
+function Value:CountedUnit(name)
+    local pass = self.pass
+    local kept = pass and pass.counted
+    if pass and not kept then
+        kept = {}
+        pass.counted = kept
+    end
+    if kept and kept[name] ~= nil then return kept[name] end
+
+    local unit = false
+    if not self:Hides(name) then unit = self:WorthOf(name) or false end
+    if kept then kept[name] = unit end
+    return unit
+end
+
+--- ForMob's number and where it came from ("tally" or "database"), without
+--- the lists of drops: the kills panel asks for every card on every kill and
+--- shows the number alone. Always the same sum as FromTally and
+--- FromDatabase, worked out again each time, so no price can go stale here.
+function Value:KillWorth(mobName)
+    local Tracker = ns.Tracker
+    local mob = Tracker and Tracker:Tally(mobName)
+    local kills = type(mob) == "table" and tonumber(mob.kills) or 0
+    if type(mob) == "table" and kills >= Tracker.MIN_KILLS then
+        local coin = Tracker:CoinPerKill(mobName) or 0
+        local total, priced = coin, false
+        -- Tracker:StackSize, with the tally's tables read once.
+        local counted = mob.coinKills ~= nil
+        local qty = counted and type(mob.qty) == "table" and mob.qty or nil
+        local stacks = counted and type(mob.stacks) == "table" and mob.stacks or nil
+        for name, corpses in pairs(type(mob.items) == "table" and mob.items or {}) do
+            local unit = corpses and self:CountedUnit(name)
+            if unit then
+                local perCorpse = 1
+                local amount = qty and tonumber(qty[name])
+                local held = amount and stacks and tonumber(stacks[name])
+                if held and held > 0 then perCorpse = amount / held end
+                total = total + (tonumber(corpses) or 0) / kills * perCorpse * unit
+                priced = true
+            end
+        end
+        if priced or coin ~= 0 then return total, "tally" end
+    end
+
+    if not (ns.DB and mobName) then return nil end
+    local total, priced = 0, false
+    for _, pair in ipairs(self:RatedRows(mobName)) do
+        local item, source = pair[1], pair[2]
+        local unit = self:WorthOf(item.name, item.id)
+        if unit then
+            total = total + source.chance / 100 * unit
+            priced = true
+        end
+    end
+    if priced then return total, "database" end
+    return nil
 end
 
 --------------------------------------------------------------------------------
@@ -944,7 +1024,7 @@ function Value:SessionNow()
     local counts = {}
     local function Take(list)
         for name, count in pairs(list or {}) do
-            if not (ns.DB and ns.DB:HidesItem(name)) then
+            if not self:Hides(name) then
                 counts[name] = (counts[name] or 0) + count
             end
         end
@@ -1002,10 +1082,9 @@ function Value.Money(copper)
     return table.concat(parts, " ")
 end
 
--- The game's own coin colours (2026-09-28: "gold for g, silver for
--- s, copper for c").
+-- The game's own coin colours (2026-09-28): gold for g, silver for s,
+-- copper for c.
 local COIN_COLORS = { g = "ffffd700", s = "ffc7c7cf", c = "ffeda55f" }
-Value.COIN_COLORS = COIN_COLORS
 
 --- Value.Money, each part in its coin's colour: "|cffffd7001g|r ...". For
 --- anything drawn on screen; Money stays plain for sums and tests.

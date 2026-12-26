@@ -115,15 +115,13 @@ local box = KUI:ShowNew()
 suite.check("the box opens", box and box:IsShown())
 suite.check("it offers any mob first", KUI:PickedMob() == nil)
 suite.check("Which Mobs is a drop-down, Any Mob first", box.mobs.options[1].text == "Any Mob"
-    and box.mob:GetText() == "Any Mob" and #box.mobs.options == #KUI.choices)
-if #box.mobs.options > 1 then
-    box.mobs:GetScript("OnMouseDown")(box.mobs)
-    box.mobs.entries[2]:GetScript("OnClick")()
-    suite.check("a line of its menu picks that mob", KUI:PickedMob() == KUI.choices[2]
-        and box.mob:GetText() == KUI.choices[2])
-    box.mobs:GetScript("OnMouseDown")(box.mobs)
-    box.mobs.entries[1]:GetScript("OnClick")()
-end
+    and box.mobs.label:GetText() == "Any Mob" and #box.mobs.options == #KUI.choices)
+box.mobs:GetScript("OnMouseDown")(box.mobs)
+box.mobs.entries[2]:GetScript("OnClick")()
+suite.check("a line of its menu picks that mob", KUI:PickedMob() == KUI.choices[2]
+    and box.mobs.label:GetText() == KUI.choices[2])
+box.mobs:GetScript("OnMouseDown")(box.mobs)
+box.mobs.entries[1]:GetScript("OnClick")()
 box.box:SetText("25")
 goal = KUI:StartGoal()
 suite.check("Start sets it", goal and goal.target == 25 and goal.mob == nil)
@@ -133,5 +131,26 @@ KillGoal:Stop()
 -- Summary by command.
 ns.HandleSlash("killgoal summary")
 suite.check("summary opens the window", KUI.summary:IsShown())
+
+-- "Goal Done Window:" off: the chat line, no window; Summary still opens it.
+suite.check("the window starts on", KillGoal.WindowOn() and ns.db.killGoalWindow == nil)
+for _, on in ipairs({ false, true }) do
+    KUI.summary:Hide()
+    KillGoal:Stop()
+    KillGoal:SetWindow(on)
+    ns.HandleSlash("killgoal 1")
+    local lines = #env.chat
+    Loot(BOAR, { MEAT })
+    suite.check("the goal finishes", KillGoal:Current().done == true)
+    suite.check("chat says so either way",
+        table.concat(env.chat, "\n", lines + 1):find("Goal done", 1, true) ~= nil)
+    suite.check("the window follows the switch", (KUI.summary:IsShown() and true or false) == on)
+    if not on then
+        suite.check("off is saved", ns.db.killGoalWindow == false)
+        ns.HandleSlash("killgoal summary")
+        suite.check("Summary still opens it", KUI.summary:IsShown())
+    end
+end
+suite.check("back on saves nothing", ns.db.killGoalWindow == nil)
 
 suite.done()

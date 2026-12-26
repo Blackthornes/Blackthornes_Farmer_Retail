@@ -422,23 +422,24 @@ function Grinding.SortLabel(key)
     return entry and entry.label or ""
 end
 
---- Nearest camps first, rather than the busiest.
-function Grinding.NearFirst()
-    return Grinding.Sort() == "nearest"
-end
-
-function Grinding:SetNearFirst(on)
-    self:SetSort(on and "nearest" or "busiest")
-end
-
 --------------------------------------------------------------------------------
 -- The mobs
 --------------------------------------------------------------------------------
 
+--- The parts as one key, in small letters. Two or three parts, the usual
+--- ones, are joined without a table: the list asks for thousands.
 local function Key(...)
+    local count = select("#", ...)
+    if count == 2 then
+        local first, second = ...
+        return (tostring(first or "") .. "|" .. tostring(second or "")):lower()
+    elseif count == 3 then
+        local first, second, third = ...
+        return (tostring(first or "") .. "|" .. tostring(second or "") .. "|" .. tostring(third or "")):lower()
+    end
     local parts = {}
-    for index = 1, select("#", ...) do
-        parts[#parts + 1] = tostring(select(index, ...) or "")
+    for index = 1, count do
+        parts[index] = tostring(select(index, ...) or "")
     end
     return table.concat(parts, "|"):lower()
 end
@@ -454,22 +455,42 @@ end
 
 --- Every mob spot known, one per mob, zone and place in the zone:
 --- { all = { [key] = mob } }. Each mob is { name, zone, location, coords,
---- minLevel, maxLevel, forever, cloth, skinning, drops = { [item] = rate },
---- corpses, leathers = { [item] = true }, skinSkill, dropSpot }. dropSpot
---- is a spot something other than skinning names.
+--- minLevel, maxLevel, forever, cloth, skinning, corpses, leathers = {
+--- [item] = true } (nil with none), skinSkill, dropSpot }. dropSpot is a spot
+--- something other than skinning names. What a mob drops is not kept here:
+--- nothing read it, and it was most of the list's memory (2026-12-24).
 --- `tick` is called once for each row read, so the work can be laid out
 --- over frames (MobsSoon); Mobs passes none and does it in one go.
+-- What only some mobs have, beside the fields every mob has.
+local SOME_HAVE = { "cloth", "skinning", "corpses", "leathers", "skinSkill" }
+
+local function Leather(mob, name)
+    mob.leathers = mob.leathers or {}
+    mob.leathers[name] = true
+end
+
 local function BuildMobs(tick)
     tick = tick or function() end
     local all = {}
 
+    -- Dozens of items' rows name the same spot. The words as a row has them
+    -- find it; the key is put together once for each way it is written.
+    local written = {}
     local function Spot(name, zone, location)
+        local zones = written[name]
+        if not zones then zones = {} written[name] = zones end
+        local places = zones[zone]
+        if not places then places = {} zones[zone] = places end
+        local mob = places[location or ""]
+        if mob then return mob end
+
         local key = Key(name, zone, location)
-        local mob = all[key]
+        mob = all[key]
         if not mob then
-            mob = { name = name, zone = zone, location = location, drops = {}, leathers = {} }
+            mob = { name = name, zone = zone, location = location }
             all[key] = mob
         end
+        places[location or ""] = mob
         return mob
     end
 
@@ -499,21 +520,30 @@ local function BuildMobs(tick)
     -- With Leather offered (you know Skinning), skinning spots are kept
     -- for it, marked, and only the Leather view lists them (Camps).
     local skinning = Grinding.OffersLeather()
+    -- The rows of one harvested spot are one mob: found and noted once.
+    local SpotOf, noted = ns.DB.SpotOf, {}
     for item in ns.DB:Iterate() do
         local cloth = item.category == "Cloth"
-        local itemHidden = ns.DB:HidesItem(item)
         for _, source in ipairs(item.sources or {}) do
             tick()
             -- Classic's generated drop rows are for the search only
             -- (Data/Data_ClassicDrops.lua): the camps stay as they were.
-            if not source.searchOnly and CREATURE_KINDS[source.kind or "mob"] and type(source.name) == "string"
-                and type(source.zone) == "string" and (skinning or source.kind ~= "skinning")
-                and not ns.DB:IsHiddenSource(source.name) then
-                local mob = Spot(source.name, source.zone, source.location)
-                Note(mob, source.provenance == "forever", source.minLevel, source.maxLevel, source.coords)
+            local spot = SpotOf(source)
+            local mob = noted[spot]
+            if mob == nil then
+                mob = false
+                if not source.searchOnly and CREATURE_KINDS[source.kind or "mob"] and type(source.name) == "string"
+                    and type(source.zone) == "string" and (skinning or source.kind ~= "skinning")
+                    and not ns.DB:IsHiddenSource(source.name) then
+                    mob = Spot(source.name, source.zone, source.location)
+                    Note(mob, source.provenance == "forever", source.minLevel, source.maxLevel, source.coords)
+                end
+                noted[spot] = mob
+            end
+            if mob then
                 if source.kind == "skinning" then
                     mob.skinning = true
-                    mob.leathers[item.name] = true
+                    Leather(mob, item.name)
                     local need = ns.GrindGather and ns.GrindGather.SkillNumber(source.requires)
                     if need then mob.skinSkill = math.min(mob.skinSkill or need, need) end
                 else
@@ -522,9 +552,6 @@ local function BuildMobs(tick)
                 if cloth then mob.cloth = true end
                 -- A shipped rate means the spot was seen often (Strays).
                 if (tonumber(source.chance) or 0) > 0 then mob.rated = true end
-                if source.kind ~= "skinning" and not itemHidden then
-                    mob.drops[item.name] = math.max(mob.drops[item.name] or 0, source.chance or 0)
-                end
             end
         end
     end
@@ -554,7 +581,7 @@ local function BuildMobs(tick)
                 if item and item.category == "Cloth" then mob.cloth = true end
                 -- A skin you took on it: leather it gives.
                 if ns.DB:FromSkinning(item or name) then
-                    mob.leathers[item and item.name or name] = true
+                    Leather(mob, item and item.name or name)
                     if skinning then mob.skinning = true end
                 end
             end
@@ -575,7 +602,7 @@ local function BuildMobs(tick)
         local entry = skins[mob.name]
         if type(entry) == "table" and type(entry.items) == "table" then
             mob.skinning = true
-            for name in pairs(entry.items) do mob.leathers[name] = true end
+            for name in pairs(entry.items) do Leather(mob, name) end
         end
     end
 
@@ -583,15 +610,21 @@ local function BuildMobs(tick)
 
     for key, mob in pairs(all) do
         tick()
-        if (not mob.forever and confirmed[Key(mob.name, mob.zone)]) or strays[Key(mob.name, mob.zone)] then
+        local place = Key(mob.name, mob.zone)
+        if (not mob.forever and confirmed[place]) or strays[place] then
             all[key] = nil
         else
+            -- A table of its own for what is kept: the one it was gathered
+            -- in has twice the room, and the list stays for the session.
             local band = mob.foreverBand or mob.classicBand
-            mob.minLevel, mob.maxLevel = band and band[1], band and band[2]
-            mob.coords = mob.foreverCoords or mob.classicCoords
-            mob.foreverBand, mob.classicBand = nil, nil
-            mob.foreverCoords, mob.classicCoords = nil, nil
-            mob.rated = nil
+            local kept = { name = mob.name, zone = mob.zone, location = mob.location,
+                minLevel = band and band[1], maxLevel = band and band[2],
+                coords = mob.foreverCoords or mob.classicCoords,
+                forever = mob.forever, dropSpot = mob.dropSpot }
+            for _, field in ipairs(SOME_HAVE) do
+                if mob[field] ~= nil then kept[field] = mob[field] end
+            end
+            all[key] = kept
         end
     end
 
@@ -642,13 +675,11 @@ end
 
 -- How many rows MobsSoon reads a frame, and who waits for it.
 Grinding.SLICE = 600
-Grinding.builds = 0
 local waiters = {}
 
 local function Built(self, cache, stamp, shape)
     self.cache, self.cacheStamp, self.cacheShape = cache, stamp, shape
     self.job = nil
-    self.builds = (self.builds or 0) + 1
     local waiting = waiters
     waiters = {}
     for done in pairs(waiting) do
@@ -687,9 +718,6 @@ end
 function Grinding:MobsSoon(done)
     local stamp, shape = Stamp()
     if self.cache and self.cacheStamp == stamp then return self.cache end
-    if type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" or type(coroutine) ~= "table" then
-        return self:Mobs()
-    end
     if type(done) == "function" then waiters[done] = true end
 
     if not self.job then
@@ -776,22 +804,27 @@ end
 --- Every mob spot, sorted by zone, place and name, so the camps and their
 --- names come out the same each time. Kept with the Mobs list it was sorted
 --- from: switching tabs or moving a level box sorts nothing again.
-function Grinding:SortedMobs()
-    local mobs = self:Mobs()
+--- With `soon`, a list only kills behind is handed back as it is, and `soon`
+--- is called once the new one is laid out over frames (MobsSoon).
+function Grinding:SortedMobs(soon)
+    local mobs = soon and self:KeptFits() and self:MobsSoon(soon) or self:Mobs()
     if self.sorted and self.sortedFrom == mobs then return self.sorted end
-    local list = {}
-    for _, mob in pairs(mobs.all) do list[#list + 1] = mob end
-    table.sort(list, function(a, b)
-        if a.zone ~= b.zone then return a.zone < b.zone end
-        if (a.location or "") ~= (b.location or "") then return (a.location or "") < (b.location or "") end
-        return a.name < b.name
-    end)
+    -- Sorted by one text a mob, zone first, then place, then name: the
+    -- sort asks for no fields and calls nothing back.
+    local list, byText = {}, {}
+    for _, mob in pairs(mobs.all) do
+        local text = mob.zone .. "\0" .. (mob.location or "") .. "\0" .. mob.name
+        list[#list + 1] = text
+        byText[text] = mob
+    end
+    table.sort(list)
+    for index, text in ipairs(list) do list[index] = byText[text] end
     self.sorted, self.sortedFrom = list, mobs
     return list
 end
 
---- The camps for a filter: { low, high, type, gives }, each field optional
---- (the saved ones when nil). Returns the camps best first, and how many
+--- The camps for a filter: { low, high, type, gives, soon }, each field
+--- optional (the saved ones when nil; `soon` as SortedMobs has it). Returns the camps best first, and how many
 --- mobs a type filter left out because their type is not known yet.
 --
 -- A camp is one named place in a zone (a subzone), or, for spots with no
@@ -848,7 +881,7 @@ function Grinding:Camps(filter)
         return Camp(Key(mob.zone, "*"), mob.zone, nil)
     end
 
-    local list = self:SortedMobs()
+    local list = self:SortedMobs(filter.soon)
 
     for _, mob in ipairs(list) do
         if Grinding.InRange(mob, low, high) and Grinding.GivesWhat(mob, gives)
@@ -1025,6 +1058,5 @@ function Grinding:Command(rest)
 end
 
 ns.RegisterCommand("grind", L["where mobs of a level and type gather, or ore and herbs: /farm grind 15-20 humanoid, /farm grind ore"], function(rest)
-
     Grinding:Command(rest)
 end)

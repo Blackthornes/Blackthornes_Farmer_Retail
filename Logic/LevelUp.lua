@@ -342,11 +342,6 @@ function LevelUp:SetStyle(style)
     return true
 end
 
-local function Now()
-    local ok, now = pcall(function() return GetTime and GetTime() or 0 end)
-    return ok and tonumber(now) or 0
-end
-
 --- The middle of a level range, or nil.
 local function MidLevel(low, high)
     low = tonumber(low)
@@ -376,8 +371,12 @@ LevelUp.Near = Near
 --- once a minute, and only for the styles that use it.
 function LevelUp:ByLevel()
     local kept = self.byLevel
-    local now = Now()
+    local now = ns.Util.Now() or 0
     if kept and now - kept.at < LevelUp.KEEP then return kept end
+    -- Inside My Data Only (Tracker:MineOnly) the tallies are your own kills
+    -- alone: keep everyone's, never build from those.
+    local tracker = Tracker()
+    if kept and tracker and tracker.mineOnly then return kept end
     kept = { at = now, pace = {}, coin = {} }
     self.byLevel = kept
     local Rankings, Tracker, Stats = ns.Rankings, Tracker(), ns.Stats
@@ -498,29 +497,39 @@ function LevelUp.XPPerKill(row, level)
     return nil
 end
 
---- Rankings' number for a mob under 20 kills, kept by name and kills like
---- Per Kill, so a kill asks Rankings again only for the mob killed; a
---- price or a Rankings choice (LevelUp.Prices) clears it.
+--- Rankings' number for a mob under 20 kills. Its drops are kept by name
+--- and kills like Per Kill, so a kill asks Rankings again only for the mob
+--- killed; a price or a Rankings choice (LevelUp.Prices) clears it. The
+--- coin Rankings adds (Rankings.CoinNear) is asked fresh each time, as it
+--- moves with kills of other mobs.
 function LevelUp:CachedEstimate(name, kills)
     local key = "~" .. tostring(name)
     local kept = self.perKills[key]
     local prices = LevelUp.Prices()
-    if kept and kept.kills == kills and kept.version == prices then return kept.value end
     local Rankings = ns.Rankings
-    local ok, entry = pcall(Rankings.Entry, Rankings, name)
-    local value = ok and type(entry) == "table" and entry.group ~= "measured" and tonumber(entry.value) or nil
-    self.perKills[key] = { kills = kills, value = value, version = prices }
-    return value
+    if not (kept and kept.kills == kills and kept.version == prices) then
+        local ok, entry = pcall(Rankings.Entry, Rankings, name)
+        local value = ok and type(entry) == "table" and entry.group ~= "measured" and tonumber(entry.value) or nil
+        kept = { kills = kills, version = prices }
+        if value then
+            kept.drops = value - (tonumber(entry.coinAdded) or 0)
+            kept.low, kept.high = entry.minLevel, entry.maxLevel
+        end
+        self.perKills[key] = kept
+    end
+    if not kept.drops then return nil end
+    return kept.drops + (Rankings.CoinNear(kept.low, kept.high) or 0)
 end
 
---- A mob under 20 kills: Rankings' estimate (no coin) plus the coin your
---- kills gave for mobs of its level. Second value: true when a price was
---- known (not coin alone).
+--- A mob under 20 kills: Rankings' estimate, which has the coin your kills
+--- gave for mobs of its level in it already (Rankings.CoinNear), so both
+--- screens show one number. With no estimate, that coin alone. Second
+--- value: true when a price was known (not coin alone).
 function LevelUp:Estimate(row, ctx)
     local value = self:CachedEstimate(row.name, row.kills)
+    if value then return value, true end
     local coin = Near(ctx.byLevel and ctx.byLevel.coin, MidLevel(row.minLevel, row.maxLevel))
-    if not (value or coin) then return nil, false end
-    return (value or 0) + (coin or 0), value ~= nil
+    return coin, false
 end
 
 --- Fill in what the style ranks `row` by: row.value (bigger is better for
@@ -585,32 +594,16 @@ end
 --- first, then nearest. In those three every ranked row gets its number.
 function LevelUp.Order(rows, style)
     style = style or LevelUp.Style()
-    if style == "newmobs" then
-        table.sort(rows, function(a, b)
+    local newMobs = style == "newmobs"
+    table.sort(rows, function(a, b)
+        if newMobs then
             if a.measured ~= b.measured then return not a.measured end
-            if not a.measured then
-                if (a.yards ~= nil) ~= (b.yards ~= nil) then return a.yards ~= nil end
-                if a.yards and b.yards and a.yards ~= b.yards then return a.yards < b.yards end
-                if a.kills ~= b.kills then return a.kills > b.kills end
+            if a.measured then
+                if (a.perKill ~= nil) ~= (b.perKill ~= nil) then return a.perKill ~= nil end
+                if a.perKill and b.perKill and a.perKill ~= b.perKill then return a.perKill > b.perKill end
                 return a.name < b.name
             end
-            if (a.perKill ~= nil) ~= (b.perKill ~= nil) then return a.perKill ~= nil end
-            if a.perKill and b.perKill and a.perKill ~= b.perKill then return a.perKill > b.perKill end
-            return a.name < b.name
-        end)
-        local rank = 0
-        for _, row in ipairs(rows) do
-            if row.measured and row.perKill then
-                rank = rank + 1
-                row.rank = rank
-            else
-                row.rank = nil
-            end
-        end
-        return rows
-    end
-    table.sort(rows, function(a, b)
-        if style == "easy" then
+        elseif style == "easy" then
             local ka, kb = KillLength(a), KillLength(b)
             if ka ~= kb then return ka < kb end
         else
@@ -619,16 +612,15 @@ function LevelUp.Order(rows, style)
         end
         local nearer = Nearer(a, b)
         if nearer ~= nil then return nearer end
+        if newMobs and a.kills ~= b.kills then return a.kills > b.kills end
         return a.name < b.name
     end)
     local rank = 0
     for _, row in ipairs(rows) do
-        if style == "easy" or row.value then
-            rank = rank + 1
-            row.rank = rank
-        else
-            row.rank = nil
-        end
+        local ranked = style == "easy" or row.value
+        if newMobs then ranked = row.measured and row.perKill end
+        if ranked then rank = rank + 1 end
+        row.rank = ranked and rank or nil
     end
     return rows
 end
@@ -659,23 +651,28 @@ function LevelUp:View(now)
     local kept = self.kept
     if kept and kept.stamp == stamp then return kept end
 
+    -- Many mobs share a drop: each is priced once for all the rows
+    -- (Value:BeginPass), and the pass always ends.
+    local Value = ns.Value
+    local mine = Value and Value.BeginPass and Value:BeginPass()
+    local ok, view = pcall(self.LayOut, self, list, stamp, zone, low, high, level, style, now)
+    if mine then Value:EndPass() end
+    if not ok then error(view, 0) end
+    return view
+end
+
+--- The view of `zone`, worked out now (see View).
+function LevelUp:LayOut(list, stamp, zone, low, high, level, style, now)
     local here = Board().Position()
     local rows = {}
-    local min = Tracker().MIN_KILLS
     local ctx = self:Context(style, level)
     for _, entry in ipairs(list.entries) do
         if LevelUp.InBand(entry, low, high) and not LevelUp.LeftOut(entry.name)
             and not LevelUp.Skipped(zone, entry.name) then
-            local kills, key = Board().Kills(entry.name, zone)
-            local row = {
+            rows[#rows + 1] = self:Fill({
                 name = entry.name, zone = zone, location = entry.location, spots = entry.spots,
-                minLevel = entry.minLevel, maxLevel = entry.maxLevel, kills = kills, key = key,
-                measured = kills >= min,
-            }
-            if row.measured then row.perKill = self:CachedPerKill(key, kills) end
-            row.yards, row.bearing = LevelUp.Measure(row, here)
-            self:Score(row, ctx)
-            rows[#rows + 1] = row
+                minLevel = entry.minLevel, maxLevel = entry.maxLevel,
+            }, here, ctx)
         end
     end
     if LevelUp.AllZones() then
@@ -751,7 +748,8 @@ function LevelUp:Gather(zone, low, high, now)
     local LeftOut = Board().LeftOut
     for _, mob in pairs(mobs.all or {}) do
         local where = mob.zone
-        if where and where ~= zone and not LevelUp.ZoneSkipped(where) and LevelUp.InBand(mob, low, high)
+        -- The levels first: they leave out most of the thousands of spots.
+        if where and where ~= zone and LevelUp.InBand(mob, low, high) and not LevelUp.ZoneSkipped(where)
             and not LeftOut(mob) and not LevelUp.LeftOut(mob.name) and not LevelUp.Skipped(where, mob.name) then
             local names = byZone[where]
             if not names then
@@ -776,8 +774,8 @@ function LevelUp:Gather(zone, low, high, now)
     return byZone, order
 end
 
---- Fill in an entry from another zone the way a row here is: kills,
---- measured, Per Kill, yards and the style's numbers.
+--- Fill in a row: its kills, whether it is measured, Per Kill, yards and
+--- the style's numbers.
 function LevelUp:Fill(entry, here, ctx)
     local kills, key = Board().Kills(entry.name, entry.zone)
     entry.kills, entry.key, entry.measured = kills, key, kills >= Tracker().MIN_KILLS

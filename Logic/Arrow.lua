@@ -1,7 +1,6 @@
 -- Blackthornes Farmer -- Logic/Arrow.lua
 -- The goal arrow: which way to walk to the nearest place to gather a goal
--- (2026-10-08: "point someone to the nearest place to gather something they
--- have set as a goal").
+-- (2026-10-08).
 --
 -- Where it points, best first:
 --
@@ -67,11 +66,8 @@ Arrow.SWEEP = 0.5
 Arrow.checked = {}
 
 Arrow.ARRIVED_NODE = ARRIVED_NODE
-Arrow.ARRIVED_MOB = ARRIVED_MOB
-Arrow.RESTING = RESTING
 
 -- Map types, as the client numbers them (Enum.UIMapType).
-local CONTINENT = 2
 local ZONE = 3
 
 local Readable = function(value) return ns.Harvest.Readable(value) end
@@ -128,6 +124,7 @@ function Arrow:SetOn(on, arrived)
             local okOwner, owner = pcall(ns.Goals.Owner, ns.Goals)
             if okOwner and owner then ns.db.arrowFollow[owner] = nil end
         end
+        self.unsaved = nil
         ClearMarker(self)
         -- Put away by the player, not on arrival: a Zone Board hunt ends too.
         if not arrived then EndHunt() end
@@ -167,8 +164,10 @@ end
 --- the first open one. Nil with none.
 function Arrow:Goal()
     local open = self:OpenGoals()
-    local store = self:FollowStore()
-    local wanted = store[ns.Goals:Owner() or "?"]
+    local store, owner = self:FollowStore(), ns.Goals:Owner()
+    -- Not sure who is playing: what was picked this session.
+    local wanted = self.unsaved
+    if owner then wanted = store[owner] end
     -- Picked before characters were named by GUID: kept under "Name-Realm".
     if wanted == nil and ns.Goals:OldOwner() then wanted = store[ns.Goals:OldOwner()] end
 
@@ -181,12 +180,20 @@ function Arrow:Goal()
     return open[1]
 end
 
+--- Keep the goal picked, under the character playing. When the game won't
+--- say who that is, for this session only: nothing is saved.
+function Arrow:KeepFollow(item)
+    local owner = ns.Goals:Owner()
+    if owner then self:FollowStore()[owner] = item end
+    self.unsaved = not owner and item or nil
+end
+
 --- Follow the goal for `item`. False when there is no open goal for it.
 function Arrow:Follow(item)
     local goal = type(item) == "string" and ns.Goals:Find(item)
     if not goal or goal.done then return false end
 
-    self:FollowStore()[ns.Goals:Owner() or "?"] = goal.item
+    self:KeepFollow(goal.item)
     self.grind = nil
     EndHunt()
     if ns.ArrowUI and ns.ArrowUI.Claim then ns.ArrowUI:Claim() end
@@ -211,6 +218,19 @@ function Arrow:Aim(item, spot, keepZone)
         self:SetOn(true)
         ns.Print(L["goal arrow on. To hide it, type /farm arrow off or use the settings page."])
     end
+    self:Changed(true)
+    return true
+end
+
+--- After a /reload: a saved farm's mob and zone picked again, when the
+--- arrow is still out and still on that farm's goal. Brings no arrow back.
+function Arrow:Repick(item, mob, zone)
+    if not Arrow.IsOn() or self.grind or self.pinned or self.pinnedZone then return false end
+    if type(item) ~= "string" or type(zone) ~= "string" or zone == "" then return false end
+    local owner = ns.Goals:Owner()
+    if not owner or self:FollowStore()[owner] ~= item then return false end
+    self.pinned = type(mob) == "string" and mob ~= "" and { name = mob, zone = zone } or nil
+    self.pinnedZone = zone
     self:Changed(true)
     return true
 end
@@ -328,25 +348,6 @@ function Arrow:GrindTargets(camp, here)
     return list
 end
 
---- The next open goal along.
-function Arrow:NextGoal()
-    -- Following a camp: back to the goals.
-    if self:StopGrind() then return self:Goal() end
-
-    local open = self:OpenGoals()
-    if #open == 0 then return nil end
-
-    local current = self:Goal()
-    local at = 1
-    for index, goal in ipairs(open) do
-        if goal == current then at = index end
-    end
-
-    local nextGoal = open[at % #open + 1]
-    self:Follow(nextGoal.item)
-    return nextGoal
-end
-
 --- The next place for the same goal.
 function Arrow:NextSpot()
     local count = #(self.targets or {})
@@ -452,26 +453,66 @@ local function MapInfo(mapID)
     return { name = Readable(name), mapType = Number(kind), parent = Number(parent) }
 end
 
-Arrow.MapInfo = MapInfo
+-- Retail loads no Logic/Travel.lua (Guide Me is left out), so the arrow
+-- keeps its own copy of Travel's map math and asks Travel only where it is
+-- loaded (docs/retail-differences.md section 2).
+local CONTINENT = 2
 
---- A point on a map as world coordinates: continent, north, west (yards).
---- Nil when the client will not say.
-function Arrow.WorldPos(mapID, x, y)
+local function OwnWorldPos(mapID, x, y)
     local map = Map()
     if not (map and mapID and x and y) then return nil end
-    if type(map.GetWorldPosFromMapPos) ~= "function" or type(CreateVector2D) ~= "function" then
-        return nil
-    end
-
+    if type(map.GetWorldPosFromMapPos) ~= "function" or type(CreateVector2D) ~= "function" then return nil end
     local ok, continent, position = pcall(map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
     if not ok or type(position) ~= "table" then return nil end
-
     local read, north, west = pcall(position.GetXY, position)
     if not read then return nil end
-
     continent, north, west = Number(continent), Number(north), Number(west)
     if not (continent and north and west) then return nil end
     return continent, north, west
+end
+
+local function OwnMapPos(continent, north, west)
+    local map = Map()
+    if not (map and continent and north and west) then return nil end
+    if type(map.GetMapPosFromWorldPos) ~= "function" or type(CreateVector2D) ~= "function" then return nil end
+    local ok, mapID, position = pcall(map.GetMapPosFromWorldPos, continent, CreateVector2D(north, west))
+    if not ok or type(position) ~= "table" then return nil end
+    local read, x, y = pcall(position.GetXY, position)
+    mapID = Number(mapID)
+    if not (read and mapID) then return nil end
+    x, y = Number(x), Number(y)
+    if not (x and y) then return nil end
+    return { map = mapID, x = x, y = y }
+end
+
+local function OwnContinentOf(mapID)
+    for _ = 1, 8 do
+        local info = mapID and MapInfo(mapID)
+        if not info then return nil end
+        if info.mapType == CONTINENT then return mapID end
+        local parent = info.parent
+        if not parent or parent <= 0 then return nil end
+        mapID = parent
+    end
+    return nil
+end
+
+--- A point on a map as world coordinates (Logic/Travel.lua's, else our own).
+function Arrow.WorldPos(mapID, x, y)
+    if ns.Travel then return ns.Travel.WorldPos(mapID, x, y) end
+    return OwnWorldPos(mapID, x, y)
+end
+
+--- A world point as a spot on the map it lies on, or nil.
+function Arrow.MapPos(continent, north, west)
+    if ns.Travel then return ns.Travel.MapPos(continent, north, west) end
+    return OwnMapPos(continent, north, west)
+end
+
+--- The continent map `mapID` sits on, or nil.
+function Arrow.ContinentOf(mapID)
+    if ns.Travel then return ns.Travel.ContinentOf(mapID) end
+    return OwnContinentOf(mapID)
 end
 
 --- Which way you face, radians anticlockwise from north. Nil if not read.
@@ -498,18 +539,6 @@ end
 --------------------------------------------------------------------------------
 
 Arrow.zoneMaps = {}
-
---- The continent map the map `mapID` sits on, or nil.
-function Arrow.ContinentOf(mapID)
-    for _ = 1, 8 do
-        local info = MapInfo(mapID)
-        if not info then return nil end
-        if info.mapType == CONTINENT then return mapID end
-        if not info.parent or info.parent <= 0 then return nil end
-        mapID = info.parent
-    end
-    return nil
-end
 
 --- The map ID of the zone named `zone`, looked up on the continent you are
 --- on: the client's own map list, never a table typed here, so a map
@@ -986,7 +1015,6 @@ function Arrow:State(clock)
     state.bearing = bearing
     local facing = Arrow.Facing()
     state.turn = Arrow.Turn(bearing, facing)
-    state.facing = facing ~= nil
 
     local reach = NODE_KINDS[target.kind or ""] and ARRIVED_NODE or ARRIVED_MOB
     if not target.area and yards <= reach then
@@ -1004,21 +1032,6 @@ function Arrow:State(clock)
     return state
 end
 
---- A world point as a spot on the map it lies on: { map, x, y }, or nil.
-function Arrow.MapPos(continent, north, west)
-    local map = Map()
-    if not (map and continent and north and west) then return nil end
-    if type(map.GetMapPosFromWorldPos) ~= "function" or type(CreateVector2D) ~= "function" then return nil end
-    local ok, mapID, position = pcall(map.GetMapPosFromWorldPos, continent, CreateVector2D(north, west))
-    if not ok or type(position) ~= "table" then return nil end
-    local read, x, y = pcall(position.GetXY, position)
-    mapID = Number(mapID)
-    if not (read and mapID) then return nil end
-    x, y = Number(x), Number(y)
-    if not (x and y) then return nil end
-    return { map = mapID, x = x, y = y }
-end
-
 --- The dial's words and turn for a step of a trip.
 function Arrow:TripState(state, trip, here)
     state.trip = trip
@@ -1031,7 +1044,6 @@ function Arrow:TripState(state, trip, here)
         state.yards, state.bearing = yards, bearing
         local facing = Arrow.Facing()
         state.turn = Arrow.Turn(bearing, facing)
-        state.facing = facing ~= nil
         state.mode = "point"
         trip.point = Arrow.MapPos(trip.continent, trip.north, trip.west)
         -- The corpse run: "Your body" and how far.
@@ -1114,8 +1126,7 @@ local function Status()
     if Arrow.IsOn() then
         local goal = Arrow:Goal()
         if goal then
-            ns.Print(L.Format("goal arrow on, following %s. Click it for the next goal, right-click for the next place.",
-                Util.ColorItemOr("accent", goal.item)))
+            ns.Print(L.Format("goal arrow on, following %s.", Util.ColorItemOr("accent", goal.item)))
         else
             ns.Print(L["goal arrow on. It shows once you set a goal: /farm goal Copper Ore 40."])
         end

@@ -20,8 +20,9 @@ The rules:
   they do nothing on Retail. A new Forever feature that needs one of these
   is a question for the owner.
 
-Baseline: Forever `main` at `19ffd08` (2026-12-19, Forever 1.60.2),
-merged in the eighth catch-up; before it `c030826` (2026-12-13, Forever
+Baseline: Forever `main` at `ccc17e2` (2026-12-26, Forever 1.64.2),
+merged in the ninth catch-up; before it `19ffd08` (2026-12-19, Forever
+1.60.2, the eighth catch-up), `c030826` (2026-12-13, Forever
 1.56.1, the seventh catch-up) and `7135811` (2026-12-06, Forever
 1.46.0, the sixth catch-up) and `113fb25` (Forever 1.39.1,
 PR #33) and `eb3d82d` (2026-11-15, Forever 1.18.0: loot
@@ -149,6 +150,23 @@ So the addon loads and logs in without them (checked by
   and its step in `tests.yml`, is deleted here: Retail tags only on
   the owner's "go". **Keep Retail**: take a Forever change to it as a
   delete.
+
+- Ninth catch-up (Forever 1.64.2): Forever's code cleanup took out guards
+  it never needs, and these came back: `UI/Settings.lua`'s Rares rows and
+  Windows table "Fishing Panel" line, and the Guide Me choices
+  (`ns.Travel and`); `UI/Grinding.lua`'s `ShowOver` calls for the Rares,
+  Lockboxes and Level Up views (`ns.RaresView and ...Update`);
+  `UI/Arrow.lua` `PutAside` clears `ArrowLink()`, and asks each Polestar
+  part `Take` only where it is loaded; `UI/RouteMap.lua`
+  `PolestarGuides` is false without `ns.TravelTrail`. Forever moved the
+  map math (`WorldPos`, `MapPos`, `ContinentOf`) into `Logic/Travel.lua`;
+  `Logic/Arrow.lua` keeps its own copy for Retail (`Arrow.WorldPos`,
+  `Arrow.MapPos`, `Arrow.ContinentOf` ask Travel only where it is
+  loaded), and `Logic/GatherRoute.lua` calls `ns.Arrow.WorldPos`.
+  `Logic/Fishing.lua` keeps `Fishing.OPEN_WATER` (Retail's fishing pins).
+- `tools/testenv.lua` keeps Retail's file lists (`FILES`, `UI_FILES`), not
+  Forever's TOC reader: the Retail TOC is not Forever's. A new Forever
+  file goes into those lists in Forever's TOC order.
 
 **Sync rule: Blend.** Take Forever's change, and keep each guard. A new
 Forever row, command or call into Contribute, Legacy, Travel, TravelMap,
@@ -544,3 +562,35 @@ foot lines (no Lockpicking), and `UI/GatherRoute.lua` asks
 **Sync rule: Keep Retail** for all of these until the owner says yes to
 Glass, the new heat map or the colour pick on Retail; then take Forever's
 files whole.
+
+## 22. Ninth catch-up (Forever 1.64.2)
+
+Came over: Forever's fixes and speed work, the Kills & Loot key in
+`Bindings.xml` (no One Key Fishing line), and Gather Route's spots from
+another gathering addon (`Logic/SavedSpots.lua`, in the Retail TOC; on
+unless switched off, as Forever; its row shows only while that addon
+runs). On Retail Farmer ships no node skill list, so a saved spot counts
+only for a node you gathered yourself. `Logic/DropPack.lua` is in the
+Retail TOC too: guild sharing (`Logic/Share.lua`) reads it.
+
+Kept at Retail's version: `CHANGELOG.md`, `NEWS.md`,
+`Core/WhatsNewText.lua`, `Core/Init.lua`'s version and glass lines, and
+section 21's heat map and World Drops files (Forever's cleanup of them
+stays out with them; `tools/test_hitches.lua` checks Retail's
+`WorldDrops` `value`). `tools/test_mapicons.lua` is Retail's (section 7);
+Forever's marker icon checks in `tools/test_markers.lua` are left out
+(Retail spots keep `items`, not one `item`, and `tools/test_lostcast.lua`
+checks `items`). `UI/About.lua` lists Retail's sisters
+(`SisterNote:Listed`) with Forever's new `Words`; `tools/test_about.lua`
+expects no Blackthornes Addons heading while Farmer is Retail's only one.
+`tools/test_onesettings.lua` runs the shared `tools/findsetting.lua` on
+a load with `foreverGlass`, since it picks Glass.
+
+Small look fixes Forever already made in shared files came over as they
+are (mob faces fit their round ring, run graph loot squares by quality,
+the gem marks drawn as one family, the kill count stepping under a
+casting nameplate), so the shared files stay the same. Rankings' coin by
+level reads Grind to 60, which Retail leaves out, so it shows nothing
+here (`Rankings.CoinNear` gives nil without `ns.LevelUp`).
+
+**Sync rule: Blend**, as section 2.

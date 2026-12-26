@@ -184,6 +184,32 @@ check("it keeps its model when hidden", model and Called(model, "SetKeepModelOnH
 check("the model is shown, the ring's ? is not", model:IsShown() and not first.face.mystery:IsShown())
 check("no longer waiting", not first.face.s.waiting)
 
+-- The picture sits inside its ring (a square model once poked its corners
+-- out past the ring). A model can't be clipped round, so its corners must
+-- stay inside the ring's painted circle, and a lid with a round hole, drawn
+-- over the model, hides all but a round picture.
+do
+    local face, half = first.face, Faces.SIZE / 2
+    local corner = Faces.MODEL / 2 * math.sqrt(2)
+    check("the model's corners stay inside the ring", corner <= half * Faces.RING_FILL, corner)
+    local lid = rawget(face, "lid")
+    check("a lid with a round hole covers the picture", lid ~= nil and lid.art ~= nil
+        and tostring(Faces.LID_ART or ""):find("PortraitLid$") ~= nil)
+    check("the lid draws over the model", lid and lid:GetFrameLevel() > model:GetFrameLevel(),
+        lid and (lid:GetFrameLevel() .. " vs " .. model:GetFrameLevel()))
+    -- The window raised and its frames given new levels: a redraw of the
+    -- same mob puts the lid back on top.
+    model:SetFrameLevel(lid:GetFrameLevel() + 3)
+    Draw()
+    check("a redraw keeps the lid over the model", lid:GetFrameLevel() > model:GetFrameLevel(),
+        lid:GetFrameLevel() .. " vs " .. model:GetFrameLevel())
+    check("the hole is no wider than the model, so no straight edge shows",
+        Faces.HOLE * 2 <= Faces.MODEL, Faces.HOLE)
+    local art = io.open(lfs_cwd .. "/Media/Frame/PortraitLid.tga", "rb")
+    check("the lid's picture ships", art ~= nil)
+    if art then art:close() end
+end
+
 -- One model per row, made once; a redraw of the same mob sets nothing.
 local made, sets = #models, CountCalls("SetCreature")
 asks = 0
@@ -266,15 +292,13 @@ UI:Tick()
 check("hidden: nothing is asked", asks == 0, asks)
 UI:Show()
 Draw()
-if ns.FoldWindow and ns.FoldWindow.IsFolded then
-    local real = ns.FoldWindow.IsFolded
-    ns.FoldWindow.IsFolded = function() return true end
-    asks = 0
-    UI:Tick()
-    UI:Draw()
-    check("folded: nothing is asked", asks == 0, asks)
-    ns.FoldWindow.IsFolded = real
-end
+local real = ns.FoldWindow.IsFolded
+ns.FoldWindow.IsFolded = function() return true end
+asks = 0
+UI:Tick()
+UI:Draw()
+check("folded: nothing is asked", asks == 0, asks)
+ns.FoldWindow.IsFolded = real
 check("faces make no timer of their own", (function()
     local src = io.open(lfs_cwd .. "/UI/MobFaces.lua"):read("*a")
     return not src:find("C_Timer", 1, true) and not src:find("OnUpdate", 1, true)
@@ -295,23 +319,22 @@ ZoneBoard:SetTab("finish")
 rows = Draw()
 
 -- 9. Click to target still lays its button over a row.
-if ns.ZoneBoardTarget then
-    local row = rows[1]
-    row._left = 100
-    row.GetBottom = function() return 460 end
-    row.GetWidth = function() return 324 end
-    row.GetHeight = function() return UI.FACE_ROW_H end
-    _G.InCombatLockdown = function() return false end
-    row:GetScript("OnEnter")(row)
-    local button = ns.ZoneBoardTarget.button
-    check("click to target still arms over a face row", button ~= nil and ns.ZoneBoardTarget.row == row)
-    row:GetScript("OnLeave")(row)
-end
+local row = rows[1]
+row._left = 100
+row.GetBottom = function() return 460 end
+row.GetWidth = function() return 324 end
+row.GetHeight = function() return UI.FACE_ROW_H end
+_G.InCombatLockdown = function() return false end
+row:GetScript("OnEnter")(row)
+local button = ns.ZoneBoardTarget.button
+check("click to target still arms over a face row", button ~= nil and ns.ZoneBoardTarget.row == row)
+row:GetScript("OnLeave")(row)
 
 -- 1. Settings and words.
 local src = io.open(lfs_cwd .. "/UI/Settings.lua"):read("*a")
-check("Settings has the Mob Faces switch",
-    src:find('kit:Switch(L["Mob Faces:"]', 1, true) ~= nil)
+check("Settings has the Mob Faces switch, never greyed",
+    src:find('kit:Switch(L["Mob Faces:"]', 1, true) ~= nil
+    and src:find("zoneBoardFaces:SetDisabled", 1, true) == nil)
 check("Set Default clears the key", src:find('"zoneBoardFaces"', 1, true) ~= nil)
 for _, lang in ipairs({ "deDE", "frFR", "esES", "ruRU", "zhCN" }) do
     local text = io.open(lfs_cwd .. "/Locale/" .. lang .. ".lua"):read("*a")
@@ -321,5 +344,4 @@ end
 
 UI:Hide()
 _G.C_TooltipInfo, _G.SetPortraitTexture, _G.GetTime, _G.UnitName = nil, nil, nil, nil
-_G.CreateFrame = create
 suite.done()

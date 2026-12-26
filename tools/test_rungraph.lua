@@ -21,6 +21,7 @@ ns.Tracker:OnEnable()
 TUI:OnEnable()
 
 local seconds, copper = nil, 0
+local keptRead = Graph.Read
 Graph.Read = function()
     if not seconds then return nil end
     return seconds, copper
@@ -28,7 +29,6 @@ end
 local zone = "Duskwood"
 _G.GetRealZoneText = function() return zone end
 local perHour
-local realPerHour = TUI.PerHour
 TUI.PerHour = function() return perHour end
 
 suite.check("on unless unticked", Graph.On() and ns.db.runGraph == nil)
@@ -122,6 +122,104 @@ zone = "Elwynn Forest"
 suite.check("another zone has its own", Graph.UsualIn(zone) == nil)
 zone = "Duskwood"
 
+-- The session timer stops: the graph goes back to the panel's own clock,
+-- whose time and gold the timer's run already added.
+do
+    local realRead, realTimer, realNow = Graph.Read, ns.SessionTimer, _G.GetTime
+    local realStarted, realSession = TUI.startedAt, ns.Value.Session
+    zone = "Duskwood"
+    ns.db.zonePace = {}
+    Graph.session = {}
+    Graph:Forget()
+    Graph.Read = keptRead
+    local now, gold, timing, began = 1000, 0, false, 0
+    _G.GetTime = function() return now end
+    TUI.startedAt = 1000
+    ns.Value.Session = function() return gold end
+    ns.SessionTimer = { On = function() return timing end, state = "running",
+        Seconds = function() return now - began end, Gained = function() return gold - 500 end }
+    local function Play(seconds)
+        for _ = 1, seconds / 10 do
+            now, gold = now + 10, gold + 100 / 6
+            Graph:Note()
+        end
+    end
+    gold = 0
+    Play(300)
+    gold, timing, began = 500, true, now
+    Play(360)
+    timing = false
+    Play(20)
+    local saved = ns.db.zonePace.Duskwood
+    suite.check("time already counted is not counted again", saved.s <= 680, saved.s)
+    suite.check("nor is the gold", saved.c <= 1140, saved.c)
+    Play(300)
+    suite.check("and play after it still counts", ns.db.zonePace.Duskwood.s >= 900, ns.db.zonePace.Duskwood.s)
+    -- A /reload with the panel kept: the clock goes on where it stopped, and
+    -- that play was counted before it.
+    Graph:Forget()
+    local before = ns.db.zonePace.Duskwood.s
+    Graph:Note()
+    suite.check("play from before a /reload is not counted again",
+        ns.db.zonePace.Duskwood.s == before, ns.db.zonePace.Duskwood.s - before)
+    Graph.Read, ns.SessionTimer, _G.GetTime = realRead, realTimer, realNow
+    TUI.startedAt, ns.Value.Session = realStarted, realSession
+    ns.db.zonePace, Graph.session = nil, {}
+    Graph:Forget()
+end
+
+--------------------------------------------------------------------------------
+-- Drop dots take the item's colour: a blue drop is a blue dot
+--------------------------------------------------------------------------------
+
+do
+    local Slim = ns.SlimBar
+    local FX = ns.TrackerFX
+    local bag = {}
+    local qualities = { ["Green Thing"] = 2, ["Blue Thing"] = 3, ["Purple Thing"] = 4, ["Orange Thing"] = 5 }
+    Slim.Counts = function()
+        local copy = {}
+        for name, count in pairs(bag) do copy[name] = count end
+        return copy
+    end
+    FX.QualityOf = function(name) return qualities[name] end
+    Graph:Forget()
+    local minute = 0
+    local function Loot(name)
+        if name then bag[name] = (bag[name] or 0) + 1 end
+        minute = minute + 1
+        seconds, copper = minute * 60, minute * 1000
+        TUI:Refresh()
+    end
+    Loot(nil)
+    Loot("Blue Thing")
+    Loot("Green Thing")
+    Loot("Purple Thing")
+    Loot("Orange Thing")
+    local dots = Graph.dots or {}
+    suite.check("each dot keeps its drop's quality", #dots == 4 and dots[1].q == 3 and dots[2].q == 2
+        and dots[3].q == 4 and dots[4].q == 5, #dots)
+
+    local r, g, b = Graph.DotColor(3)
+    suite.check("a blue drop is a blue dot", r == 0 and math.abs(g - 0.44) < 0.01 and math.abs(b - 0.87) < 0.01)
+    r, g, b = Graph.DotColor(4)
+    suite.check("an epic is purple", math.abs(r - 0.64) < 0.01 and math.abs(b - 0.93) < 0.01)
+    r, g, b = Graph.DotColor(nil)
+    suite.check("an unknown quality stays green", math.abs(r - 0.12) < 0.01 and g == 1 and b == 0)
+    -- A dot from before this change was a bare time.
+
+    local painted = {}
+    for index, dot in ipairs(Graph.strip.dots) do
+        dot.SetColorTexture = function(_, cr, cg, cb) painted[index] = { cr, cg, cb } end
+    end
+    Graph.drawn = nil
+    TUI:Refresh()
+    suite.check("the drawn dots wear those colours", painted[1] and painted[1][1] == 0
+        and painted[2] and painted[2][2] == 1 and painted[4] and painted[4][1] == 1
+        and math.abs(painted[4][2] - 0.5) < 0.01)
+
+end
+
 --------------------------------------------------------------------------------
 -- A Clear starts again
 --------------------------------------------------------------------------------
@@ -132,7 +230,6 @@ suite.check("a Clear starts a new run", #Graph.points == 1)
 seconds = nil
 TUI:Refresh()
 suite.check("no clock, no run", Graph.points == nil)
-TUI.PerHour = realPerHour
 
 --------------------------------------------------------------------------------
 -- The Run Recap

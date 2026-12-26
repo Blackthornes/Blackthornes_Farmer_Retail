@@ -84,9 +84,7 @@ do
             return control
         end
     end
-    for _, module in ipairs(ns.moduleOrder) do
-        if module.OnEnable then module:OnEnable() end
-    end
+    env.Enable(ns)
     ns.HandleSlash("settings")
     for _, addon in ipairs({ ADDON, "all" }) do
         for _, page in ipairs(ns.OneSettings.hub.entries[addon] and ns.OneSettings.hub.entries[addon].pages
@@ -94,6 +92,9 @@ do
             env.SettingsRows(ns, addon, page.key)
         end
     end
+    -- The Grind tab's switches, made when the tab is first picked.
+    ns.UI:Show()
+    ns.UI:ShowTab("grind")
     local named = 0
     for _, control in ipairs(made) do
         -- Words set when it was made; a row that names its switch later

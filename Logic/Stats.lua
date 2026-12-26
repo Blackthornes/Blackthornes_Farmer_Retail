@@ -58,14 +58,10 @@ Stats.WILD_VENDOR = 50
 -- Where gold comes from, in the order the chart stacks them.
 Stats.SOURCES = { "drops", "coin", "gather", "fish", "grey" }
 
--- Kinds of source a kill can be measured against.
-local CREATURE_KINDS = { mob = true }
-
 Stats.version = 0
 
 -- The tab's two views (the owner, 2026-10-13): this login, or everything
 -- kept. Saved as `statsView` (account wide, never rename it).
-Stats.VIEWS = { "session", "overall" }
 Stats.CURVE_KEEP = 400       -- points of this login's gold kept, then thinned
 
 --- The view the tab shows: "session" (the default) or "overall".
@@ -83,11 +79,7 @@ end
 -- The clock
 --------------------------------------------------------------------------------
 
-local function Now()
-    if type(GetTime) ~= "function" then return nil end
-    local ok, now = pcall(GetTime)
-    return ok and type(now) == "number" and now or nil
-end
+local Now = ns.Util.Now
 
 local function Clock()
     local fn = _G.time or (os and os.time)
@@ -410,6 +402,7 @@ function Stats:Kill(mobName, items, quantities)
             end
             Add(pace, "kills", 1)
             Add(pace, "seconds", gap)
+            self.sharedPace = nil
         end
     end
     self.lastKillAt = now
@@ -581,27 +574,8 @@ function Stats:Days(count, now)
     return list
 end
 
---- Gold by source over the last `count` days: { { key, copper } } in
---- SOURCES order, and the total.
-function Stats:Sources(count)
-    local totals = {}
-    for _, source in ipairs(Stats.SOURCES) do totals[source] = 0 end
-    for _, entry in ipairs(self:Days(count or 7)) do
-        if entry.day then
-            for _, source in ipairs(Stats.SOURCES) do
-                totals[source] = totals[source] + (Number(entry.day[source]) or 0)
-            end
-        end
-    end
-    local list, total = {}, 0
-    for _, source in ipairs(Stats.SOURCES) do
-        list[#list + 1] = { key = source, copper = totals[source] }
-        total = total + totals[source]
-    end
-    return list, total
-end
-
---- Gold by source in this login's session: the same shape as Sources.
+--- Gold by source in this login's session: { { key, copper } } in SOURCES
+--- order, and the total.
 function Stats:SessionSources()
     local sources = self.current and type(self.current.sources) == "table" and self.current.sources or {}
     local list, total = {}, 0
@@ -706,15 +680,6 @@ function Stats:Summary()
         summary.change = (summary.rate / summary.usual - 1) * 100
     end
 
-    local copper, seconds, kills = 0, 0, 0
-    for _, entry in ipairs(self:Days(7)) do
-        copper = copper + entry.copper
-        seconds = seconds + entry.seconds
-        kills = kills + entry.kills
-    end
-    summary.week, summary.weekSeconds, summary.weekKills = copper, seconds, kills
-    if seconds >= 60 then summary.killsPerHour = kills / seconds * 3600 end
-
     summary.streak, summary.longest = self:Streak()
 
     -- This session.
@@ -747,11 +712,6 @@ function Stats:Summary()
 
     local _, total, first = self:AllSources()
     summary.allCopper, summary.firstDay = total, first
-    local seconds = 0
-    for _, day in pairs(store and store.days or {}) do
-        if type(day) == "table" then seconds = seconds + (Number(day.seconds) or 0) end
-    end
-    summary.allSeconds = seconds
 
     local kills, kinds = 0, 0
     local Tracker = ns.Tracker
@@ -780,15 +740,21 @@ function Stats:SecondsPerKill(mobName)
     if type(pace) == "table" and (Number(pace.kills) or 0) >= Stats.PACE_MIN then
         return math.max(5, (Number(pace.seconds) or 0) / pace.kills), true
     end
-    local kills, seconds = 0, 0
-    for _, entry in pairs(store.pace) do
-        if type(entry) == "table" then
-            kills = kills + (Number(entry.kills) or 0)
-            seconds = seconds + (Number(entry.seconds) or 0)
+    -- Over every mob: added up once until the next timed kill (Stats:Kill),
+    -- since the lists ask it for hundreds of mobs in a row.
+    local shared = self.sharedPace
+    if not (shared and shared.from == store.pace) then
+        shared = { from = store.pace, kills = 0, seconds = 0 }
+        for _, entry in pairs(store.pace) do
+            if type(entry) == "table" then
+                shared.kills = shared.kills + (Number(entry.kills) or 0)
+                shared.seconds = shared.seconds + (Number(entry.seconds) or 0)
+            end
         end
+        self.sharedPace = shared
     end
-    if kills < Stats.PACE_MIN then return nil end
-    return math.max(5, seconds / kills), false
+    if shared.kills < Stats.PACE_MIN then return nil end
+    return math.max(5, shared.seconds / shared.kills), false
 end
 
 --- Mobs you have killed enough to measure, by gold an hour at your kill
@@ -865,25 +831,40 @@ function Stats:Luck(view)
     end
     if not mobs then return nil end
     local items, kills = {}, 0
+    -- The same few hundred drops come up under every mob.
+    local hides = {}
+    local function Hides(name)
+        local hidden = hides[name]
+        if hidden == nil then
+            hidden = ns.DB:HidesItem(name) and true or false
+            hides[name] = hidden
+        end
+        return hidden
+    end
 
+    local byName = ns.DB:ByName()
     for mobName, mob in pairs(mobs) do
         local rated = false
         local seen = {}
-        for _, source in ipairs(ns.DB:ByName()[mobName] or {}) do
-            local item = ns.DB:ItemOf(source)
-            if item and source.chance and CREATURE_KINDS[ns.DB.KindOf(source)] and not seen[item.name]
-                and not ns.DB:HidesItem(item.name) then
+        -- Only an item with a stack kept in the mob's tally has a size of
+        -- its own (Tracker:StackSize); every other one is one.
+        local tally = Tracker and Tracker:Tally(mobName)
+        local stacks = type(tally) == "table" and type(tally.stacks) == "table" and tally.stacks or {}
+        for index, source in ipairs(byName[mobName] or {}) do
+            local item = ns.DB:ItemAt(mobName, index)
+            if item and source.chance and ns.DB.KindOf(source) == "mob" and not seen[item.name]
+                and not Hides(item.name) then
                 seen[item.name] = true
                 rated = true
-                local stack = Tracker and Tracker:StackSize(mobName, item.name) or 1
+                local stack = stacks[item.name] and Number(Tracker:StackSize(mobName, item.name)) or 1
                 local row = items[item.name]
                 if not row then
                     row = { name = item.name, got = 0, expected = 0, id = item.id }
                     items[item.name] = row
                 end
-                row.expected = row.expected + mob.kills * source.chance / 100 * (Number(stack) or 1)
-                local got = Number(mob.items[item.name]) or 0
-                if mob.corpses then got = got * (Number(stack) or 1) end
+                row.expected = row.expected + mob.kills * source.chance / 100 * stack
+                local got = mob.items[item.name] and Number(mob.items[item.name]) or 0
+                if mob.corpses then got = got * stack end
                 row.got = row.got + got
             end
         end

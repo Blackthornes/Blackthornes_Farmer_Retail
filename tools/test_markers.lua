@@ -34,9 +34,7 @@ _G.GetCVar = function(name) return cvars[name] end
 local facing = 0
 _G.GetPlayerFacing = function() return facing end
 
-for _, module in ipairs(ns.moduleOrder) do
-    if module.OnEnable then module:OnEnable() end
-end
+env.Enable(ns)
 
 suite.check("markers are on by default on both maps",
     MapMarkers.WorldOn() and MapMarkers.MinimapOn())

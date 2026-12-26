@@ -34,9 +34,6 @@
 
 local addonName, ns = ...
 local L = ns.L or setmetatable({ Format = string.format }, { __index = function(_, key) return key end })
-if not L.Format then
-    L.Format = function(key, ...) return string.format(L[key], ...) end
-end
 
 local TravelCard = ns.NewModule("TravelCard")
 
@@ -198,7 +195,6 @@ function TravelCard:Build()
     self.count:SetPoint("TOPLEFT", self.sub, "BOTTOMLEFT", 0, -2)
     self.count:SetPoint("RIGHT", dial, "LEFT", -6, 0)
     self.count:SetWordWrap(true)
-    self.dial = dial
 
     -- Stop and Show on Map, only while the mouse is on the box.
     self.show = Widgets.CreateButton(frame, L["Show on Map"], function() TravelCard:ShowOnMap() end,
@@ -234,7 +230,6 @@ end
 --- Thin glass while the mouse is away; solid, with the buttons, on it.
 function TravelCard:SetSolid(solid)
     local frame = self.frame
-    if not frame then return end
     solid = solid and true or false
     if self.solid == solid then return end
     self.solid = solid
@@ -251,7 +246,6 @@ end
 --- off them all.
 function TravelCard:Left()
     local frame = self.frame
-    if not frame then return end
     if not MouseOn(frame) then
         self:SetSolid(false)
         return
@@ -307,7 +301,6 @@ end
 --- Sizes the box to its words, and the buttons when they show.
 function TravelCard:Fit()
     local frame = self.frame
-    if not frame then return end
     local room = self:GemRoom()
     if self.dial and self.glassBody then
         self.dial:ClearAllPoints()
@@ -347,7 +340,9 @@ function TravelCard:RestorePlace()
     local sw = ns.SharedWindow
     local placed = sw and sw.ShelfPlace and sw.ShelfPlace(frame, "travel.shared", {
         shelf = "right",
+        -- Under the arrow or a panel it takes no room on the shelf.
         free = function()
+            if TravelCard.hung then return false end
             local saved = DB()
             return not (saved and tonumber(saved.travelCardX) and tonumber(saved.travelCardY))
         end,
@@ -385,6 +380,7 @@ function TravelCard:Hang()
         if ok and tonumber(wide) and wide > 100 then width = wide end
     end
     if where == self.where and anchor == self.anchor and width == self.width then return end
+    local was = self.where
     self.where, self.anchor, self.width = where, anchor, width
     self.hung = where ~= "free" and where or nil
     frame:SetWidth(width)
@@ -404,12 +400,18 @@ function TravelCard:Hang()
     end
     if self.close then self.close:SetShown(where ~= "panel") end
     self:Fit()
+    -- It left the shelf or came back while showing, which the shelf can't
+    -- hear: the pieces under it are laid again.
+    local sw = ns.SharedWindow
+    if was and (was == "free") ~= (where == "free") and sw and sw.ShelfChanged then
+        sw.ShelfChanged("travel.shared")
+    end
 end
 
 --- What the second line says when the arrow gives nothing.
 function TravelCard.SubLine(step)
     if step.kind == "fly" then return L["Talk to the flight master"] end
-    if step.kind == "boat" or step.kind == "zeppelin" then return L["Get on when it stops"] end
+    if step.kind == "boat" or step.kind == "zeppelin" or step.kind == "skycutter" then return L["Get on when it stops"] end
     if step.kind == "hearth" or step.kind == "teleport" then
         return L.Format("It takes you to %s", ns.Travel.ShortName(step.to and step.to.name) or "?")
     end
@@ -445,7 +447,8 @@ function TravelCard.Lines(state)
     if type(title) ~= "string" or title == "" then title = trip.line or (ns.Travel.StepWords(step)) end
     local sub = state.note
     if type(sub) ~= "string" or sub == "" then sub = trip.small end
-    if type(sub) ~= "string" or sub == "" then sub = TravelCard.SubLine(step) end
+    -- On board a ship there is nothing left to get on.
+    if (type(sub) ~= "string" or sub == "") and not trip.riding then sub = TravelCard.SubLine(step) end
     local index = trip.index or ((plan.done or 0) + 1)
     local count = trip.count or ((plan.done or 0) + #(plan.steps or {}))
     local where

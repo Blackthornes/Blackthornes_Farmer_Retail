@@ -380,8 +380,7 @@ end
 function Share.ZoneHere(zone)
     if type(zone) ~= "string" then return zone end
     local english = Share.EnglishZone(zone)
-    if ns.Spots and ns.Spots.Show then return ns.Spots.Show(english) or english end
-    return english
+    return ns.Spots.Show(english) or english
 end
 
 --- A "Lake Nazferiti, Stranglethorn Vale" place with its zone as this
@@ -496,7 +495,6 @@ end
 
 --- Is `name` a node the data knows?
 local function DataNodeName(name)
-    if not ns.DB then return false end
     local changes = ns.DB.changes
     if not Share.dataNodes or Share.dataNodesAt ~= changes then
         local names = {}
@@ -659,7 +657,6 @@ end
 function Share.Canonical(sectionKey, key, record, memo, learned)
     key, record = Share.NamesHere(sectionKey, key, record, memo, learned)
     local harvest = ns.Harvest
-    if not (harvest and harvest.KnownNpcName) then return key, record end
     if sectionKey == "h" and harvest.Unnamed and harvest.Unnamed(record) then
         local npcID = tonumber(record.npc) or tonumber(record.mob:match("%d+"))
         local name = npcID and harvest.KnownNpcName(npcID)
@@ -840,6 +837,12 @@ function Share:Held(state)
     if type(held.hashes) ~= "table" then held.hashes = {} end
     if type(held.credit) ~= "table" then held.credit = {} end
     for _, section in ipairs(SECTIONS) do
+        -- Kept as a line of text between syncs (Logic/DropPack.lua). One
+        -- that can't be read is asked for again: the credit stands apart, so
+        -- nothing counts twice.
+        if type(held.hashes[section.key]) == "string" then
+            held.hashes[section.key] = ns.DropPack.Open(held.hashes[section.key])
+        end
         if type(held.hashes[section.key]) ~= "table" then held.hashes[section.key] = {} end
         if type(held.credit[section.key]) ~= "table" then held.credit[section.key] = {} end
     end
@@ -1100,7 +1103,6 @@ function Share:Serve(state)
         end
         if #batch > 0 then
             Comm:SendTable("C", batch, "WHISPER", state.name)
-            state.sentAt = time()
         end
         C_Timer.After(0.5, Step)
     end
@@ -1146,6 +1148,13 @@ function Share:Accept(state, entry)
         for _ in pairs(credit) do count = count + 1 end
         if count >= Share.MAX_HELD then return nil, "too many" end
     end
+    -- Kept as text between syncs (Logic/DropPack.lua). A line that can't be
+    -- read is left alone: started again, its counts would be lost or doubled.
+    if type(credit[key]) == "string" or type(store[key]) == "string" then
+        local taken, kept = ns.DropPack.Open(credit[key]), ns.DropPack.Open(store[key])
+        if (credit[key] ~= nil and not taken) or (store[key] ~= nil and not kept) then return nil, "unreadable text" end
+        credit[key], store[key] = taken, kept
+    end
     if type(credit[key]) ~= "table" then credit[key] = {} end
 
     local own = OwnRecord(section, store, key, record)
@@ -1167,8 +1176,6 @@ function Share:OnRecords(sender, batch, channel)
         if ok then taken = taken + 1 else ns.Debug("share: a record from", tostring(sender), "was not taken:", tostring(why)) end
     end
     if taken > 0 then
-        state.receivedAt = time()
-        self.taken = (self.taken or 0) + taken
         -- A guildmate's counts are not the player's: only the guild's rates
         -- in the database move (GuildShare:Received).
         if state.owner then state.owner:Received(state, taken) else self:Changed() end
@@ -1413,6 +1420,7 @@ ns.RegisterCommand("share", L["share kills, drop rates and gathering with your o
         elseif word == "drops" and ns.Contribute then
             local choice = (rest or ""):lower()
             if choice == "log" then return ns.Contribute:PrintLog() end
+            if choice == "unpack" or choice == "pack" then return ns.Contribute:SetPacked(choice == "pack") end
             if choice == "on" or choice == "off" then ns.Contribute:SetOn(choice == "on") end
             ns.Print(ns.Contribute:Describe())
         else

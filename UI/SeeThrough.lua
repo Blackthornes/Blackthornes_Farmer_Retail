@@ -97,8 +97,11 @@ local ROUND = [[Interface\CharacterFrame\TempPortraitAlphaMask]]
 
 --- The round See-Through button on a panel that stays up while you play
 --- (Grind to 60's mini panel, Kills & Loot and the Zone Board; the owner,
---- 2026-12-10): a dark disc with its left half gold, brighter while the
---- panel is see-through. A click calls opts.flip(); opts.on() says whether
+--- 2026-12-10): a dark disc with a ring on it, empty while off and with its
+--- left half filled in gold while the panel is see-through (2026-12-21,
+--- HouseKit.SeeMark; before its art, the half was always gold and only
+--- brightened). In the house look it is a gold gem like the lock and fold
+--- gems beside it, its ring and half in their dark ink. A click calls opts.flip(); opts.on() says whether
 --- it is on; opts.size (16). button:Paint() puts it in step after a change
 --- made elsewhere. With opts.id (a panel in PANELS) it flips that panel and
 --- follows its level however it is changed.
@@ -128,25 +131,26 @@ function SeeThrough.Round(parent, opts)
     round.half:SetSize(face / 2, face)
     round.half:SetTexture(ROUND)
     round.half:SetTexCoord(0, 0.5, 0, 1)
+    local kit = ns.HouseKit
+    kit.SeeMark(round, size, { gem = true })
     function round:Paint()
         local ok, on = pcall(opts.on or function() return false end)
         on = ok and on == true
-        self.half:SetVertexColor(Theme.Unpack(on and "accentHi" or "accent"))
-        self.half:SetAlpha(on and 1 or 0.75)
+        kit.PaintSee(self, on)
     end
     round:SetScript("OnClick", function()
         if opts.flip then opts.flip() end
         round:Paint()
     end)
     round:SetScript("OnEnter", function(self)
-        self.back:SetVertexColor(Theme.Unpack("accent"))
+        kit.LightSee(self, true)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine(L["See-Through:"], Theme.Unpack("heading"))
         GameTooltip:Show()
     end)
     round:SetScript("OnLeave", function(self)
-        self.back:SetVertexColor(Theme.Unpack("border"))
+        kit.LightSee(self, false)
         if GameTooltip then GameTooltip:Hide() end
     end)
     round:Paint()

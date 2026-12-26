@@ -1,5 +1,4 @@
--- The kill panel's effects (2026-09-26: "dopamine hits as you're
--- killing stuff"), and the addon's own sounds.
+-- The kill panel's effects (2026-09-26), and the addon's own sounds.
 --
 -- What matters: the first redraw (login, or the panel shown again) only takes
 -- note, a later one moves exactly
@@ -170,7 +169,6 @@ suite.check("the popped icon lands back in its place",
     landedX == cloakSlot.baseX and landedY == cloakSlot.baseY, tostring(landedX) .. "," .. tostring(landedY))
 
 -- A second fang is not new: its count goes up and says so.
-Settle()
 Loot("Mangy Wolf", { FANG })
 local _, fangSlot = Icon("Large Fang")
 suite.check("an icon whose count went up lights up", fangSlot and Moving(fangSlot))
@@ -334,8 +332,5 @@ suite.check("falls back to the built-in chime", ids[1] == 12891, ids[1])
 
 _G.PlaySoundFile = function() error("no such file") end
 suite.check("an error is a refusal", Tracker.PlayFile(Tracker.SOUNDS.unlock) == false)
-
-_G.PlaySoundFile = nil
-_G.PlaySound = nil
 
 suite.done()

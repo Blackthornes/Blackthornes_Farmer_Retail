@@ -20,8 +20,10 @@
 -- in the house look rather than drawing it blank. The probes of the addons
 -- that have one (Tradeskills' /bts probe) list what the client has.
 --
--- The same file is in Blackthornes Tradeskills, Equipment and Pets (only the
--- header comment differs); a fix to it belongs in all four.
+-- The same file is in Farmer, Tradeskills, Equipment, Pets and Butler; a fix
+-- to it belongs in all five. Different on purpose: the slim frame, only in
+-- Tradeskills, and greyed check boxes, not there (its boxes never grey out).
+-- Equipment also reads SetDesaturated's answer its own way in Portrait.
 
 local ADDON, ns = ...
 
@@ -207,8 +209,6 @@ local function HasAll(...)
     return true
 end
 
---- Put a texture out of sight for good: code that shows it again (a tick
---- drawn, a light raised) leaves it see-through.
 --- Put out a piece of the house look for good. The house code shows and
 --- fades these again (hover, the tab picked, the strip's glow), and a
 --- gradient faded with SetAlpha alone stayed lit on Forever, so it is hidden

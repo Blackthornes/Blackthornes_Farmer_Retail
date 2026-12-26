@@ -203,6 +203,8 @@ function Goals:SetCountsBank(on)
     -- on the read after.
     self:Update(true)
     self:Update()
+    -- A saved farm's run counts on from the new number.
+    if ns.SavedFarms then ns.SavedFarms:CountBags() end
 end
 
 --------------------------------------------------------------------------------
@@ -296,8 +298,6 @@ local function ClientKnowsName(text)
     local ok, id = pcall(fn, text)
     return ok and type(id) == "number" and id > 0
 end
-
-Goals.ClientKnowsName = ClientKnowsName
 
 --- The item a typed name means: the database's own spelling when it knows
 --- it, else what you typed, as long as it looks like a name.
@@ -522,8 +522,8 @@ function Goals:BestSpot(name)
         local level = ns.Harvest.PlayerLevel() or 1
 
         for _, source in ipairs(ns.Search:SortedSources(item)) do
-            local low = source.minLevel or 0
-            if not best or low <= level then best = source end
+            -- One with no level known comes last, and only for want of any.
+            if not best or (source.minLevel and source.minLevel <= level) then best = source end
         end
     end
 
@@ -651,6 +651,19 @@ end
 -- Events
 --------------------------------------------------------------------------------
 
+--- Whether a rise in the bags now is loot: `away` while the bank, the mail,
+--- a vendor, the auction house or a trade is open or just closed, `quiet`
+--- while the bags still fill in. For a saved farm's run
+--- (Logic/SavedFarms.lua), which can loot with the crafting window open.
+function Goals:Holding()
+    local now = Now()
+    local away = now < (self.movedUntil or 0)
+    for kind in pairs(self.away) do
+        if kind ~= "craft" then away = true end
+    end
+    return away, now < (self.quietUntil or 0)
+end
+
 --- After login, a /reload or a loading screen: quiet while the bags fill in,
 --- then one read that can finish a goal they took to its number.
 function Goals:Settle()
@@ -658,6 +671,7 @@ function Goals:Settle()
     if C_Timer and type(C_Timer.After) == "function" then
         pcall(C_Timer.After, SETTLE + 1, function()
             Goals:Update()
+            if ns.SavedFarms then ns.SavedFarms:CountBags() end
             -- Shown again here too: at login the client can keep the
             -- character's name to itself for a moment, and with no owner
             -- the panel hid with nothing to show. A count change is not
@@ -698,6 +712,7 @@ end
 function Goals:WindowClosed(kind)
     self.away[kind] = nil
     self.awayUntil = Now() + AWAY_GRACE
+    if kind ~= "craft" then self.movedUntil = self.awayUntil end
     -- Whatever moved while it was open is already counted; read the
     -- bags once more so the next loot is measured from here.
     self:Update(true)
@@ -801,7 +816,6 @@ ns.RegisterCommand("goal", L["set a gathering goal: /farm goal Copper Ore 40 (re
     end
 
     ns.Print(L.Format("goal set: %s %s. You have %d, %d to go.",
-
         Util.Colored("good", tostring(goal.target)), Util.ColorItemOr("accent", goal.item),
         goal.have, Goals.Left(goal)))
     if ns.GoalsUI then ns.GoalsUI:Show() end

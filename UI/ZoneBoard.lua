@@ -30,7 +30,6 @@ local L = ns.L
 -- HOME, in the gap between Kills & Loot and the XP bar.
 
 local ZoneBoardUI = ns.NewModule("ZoneBoardUI")
-ns.ZoneBoardUI = ZoneBoardUI
 
 ZoneBoardUI.WIDTH = 340
 ZoneBoardUI.PAD = 8
@@ -47,6 +46,7 @@ ZoneBoardUI.RESORT = 5        -- seconds between re-sorts by distance
 ZoneBoardUI.SPOT_KEY = "farmer.zoneboard"
 ZoneBoardUI.ORANGE = { 1, 0.5, 0.25 }
 ZoneBoardUI.EYE = 20          -- the heat map eye on each row (and its gap)
+ZoneBoardUI.SMALL_EYE = 17    -- an eye this wide or less takes the small eyes
 ZoneBoardUI.RIGHT_W = 64      -- the yards or worth column, narrower beside the eye
 ZoneBoardUI.RIGHT_W_EYE = 54
 ZoneBoardUI.COMPACT_ROWS = 2   -- rows shown while compact
@@ -59,6 +59,7 @@ ZoneBoardUI.HOME = { "TOP", "TOP", -450, -40 }
 ZoneBoardUI.STRIP_ARROW = [[Interface\AddOns\Blackthornes_Farmer\Media\Frame\SortArrow]]
 
 local Theme, Widgets, Util = ns.Theme, ns.Widgets, ns.Util
+local EYE_ART = ([[Interface\AddOns\%s\Media\Frame\]]):format(ADDON)
 
 local function Board() return ns.ZoneBoard end
 
@@ -69,9 +70,7 @@ function ZoneBoardUI:RowH()
     return FacesOn() and self.FACE_ROW_H or self.ROW_H
 end
 
-local function Fighting()
-    return type(InCombatLockdown) == "function" and InCombatLockdown() and true or false
-end
+local Fighting = ns.Util.InCombat
 
 --- Colour a label by a key, "orange" for a mob well above you.
 function ZoneBoardUI.Paint(label, key)
@@ -112,23 +111,29 @@ function ZoneBoardUI.Track(ring, size)
     return track
 end
 
---- A row's ring: one dot for each kill toward 20, with "11/20" inside.
-function ZoneBoardUI.KillRing(parent)
-    local size = ZoneBoardUI.KILL_RING
-    local need = ns.Tracker.MIN_KILLS
+-- A ring `size` across of `count` dots, `dotSize` each, `radius` out from
+-- its middle, from the top clockwise.
+local function DotRing(parent, size, count, radius, dotSize)
     local ring = CreateFrame("Frame", nil, parent)
     ring:SetSize(size, size)
     ring.track = ZoneBoardUI.Track(ring, size)
     ring.dots = {}
-    local radius = size / 2 - 2.5
-    for i = 1, need do
-        local angle = math.pi / 2 - (i - 1) / need * 2 * math.pi
+    for i = 1, count do
+        local angle = math.pi / 2 - (i - 1) / count * 2 * math.pi
         local dot = ring:CreateTexture(nil, "ARTWORK")
-        dot:SetSize(4, 4)
+        dot:SetSize(dotSize, dotSize)
         dot:SetTexture(([[Interface\AddOns\%s\Media\Frame\HeatDot]]):format(ADDON))
         dot:SetPoint("CENTER", ring, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
         ring.dots[i] = dot
     end
+    return ring
+end
+
+--- A row's ring: one dot for each kill toward 20, with "11/20" inside.
+function ZoneBoardUI.KillRing(parent)
+    local size = ZoneBoardUI.KILL_RING
+    local need = ns.Tracker.MIN_KILLS
+    local ring = DotRing(parent, size, need, size / 2 - 2.5, 4)
     ring.text = Theme.CreateLabel(ring, "tiny", "text", "CENTER")
     ring.text:SetPoint("CENTER", 0, 0)
     function ring:SetKills(kills)
@@ -177,10 +182,8 @@ local function Glass(row)
     row.edge:SetColorTexture(Theme.Unpack("accentHi"))
     row.edge:Hide()
     -- Transparent (UI/SeeThrough.lua's "zoneboard"); the gold edge stays.
-    if ns.SeeThrough then
-        ns.SeeThrough:AddGlass("zoneboard", row.stripe)
-        ns.SeeThrough:AddGlass("zoneboard", row.line)
-    end
+    ns.SeeThrough:AddGlass("zoneboard", row.stripe)
+    ns.SeeThrough:AddGlass("zoneboard", row.line)
 end
 
 --- Dark glass by place; glassActive and a gold left edge when picked,
@@ -289,19 +292,8 @@ end
 
 --- The ring of gold dots round "9/14": lit as far as the zone is done.
 function ZoneBoardUI:MakeRing(parent)
-    local ring = CreateFrame("Frame", nil, parent)
-    ring:SetSize(48, 48)
-    ring.track = ZoneBoardUI.Track(ring, 48)
-    ring.dots = {}
-    local count, radius = self.DOTS, 21
-    for i = 1, count do
-        local angle = math.pi / 2 - (i - 1) / count * 2 * math.pi
-        local dot = ring:CreateTexture(nil, "ARTWORK")
-        dot:SetSize(5, 5)
-        dot:SetTexture(([[Interface\AddOns\%s\Media\Frame\HeatDot]]):format(ADDON))
-        dot:SetPoint("CENTER", ring, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
-        ring.dots[i] = dot
-    end
+    local count = self.DOTS
+    local ring = DotRing(parent, 48, count, 21, 5)
     ring.text = Theme.CreateLabel(ring, "small", "text", "CENTER")
     ring.text:SetPoint("CENTER")
     function ring:SetShare(done, total)
@@ -338,13 +330,9 @@ function ZoneBoardUI:Build()
 
     local back = Theme.Fill(frame, "window")
     if ns.SeeThrough then ns.SeeThrough:AddGlass("zoneboard", back) end
-    if ns.Titanforged then
         self.trim = ns.Titanforged:Dress(frame, { title = L["ZONE BOARD"], unnamed = true, close = function() ZoneBoardUI:Hide() end })
         local left, right, top, bottom = ns.Titanforged.Reach(self.trim)
         if frame.SetClampRectInsets then pcall(frame.SetClampRectInsets, frame, -left, right, top, -bottom) end
-    else
-        Theme.Border(frame, "borderLit")
-    end
     -- The box, for borderless (UI/PanelStyle.lua): the fill, the rim, the
     -- light, the corners and the glint, taken before anything else goes on.
     local chrome = ns.PanelStyle and ns.PanelStyle.Chrome(frame) or {}
@@ -364,15 +352,13 @@ function ZoneBoardUI:Build()
         get = function() return ns.db and ns.db.zoneBoardScale end,
         save = function(percent) if ns.db then ns.db.zoneBoardScale = percent end end,
     })
-    if ns.FoldWindow and ns.FoldWindow.Add then
-        self.foldGem = ns.FoldWindow:Add(frame, { key = "ZoneBoard", onToggle = function() ZoneBoardUI:Draw() end,
-            -- Folded, the button's tooltip names the mob hunted.
-            line = function()
-                local board = Board()
-                local target = board:Hunting() and board:Target() or nil
-                return ZoneBoardUI.FoldTitle(board.Here(), target)
-            end })
-    end
+    self.foldGem = ns.FoldWindow:Add(frame, { key = "ZoneBoard", onToggle = function() ZoneBoardUI:Draw() end,
+        -- Folded, the button's tooltip names the mob hunted.
+        line = function()
+            local board = Board()
+            local target = board:Hunting() and board:Target() or nil
+            return ZoneBoardUI.FoldTitle(board.Here(), target)
+        end })
     -- The lock gem left of the fold gem (Lock Panels, 2026-12-08).
     local beside = self.foldGem or (self.trim and rawget(self.trim, "closeButton"))
     if ns.PanelLock and beside then
@@ -403,18 +389,12 @@ function ZoneBoardUI:Build()
     -- FINISH's head: the ring and the counts.
     local head = CreateFrame("Frame", nil, frame)
     head:SetHeight(self.HEAD_H)
-    head:SetPoint("TOPLEFT", pad, -pad - 34)
-    head:SetPoint("TOPRIGHT", -pad, -pad - 34)
     self.head = head
     self.ring = self:MakeRing(head)
     self.ring:SetPoint("LEFT", 4, 0)
     self.headline = Theme.CreateLabel(head, "normal", "text")
-    self.headline:SetPoint("TOPLEFT", self.ring, "TOPRIGHT", 12, -6)
-    self.headline:SetPoint("RIGHT", head, "RIGHT", -4, 0)
     self.headline:SetWordWrap(true) -- wrap, never "..."
     self.headsub = Theme.CreateLabel(head, "tiny", "muted")
-    self.headsub:SetPoint("TOPLEFT", self.headline, "BOTTOMLEFT", 0, -4)
-    self.headsub:SetPoint("RIGHT", head, "RIGHT", -4, 0)
     self.headsub:SetWordWrap(true)
 
     -- FINISH's ticks.
@@ -460,10 +440,8 @@ function ZoneBoardUI:Build()
     self.nextMob:Hide()
     self.stop:Hide()
     -- Transparent thins the buttons with the glass; their gold stays a little.
-    if ns.SeeThrough then
-        for _, button in ipairs({ self.go, self.skip, self.save, self.nextMob, self.stop }) do
-            if button.background then ns.SeeThrough:AddGlass("zoneboard", button.background, self.BUTTON_FLOOR, true) end
-        end
+    for _, button in ipairs({ self.go, self.skip, self.save, self.nextMob, self.stop }) do
+        if button.background then ns.SeeThrough:AddGlass("zoneboard", button.background, self.BUTTON_FLOOR, true) end
     end
     self.foot = Theme.CreateLabel(frame, "tiny", "muted")
     self.foot:SetWordWrap(true)
@@ -582,19 +560,8 @@ function ZoneBoardUI:PaintTabs(changed)
     if strip.lineGlow then strip.lineGlow:Hide() end
 end
 
---- Show More's words: the game's yellow while borderless, the house gold
---- boxed; brighter under the mouse.
 function ZoneBoardUI:PaintStrip(hover)
-    local strip = self.strip
-    if not strip then return end
-    if hover then
-        strip.label:SetTextColor(Theme.Unpack("accentHi"))
-    elseif ZoneBoardUI.Bare() then
-        local y = ns.PanelStyle.YELLOW
-        strip.label:SetTextColor(y[1], y[2], y[3])
-    else
-        strip.label:SetTextColor(Theme.Unpack("heading"))
-    end
+    ns.PanelStyle.PaintStrip(self.strip, hover, ZoneBoardUI.Bare())
 end
 
 --------------------------------------------------------------------------------
@@ -634,13 +601,23 @@ function ZoneBoardUI:MakeStrip(frame)
     strip.label = Theme.CreateLabel(strip, "tiny", "heading", "CENTER")
     strip.label:SetPoint("CENTER", -6, 0)
     strip.arrow = strip:CreateTexture(nil, "OVERLAY")
-    strip.arrow:SetTexture(self.STRIP_ARROW)
-    strip.arrow:SetSize(8, 8)
-    strip.arrow:SetPoint("LEFT", strip.label, "RIGHT", 4, 0)
+    self.DressStripArrow(strip)
     strip:SetScript("OnEnter", function() ZoneBoardUI:PaintStrip(true) end)
     strip:SetScript("OnLeave", function() ZoneBoardUI:PaintStrip(false) end)
     strip:SetScript("OnClick", function() ZoneBoardUI:SetOpen(not ZoneBoardUI.IsOpen()) end)
     return strip
+end
+
+--- The arrow after Show More: the family's open V, as on a drop-down, or
+--- the small triangle on a client that lacks it. Its middle is 8 past the
+--- words. The Grind to 60 panel's strip has the same one.
+function ZoneBoardUI.DressStripArrow(strip)
+    local kit = ns.HouseKit
+    local chevron = kit and kit.HasArt and kit.HasArt("ChevronDown")
+    strip.arrow:SetTexture(chevron and EYE_ART .. "ChevronDown" or ZoneBoardUI.STRIP_ARROW)
+    local size = chevron and 12 or 8
+    strip.arrow:SetSize(size, size)
+    strip.arrow:SetPoint("CENTER", strip.label, "RIGHT", 8, 0)
 end
 
 function ZoneBoardUI:FillStrip()
@@ -722,9 +699,10 @@ function ZoneBoardUI.BestFoot(mysteries)
     return line
 end
 
---- "Skull Rock", or the zone when the drop list names no place.
 --- The eye on a row (the owner said build it, 2026-11-18): turns the mob's
 --- kill heat on or off (Heat:TogglePicked). Shown only while Kill Heat is on.
+--- On, a filled gold eye; off, an outline eye with a grey dot; with no spot
+--- kept yet, the outline alone, dim (tools/make_eye_art.py, 2026-12-21).
 function ZoneBoardUI.Eye(row)
     local size = ZoneBoardUI.EYE
     local eye = CreateFrame("Button", nil, row)
@@ -739,7 +717,7 @@ function ZoneBoardUI.Eye(row)
     eye.art = eye:CreateTexture(nil, "ARTWORK")
     eye.art:SetPoint("CENTER")
     eye.art:SetSize(size - 4, size - 4)
-    eye.art:SetTexture(([[Interface\AddOns\%s\Media\Frame\Eye]]):format(ADDON))
+    eye.art:SetTexture(EYE_ART .. "Eye")
     -- The hover words: on or off, and a note while no spot is kept.
     local function Tip()
         local data = row.data
@@ -776,7 +754,36 @@ function ZoneBoardUI.EyesOn()
     return ns.Heat ~= nil and ns.Heat.Recording() and true or false
 end
 
---- Set a row's eye: hidden, off (grey), on (gold and lit), dim with no spot.
+--- Paint an eye: on, off, or off with no spot kept yet. A small eye
+--- (every row's, 16 across) takes the small eyes, drawn for that size with a
+--- faint dark edge. A client not restarted since the small eyes came takes
+--- the eyes for each state, and one older still keeps the one eye, gold and
+--- lit when on.
+function ZoneBoardUI.PaintEye(eye, on, spots)
+    local kit = ns.HouseKit
+    local function Has(suffix)
+        return kit and kit.HasArt and kit.HasArt("EyeOn" .. suffix) and kit.HasArt("EyeOff" .. suffix)
+            and kit.HasArt("EyeEmpty" .. suffix)
+    end
+    local width
+    pcall(function() width = eye.art:GetWidth() end)
+    local suffix = type(width) == "number" and width > 0 and width <= ZoneBoardUI.SMALL_EYE and Has("Small")
+        and "Small" or ""
+    local states = Has(suffix)
+    eye.on = on
+    if states then
+        eye.art:SetTexture(EYE_ART .. (on and "EyeOn" or spots and "EyeOff" or "EyeEmpty") .. suffix)
+        eye.art:SetVertexColor(Theme.Unpack(on and "accent" or "muted"))
+        eye.glow:SetShown(false)
+    else
+        eye.art:SetTexture(EYE_ART .. "Eye")
+        eye.art:SetVertexColor(Theme.Unpack(on and "accentHi" or "muted"))
+        eye.glow:SetShown(on)
+    end
+    eye:SetAlpha((on or spots) and 1 or 0.4)
+end
+
+--- Set a row's eye: hidden, off (grey), on (gold), dim with no spot.
 function ZoneBoardUI:FillEye(row)
     local eye, data = row.eye, row.data
     local shown = ZoneBoardUI.EyesOn() and data ~= nil
@@ -785,11 +792,7 @@ function ZoneBoardUI:FillEye(row)
     row.right:SetPoint("RIGHT", shown and -(ZoneBoardUI.EYE + 8) or -6, 0)
     row.right:SetWidth(shown and ZoneBoardUI.RIGHT_W_EYE or ZoneBoardUI.RIGHT_W)
     if not shown then return end
-    local on = ns.Heat:IsPicked(data.name)
-    eye.on = on
-    eye.art:SetVertexColor(Theme.Unpack(on and "accentHi" or "muted"))
-    eye.glow:SetShown(on)
-    eye:SetAlpha((on or ns.Heat:HasSpots(data.name)) and 1 or 0.4)
+    ZoneBoardUI.PaintEye(eye, ns.Heat:IsPicked(data.name), ns.Heat:HasSpots(data.name))
 end
 
 --- Kill Heat changed (a pick, Stop Tracking, a map switch): only the eyes
@@ -885,7 +888,6 @@ function ZoneBoardUI:FillProgress(row, entry)
     if almost then
         row.tag:ClearAllPoints()
         row.tag:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -2)
-        row.sub:SetText("")
     end
 end
 
@@ -913,7 +915,6 @@ function ZoneBoardUI:FillBest(row, item, rank)
         Theme.SetItemIcon(row.icon, item.bestID)
         row.rank:SetText(rank == 1 and ns.TrackerUI.CROWN or tostring(rank))
         ZoneBoardUI.Paint(row.rank, rank == 1 and "accentHi" or "muted")
-        row.name:SetText(entry.name)
         ZoneBoardUI.Paint(row.name, rank == 1 and "accentHi" or "text")
         local sub = Where(entry)
         if rank == 1 and item.best then
@@ -925,7 +926,6 @@ function ZoneBoardUI:FillBest(row, item, rank)
         row.icon:Hide()
         row.mystery:SetShown(not faced)
         row.rank:SetText("")
-        row.name:SetText(entry.name)
         ZoneBoardUI.Paint(row.name, "muted")
         local need = math.max(0, ns.Tracker.MIN_KILLS - (entry.kills or 0))
         row.sub:SetText(L.Format("%d more kills to find out", need))
@@ -933,6 +933,20 @@ function ZoneBoardUI:FillBest(row, item, rank)
         ZoneBoardUI.Paint(row.right, "muted")
     end
     self:FillEye(row)
+end
+
+--- Put `rows` in the order `kept` had them, for a fight: nothing moves
+--- under the mouse. A mob that wasn't there goes last, A to Z.
+function ZoneBoardUI.HoldOrder(rows, kept)
+    local place = {}
+    for index, entry in ipairs(kept) do place[entry.name] = index end
+    local last = #kept + 1
+    table.sort(rows, function(a, b)
+        local x, y = place[a.name] or last, place[b.name] or last
+        if x ~= y then return x < y end
+        return a.name < b.name
+    end)
+    return rows
 end
 
 --- The rows for the tab showing, in order: FINISH entries, or BEST's ranked
@@ -947,10 +961,13 @@ function ZoneBoardUI:Data(tab, list)
         return data, best
     end
     local rows, unlocked, total = board:Rows(list)
-    if not Fighting() or not self.order then
+    local kept = self.order
+    if Fighting() and kept and list and self.orderZone == list.zone then
+        ZoneBoardUI.HoldOrder(rows, kept)
+    else
         board.Order(rows, board.Position())
     end
-    self.order = rows
+    self.order, self.orderZone = rows, list and list.zone
     local target, after = self:HuntPair(list)
     local data = {}
     if target then data[#data + 1] = { item = target, role = "target" } end
@@ -1150,13 +1167,8 @@ function ZoneBoardUI:Draw()
         self.foot:ClearAllPoints()
         self.foot:SetPoint("TOPLEFT", pad, -y)
         self.foot:SetWidth(self.WIDTH - pad * 2)
-        local footText
-        if finish then
-            -- Only "6 hidden here. Show Again" stays (2026-12-04).
-            footText = ""
-        else
-            footText = ZoneBoardUI.BestFoot(best and #best.mysteries or 0)
-        end
+        -- On FINISH, only "6 hidden here. Show Again".
+        local footText = finish and "" or ZoneBoardUI.BestFoot(best and #best.mysteries or 0)
         -- Mobs hidden here: how many, and Show Again to bring them back.
         local hidden = zone and board.SkipCount(zone) or 0
         self.showAgain:SetShown(hidden > 0)
@@ -1367,22 +1379,12 @@ function ZoneBoardUI:ResetPlace()
 end
 
 function ZoneBoardUI:Watch(on)
-    if self.ticker then
-        pcall(self.ticker.Cancel, self.ticker)
-        self.ticker = nil
-    end
-    if on and type(C_Timer) == "table" and type(C_Timer.NewTicker) == "function" then
-        self.ticker = C_Timer.NewTicker(self.LOOK, function() ZoneBoardUI:Tick() end)
-    end
+    ns.Util.Watch(self, self.LOOK, on and function() ZoneBoardUI:Tick() end)
 end
 
 function ZoneBoardUI:OnEnable()
-    if ns.SharedWindow and ns.SharedWindow.AddSpotReset then
-        pcall(ns.SharedWindow.AddSpotReset, self.SPOT_KEY, function() ZoneBoardUI:ResetPlace() end)
-    end
+    pcall(ns.SharedWindow.AddSpotReset, self.SPOT_KEY, function() ZoneBoardUI:ResetPlace() end)
 end
 
 -- Kept folded through a /reload, its round button opens it (UI/FoldWindow.lua).
-if ns.FoldWindow and ns.FoldWindow.Opener then
-    ns.FoldWindow:Opener("ZoneBoard", { open = function() ZoneBoardUI:Show() end })
-end
+ns.FoldWindow:Opener("ZoneBoard", { open = function() ZoneBoardUI:Show() end })

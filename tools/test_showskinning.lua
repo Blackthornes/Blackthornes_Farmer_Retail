@@ -13,9 +13,7 @@ local suite = env.NewSuite("showskinning")
 local ns = env.Load({ ui = true, hideSkinning = true })
 local DB, Search, Tracker, Value = ns.DB, ns.Search, ns.Tracker, ns.Value
 
-for _, module in ipairs(ns.moduleOrder) do
-    if module.OnEnable then module:OnEnable() end
-end
+env.Enable(ns)
 
 _G.C_Item = { GetItemInfo = function() return "item", nil, 1, 1, 1, "", "", 1, "", "", 10 end }
 
@@ -110,7 +108,7 @@ suite.check("and a Skinning chip", skinChip)
 local skinSource = false
 for _, entries in pairs(DB:ByName()) do
     for _, source in ipairs(entries) do
-        if source.kind == "skinning" or DB:FromSkinning(DB:ItemOf(source)) then skinSource = true end
+        if source.kind == "skinning" or DB:FromSkinning(env.ItemOf(DB, source)) then skinSource = true end
     end
 end
 suite.check("the mob index Rankings reads has no skinning", not skinSource)
@@ -129,15 +127,13 @@ suite.check("the tally itself is untouched",
 
 ns.db.grindGives = "skinning"
 suite.check("a picked Skinning chip on Grind lets go", ns.Grinding:Gives() == nil)
-local leatherDrop, skinMob = false, false
+local leathers, skinMob = false, false
 for _, mob in pairs(ns.Grinding:Mobs().all) do
     if mob.skinning then skinMob = true end
-    for name in pairs(mob.drops) do
-        if DB:FromSkinning(name) then leatherDrop = true end
-    end
+    if mob.leathers and mob.dropSpot ~= true then leathers = true end
 end
 suite.check("no camp is there for skinning", not skinMob)
-suite.check("no mob's drops on Grind are leather", not leatherDrop)
+suite.check("no spot is there for its leather alone", not leathers)
 
 local leather = DB:GetItem("Light Leather")
 suite.check("leather's tooltip says nothing", ns.ItemTooltip:LineFor(leather, ns.Spots:Player()) == nil)
@@ -182,7 +178,6 @@ ns.UI:Hide()
 --------------------------------------------------------------------------------
 
 -- A wolf looted, then skinned for a hide the data has never heard of.
-local realSkinning = ns.Gathering.IsSkinning
 local skinningNow = false
 ns.Gathering.IsSkinning = function() return skinningNow end
 serial = serial + 1
@@ -194,7 +189,6 @@ skinningNow = true
 env.world.loot = { { name = "Forever Wolf Hide" } }
 Tracker:OnLoot()
 skinningNow = false
-ns.Gathering.IsSkinning = realSkinning
 
 suite.check("the data does not know the hide", DB:GetItem("Forever Wolf Hide") == nil)
 suite.check("a skin notes what it gave", DB:WasSkinned("Forever Wolf Hide")
@@ -209,7 +203,7 @@ local function OnLootTab(name)
 end
 local function SessionNames()
     local names = {}
-    for _, entry in ipairs(Tracker:SessionLoot()) do names[entry.name] = true end
+    for name in pairs(Tracker.sessionLoot) do names[name] = Tracker.Counts(name) or nil end
     return names
 end
 
@@ -256,8 +250,5 @@ suite.check("a new skin while hidden redraws", redrawn == 1, redrawn)
 DB:NoteSkinned({ "Forever Bear Hide" })
 suite.check("one already noted does not", redrawn == 1, redrawn)
 DB:SetShowSkinning(true)
-
-DB.hideWatchers.test = nil
-ns.db.grindGives = nil
 
 return suite

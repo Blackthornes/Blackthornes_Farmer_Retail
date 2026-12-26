@@ -24,8 +24,7 @@
 --     the drop rates they make show: as rows in the database marked "guild"
 --     (only where nothing measured on Forever stands, and only from
 --     MIN_SAMPLE corpses). A mob's loot table no longer shows them before
---     the player's own rates (the owner, 2026-10-15); GuildShare:RateFor
---     is kept for whatever reads it.
+--     the player's own rates (the owner, 2026-10-15).
 --   * Records also have to look like play (`GuildShare.Plausible`).
 --   * At most MAX_GUILDMATES guildmates are kept: past it the one heard
 --     from longest ago goes (Share.MakeRoom); their drops stay.
@@ -78,7 +77,7 @@ end
 
 -- A guildmate's rate is shown from this many corpses, as the player's own.
 GuildShare.MIN_SAMPLE = 20
-GuildShare.PUBLISH_SLICE = 25    -- records put in the database a frame (100 took most of a frame)
+GuildShare.PUBLISH_SLICE = 12    -- records put in the database a frame (100 took most of a frame)
 
 --- The guild's drop records, as Harvest's: [mob|zone|location] = record.
 local function Drops(create)
@@ -427,6 +426,9 @@ local function Show(record, byID)
         local nodeOnly = ns.Gathering ~= nil and ns.Gathering.IsNodeOnly(name)
         if type(name) == "string" and name ~= "" and chance > 0 and chance <= 100 and not nodeOnly then
             local item = DB.items[name:lower()] or (tonumber(entry.id) and byID[tonumber(entry.id)])
+            -- Hide may have just taken out the item `byID` still names; a
+            -- row on that one would show nowhere, so it is made again.
+            if item and DB.items[item.name:lower()] ~= item then item = nil end
             if not item then
                 item = DB:RegisterItem({ name = name, id = tonumber(entry.id) })
                 if item then item.guildOnly = true end
@@ -454,7 +456,6 @@ end
 --- Bring the database's guild rows up to date, a few records a frame: only
 --- the records that changed since last time are touched.
 function GuildShare:Publish()
-    if not ns.DB then return end
     if self.publishing then
         self.publishAgain = true
         return
@@ -501,7 +502,8 @@ function GuildShare:Publish()
             self:Publish()
         end
     end
-    Step()
+    -- The first records wait a frame too: at login they made its longest one longer.
+    C_Timer.After(0, Step)
 end
 
 --- Once records stop arriving for a moment.
@@ -512,24 +514,6 @@ function GuildShare:PublishSoon()
         GuildShare.publishQueued = nil
         GuildShare:Publish()
     end)
-end
-
---- The guild's drop rate for `itemName` off `mob`, all its places together:
---- the percentage and how many corpses it is from, or nil below MIN_SAMPLE.
-function GuildShare:RateFor(mob, itemName)
-    if not self:On() then return nil end
-    local drops = Drops()
-    if not drops or type(mob) ~= "string" or type(itemName) ~= "string" then return nil end
-    local corpses, dropped = 0, 0
-    for _, record in pairs(drops) do
-        if type(record) == "table" and record.mob == mob and type(record.corpses) == "number" then
-            corpses = corpses + record.corpses
-            local entry = type(record.items) == "table" and record.items[itemName]
-            if type(entry) == "table" then dropped = dropped + (tonumber(entry.corpses) or 0) end
-        end
-    end
-    if corpses < self.MIN_SAMPLE then return nil end
-    return math.min(100, dropped / corpses * 100), corpses
 end
 
 --------------------------------------------------------------------------------
@@ -580,8 +564,7 @@ end
 function GuildShare:LootFor(key)
     if not self:On() or type(key) ~= "string" then return nil end
     local Tracker, Harvest = ns.Tracker, ns.Harvest
-    local name, zone = key, nil
-    if Tracker and Tracker.SplitKey then name, zone = Tracker.SplitKey(key) end
+    local name, zone = Tracker.SplitKey(key)
     local list = self:RecordsByMob()[name]
     if not list then return nil end
 
@@ -765,7 +748,6 @@ GuildShare.FOLLOW_UP = 30   -- seconds the check waits before adding what came b
 --- After the check's hello, add what happened next to the same saved
 --- probe, so one check and a /reload a minute later tell the whole story.
 function GuildShare:FollowUp()
-    if type(C_Timer) ~= "table" then return end
     local sentBefore, heardBefore = Comm.sent or 0, Comm.received or 0
     C_Timer.After(self.FOLLOW_UP, function()
         -- The check is saved once it returns, so the probe is read now.

@@ -43,7 +43,7 @@ jobs:
         run: python tools/check_locale.py
 
       - name: The harvest importer writes what it should
-        run: python tools/test_harvest_import.py
+        run: python tools/test_harvest_pack.py && python tools/test_harvest_import.py
 
       - name: The release check refuses what it should
         run: python tools/test_check_release.py
@@ -72,7 +72,7 @@ jobs:
       - name: The PR text check catches what it should
         run: python tools/test_check_pr_text.py
 
-      - name: New player words have a German line
+      - name: New player words have a line in every language
         run: |
           git fetch --quiet --deepen=300 origin main:refs/remotes/origin/main || true
           python tools/check_locale.py --new

@@ -189,7 +189,7 @@ local function Flat()
     for _, name in ipairs(names) do
         local rows = {}
         for _, source in ipairs(byName[name]) do
-            rows[#rows + 1] = ("%s/%s/%s/%s"):format(DB:ItemOf(source).name, source.zone,
+            rows[#rows + 1] = ("%s/%s/%s/%s"):format(env.ItemOf(DB, source).name, source.zone,
                 tostring(source.location), tostring(source.provenance))
         end
         out[#out + 1] = name .. "=" .. table.concat(rows, ",")
@@ -219,7 +219,7 @@ local early = DB:AddSource("Index Hide 1", { name = "Index Boar", zone = OTHER, 
     minLevel = 8, chance = 5, provenance = "guild" })
 check("a row is added to the first item", early ~= nil and #DB:ByName()["Index Boar"] == 4)
 check("it sits after its item's rows, before the next item's", DB:ByName()["Index Boar"][2] == early)
-check("and knows its item", DB:ItemOf(early).name == "Index Hide 1")
+check("and knows its item", env.ItemOf(DB, early).name == "Index Hide 1")
 check("the mob's spot follows it", ns.Rankings:Spot("Index Boar").minLevel == 8)
 Same("a row added")
 
@@ -235,11 +235,11 @@ local classic = DB:ByName()["Index Boar"][3]
 local over = DB:AddSource("Index Hide 2", { name = "Index Boar", zone = ZONE, location = "Glade 2",
     minLevel = 21, chance = 12, provenance = "guild" })
 check("a guild row takes the Classic row's place", over ~= nil and over.replaced == classic
-    and DB:ByName()["Index Boar"][3] == over and DB:ItemOf(over).name == "Index Hide 2")
+    and DB:ByName()["Index Boar"][3] == over and env.ItemOf(DB, over).name == "Index Hide 2")
 Same("a row stood in for")
 
 check("taken out, the Classic row is back in its place", DB:RemoveSource(DB:GetItem("Index Hide 2"), over)
-    and DB:ByName()["Index Boar"][3] == classic and DB:ItemOf(classic).name == "Index Hide 2")
+    and DB:ByName()["Index Boar"][3] == classic and env.ItemOf(DB, classic).name == "Index Hide 2")
 Same("a row put back")
 
 check("a row taken out leaves the list", DB:RemoveSource(item, new) and #DB:ByName()["Index Boar"] == 4)
@@ -472,5 +472,72 @@ check("an item given its ID later is found", (DB:RegisterItem({ name = "Index No
     and DB:ByID()[98398] == nil
     and DB:RegisterItem({ name = "Index No ID", id = 98398 }) and DB:ByID()[98398] == DB:GetItem("Index No ID"))
 check("an item taken out is gone from it", DB:RemoveItem(fresh) and DB:ByID()[98399] == nil)
+
+--------------------------------------------------------------------------------
+-- The Grind tab after a kill (2026-12-22)
+--------------------------------------------------------------------------------
+
+do
+    local UI, GrindUI = ns.UI, ns.GrindingUI
+    BoardUI:Hide()
+    for index = 1, 12 do
+        ns.DB:RegisterItem({ name = "Hitch Cloth", id = 98500, category = "Cloth", sources = { {
+            name = "Hitch Robber " .. index, zone = ZONE, location = "North Tide", minLevel = 25, maxLevel = 26,
+            chance = 10, provenance = "forever" } } })
+    end
+    UI:Show()
+    Grinding:SetGives("cloth")
+    UI:ShowTab("grind")
+    Frames()
+    local function Listed(name)
+        for _, row in ipairs(GrindUI.list.data) do if row.mob and row.mob.name == name then return true end end
+        return false
+    end
+    check("Cloth lists the mobs that drop it", Listed("Hitch Robber 1"))
+
+    -- A kill, then the tab is opened: the last list at once, the new one after.
+    local kept = Grinding:Mobs()
+    UI:ShowTab("search")
+    Kill("Hitch Robber 1", ZONE)
+    Frames()
+    kept = Grinding.cache
+    Kill("Hitch Robber 2", ZONE)
+    UI:ShowTab("grind")
+    check("after a kill Cloth opens on the spots it has", Grinding.cache == kept and Listed("Hitch Robber 1"))
+    local draws, Render = 0, GrindUI.Render
+    GrindUI.Render = function(...) draws = draws + 1 return Render(...) end
+    check("the new ones come over frames", Frames() > 5 and Grinding.cache ~= kept)
+    check("and are drawn once", draws == 1, draws)
+    GrindUI.Render = Render
+
+    -- A hidden mob is off the list at once, not after some frames.
+    ns.DB:Hide("source", "Hitch Robber 3")
+    GrindUI:Render()
+    check("a hidden mob leaves Cloth at once", not Listed("Hitch Robber 3") and Listed("Hitch Robber 4"))
+    ns.DB:Unhide("source", "Hitch Robber 3")
+    GrindUI:Render()
+
+    -- Pages with no mobs of their own never lay the spots out.
+    for _, page in ipairs({ "fish", "herbs", "ore" }) do
+        kept = Grinding.cache
+        Kill("Hitch Robber 1", ZONE)
+        Grinding:SetGives(page)
+        GrindUI:Render()
+        Frames()
+        check(page .. " lays no mob spots out", Grinding.cache == kept)
+    end
+    Grinding:SetGives(nil)
+    UI:Hide()
+end
+
+-- A search matches each zone, place and mob once, however many rows name it.
+do
+    local asked, Show = 0, ns.Spots.Show
+    ns.Spots.Show = function(zone) if zone == ZONE then asked = asked + 1 end return Show(zone) end
+    local found = ns.Search:Run("north tide")
+    ns.Spots.Show = Show
+    check("a place finds the items there", #found >= 30, #found)
+    check("each zone is looked at once a search", asked == 1, asked)
+end
 
 suite.done()

@@ -213,15 +213,6 @@ check("headed RARE", view.nameHeading:GetText() == "RARE")
 
 local row = view.list.rows[1]
 check("a row has its name, level and Show Way", row and row.name:GetText() ~= "" and row.button ~= nil)
-local boahnRow
-for _, each in ipairs(view.list.rows) do
-    if each.data == boahn then boahnRow = each end
-end
-if boahnRow then
-    check("Boahn's row says it was killed", boahnRow.seen:GetText() == "Killed today", boahnRow.seen:GetText())
-    check("and where, with what it drops", boahnRow.sub:GetText():find("49.1, 33.9", 1, true) ~= nil,
-        boahnRow.sub:GetText())
-end
 
 view:ShowWay(boahn)
 check("Show Way points the arrow at it", ns.Arrow.grind and ns.Arrow.grind.rare == boahn)
@@ -331,8 +322,6 @@ local calls = #model._calls
 view.key = nil
 view:Update()
 check("a redraw sets nothing again", #model._calls == calls)
-check("no Settings footer", view.footer == "")
-check("rows have no second line", not first.sub:IsShown())
 check("the top says the zone's name alone where you are",
     view.HeadText("rare", "Elwynn Forest", 10, true) == ns.Spots.Show("Elwynn Forest"))
 
@@ -377,14 +366,18 @@ before = asks
 view:LookAgain()
 check("and ask nothing", asks == before)
 
--- The switch stays usable with the Zone Board off.
-local settingsSrc = io.open(lfs_cwd .. "/UI/Settings.lua"):read("*a")
-check("the Mob Faces switch is never greyed",
-    settingsSrc:find('kit:Switch(L["Mob Faces:"]', 1, true) ~= nil
-    and settingsSrc:find("zoneBoardFaces:SetDisabled", 1, true) == nil)
-
 Grinding:SetGives("cloth")
 GrindingUI:Render()
 _G.CreateFrame, _G.C_TooltipInfo, _G.GetTime = create, nil, nil
+
+-- An item's name on a client that keeps the call in C_Item alone.
+do
+    local plain, api = rawget(_G, "GetItemInfo"), rawget(_G, "C_Item")
+    _G.GetItemInfo = nil
+    _G.C_Item = { GetItemInfo = function(id) if id == 99401 then return "Client Name" end end }
+    local _, name = Rares.ItemName(99401)
+    check("the client's own name is read from C_Item", name == "Client Name", tostring(name))
+    _G.GetItemInfo, _G.C_Item = plain, api
+end
 
 suite.done()

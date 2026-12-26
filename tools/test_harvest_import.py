@@ -3,9 +3,7 @@
     python tools/test_harvest_import.py
 
 The import script is the only thing in this repository that writes a tracked
-file on its own -- it generates Data/Data_Harvested.lua and edits the TOC. A
-file missing from the TOC never loads and the client says nothing about it, so
-that edit is worth checking rather than trusting.
+file on its own: it generates Data/Data_Harvested.lua.
 
 Everything runs against a throwaway copy of the repository in a temp directory,
 so a failing test cannot leave edits behind in the real one.
@@ -18,6 +16,9 @@ import struct
 import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harvest_pack  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -183,12 +184,10 @@ def build_sandbox(saved_text):
         sandbox, "client", "_forever_", "WTF", "Account", "BLACKTHORNES",
         "SavedVariables")
     os.makedirs(saved_dir)
+    client = os.path.join(sandbox, "client")
+    write_saved(client, saved_text)
 
-    with open(os.path.join(saved_dir, "Blackthornes_Farmer.lua"), "w",
-              encoding="utf-8") as handle:
-        handle.write(saved_text)
-
-    return sandbox, repo, os.path.join(sandbox, "client")
+    return sandbox, repo, client
 
 
 def side_notes(repo):
@@ -227,8 +226,10 @@ def main():
 
         generated = os.path.join(repo, "Data", "Data_Harvested.lua")
         check("it writes the data file", os.path.isfile(generated))
+        check("with the drops packed", "DB:HarvestItem(\"Wool Cloth\"" in
+              open(generated, encoding="utf-8").read())
 
-        text = open(generated, encoding="utf-8").read() if os.path.isfile(generated) else ""
+        text = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
 
         check("the file says it is generated",
               "tools/harvest_import.py" in text, text[:200])
@@ -268,7 +269,7 @@ def main():
         again = run_import(repo, client)
         check("a second import succeeds", again.returncode == 0, again.stderr)
         check("and regenerates the same file",
-              open(generated, encoding="utf-8").read() == text)
+              harvest_pack.read_plain(generated) == text)
         check("and leaves the TOC unchanged",
               open(os.path.join(repo, "Blackthornes_Farmer.toc"),
                    encoding="utf-8").read() == toc)
@@ -300,13 +301,13 @@ def main():
               "was built from 55" in (smaller.stdout + smaller.stderr),
               smaller.stderr)
         check("THE PUBLISHED DATA SURVIVES IT",
-              open(generated, encoding="utf-8").read() == text)
+              harvest_pack.read_plain(generated) == text)
 
         allowed = run_import(repo, client, "--allow-smaller")
         check("--allow-smaller writes it anyway", allowed.returncode == 0,
               allowed.stderr)
 
-        written = open(generated, encoding="utf-8").read()
+        written = harvest_pack.read_plain(generated)
         check("the smaller harvest is what was written", "Wolf Meat" in written)
         check("coins never reach the data file", "14 Copper" not in written,
               written)
@@ -351,7 +352,7 @@ def main():
         check("an import with --shared succeeds", result.returncode == 0, result.stderr)
         check("it says how many came from players",
               "folded in 1 records players sent" in result.stdout, result.stdout)
-        text = open(generated, encoding="utf-8").read() if os.path.isfile(generated) else ""
+        text = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
         check("their corpses join the total", "67 corpses" in result.stdout, result.stdout)
         check("so the thin mob reaches a rate (8 of 20 corpses is 40%)",
               "chance = 40" in text, text)
@@ -363,6 +364,35 @@ def main():
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)
 
+    # The same drops kept as a line of text (Logic/DropPack.lua) write the
+    # very same file; a line that can't be read stops the run.
+    start = shared_text.index('\t["sharedDrops"]')
+    for line, reads in (("1|c12|mRot Hide Gnoll|zSilverpine Forest|a19|b22|i|5:7:2592:=Wool Cloth|;", True),
+                        ("1|cbroken|;", False)):
+        packed_text = shared_text[:start] + """\t["sharedDrops"] = {
+\t\t["Rot Hide Gnoll|Silverpine Forest|"] = "%s",
+\t},
+\t["sharedIn"] = {
+\t\t["player:abcdef123456"] = { ["name"] = "Zed Sender" },
+\t},
+}
+""" % line
+        sandbox, repo, client = build_sandbox(stamped(packed_text))
+        try:
+            generated = os.path.join(repo, "Data", "Data_Harvested.lua")
+            before = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
+            result = run_import(repo, client, "--shared")
+            now = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
+            if reads:
+                check("drops kept as text import too", result.returncode == 0, result.stderr)
+                check("and write the same file", now == text)
+            else:
+                check("a line that can't be read stops the run", result.returncode != 0
+                      and "could not be read" in result.stderr, result.stderr)
+                check("and nothing is written", now == before)
+        finally:
+            shutil.rmtree(sandbox, ignore_errors=True)
+
     # -- Fishing ----------------------------------------------------------------
     #
     # Catches go into the same file as fishing rows, and their casts are held
@@ -373,7 +403,7 @@ def main():
         result = run_import(repo, client)
         check("an import with fishing succeeds", result.returncode == 0, result.stderr)
 
-        text = open(generated, encoding="utf-8").read() if os.path.isfile(generated) else ""
+        text = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
 
         check("the header counts the casts", "-- 25 fishing casts." in text, text[:300])
         check("the listing mentions them", "25 fishing casts" in result.stdout, result.stdout)
@@ -392,12 +422,12 @@ def main():
         check("and it says why",
               "was built from 25" in (fewer.stdout + fewer.stderr), fewer.stderr)
         check("THE PUBLISHED FISHING SURVIVES IT",
-              open(generated, encoding="utf-8").read() == text)
+              harvest_pack.read_plain(generated) == text)
 
         check("--allow-smaller still writes it",
               run_import(repo, client, "--allow-smaller").returncode == 0)
         check("and the smaller record is what was written",
-              "-- 10 fishing casts." in open(generated, encoding="utf-8").read())
+              "-- 10 fishing casts." in harvest_pack.read_plain(generated))
 
         tests = subprocess.run(
             [sys.executable, os.path.join(repo, "tools", "runtests.py")],
@@ -424,7 +454,7 @@ def main():
         result = run_import(repo, client)
         check("an import with creature types succeeds", result.returncode == 0, result.stderr)
 
-        text = open(generated, encoding="utf-8").read() if os.path.isfile(generated) else ""
+        text = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
         check("the types are written", 'DB:CreatureTypes({' in text
               and '["Dalaran Apprentice"] = "Humanoid"' in text, text[-400:])
         check("not for a mob outside the data", "Town Guard" not in text, text[-400:])
@@ -448,7 +478,7 @@ def main():
         check("an import with a herb on a mob succeeds", result.returncode == 0,
               result.stderr)
 
-        text = open(generated, encoding="utf-8").read() if os.path.isfile(generated) else ""
+        text = harvest_pack.read_plain(generated) if os.path.isfile(generated) else ""
 
         check("the herb is not written as a mob's drop",
               'name = "Peacebloom"' not in text, text)
@@ -596,7 +626,7 @@ def main():
         data = os.path.join(repo, "Data", "Data_Harvested.lua")
         first = run_import(repo, client)
         check("keep: the first import works", first.returncode == 0, first.stderr)
-        original = open(data, encoding="utf-8").read()
+        original = harvest_pack.read_plain(data)
         total = int(re.search(r"(\d+) corpses looted", original).group(1))
 
         # A shipped spot this save does not have.
@@ -614,7 +644,7 @@ def main():
 
         kept = run_import(repo, client, "--keep-published")
         check("keep: with the flag it works", kept.returncode == 0, kept.stderr)
-        merged = open(data, encoding="utf-8").read()
+        merged = harvest_pack.read_plain(data)
         check("keep: the shipped spot is still there",
               'name = "Old Wolf"' in merged and "-- 3 of 40 corpses" in side_notes(repo))
         check("keep: the notes leave the data file", "corpses\n" not in merged.replace("corpses looted", ""))
@@ -624,7 +654,79 @@ def main():
 
         again = run_import(repo, client, "--keep-published")
         check("keep: a second run changes nothing",
-              again.returncode == 0 and open(data, encoding="utf-8").read() == merged)
+              again.returncode == 0 and harvest_pack.read_plain(data) == merged)
+    finally:
+        shutil.rmtree(sandbox, ignore_errors=True)
+
+    # -- A mob sent by number and by name ---------------------------------------
+    #
+    # In a dungeon the game names no mob, so players' drops for one mob come
+    # as "Creature #<id>" and, once their game knows it, by name. Each run
+    # added the "Creature #" record to the file's own count again
+    # (2026-12-23: 372 corpses became 1768).
+    names = open(os.path.join(ROOT, "Data", "NpcNames.lua"), encoding="utf-8").read()
+    number, mob = re.search(r'\[(\d+)\]\s*=\s*"([A-Za-z ]+)"', names).groups()
+    unnamed = "Creature #" + number
+
+    def drops(name, corpses, cloth):
+        return ('\t\t["%s|Uldaman|"] = { ["mob"] = "%s", ["zone"] = "Uldaman", ["npc"] = %s, '
+                '["corpses"] = %d, ["items"] = { ["Silk Cloth"] = { ["name"] = "Silk Cloth", '
+                '["id"] = 4306, ["count"] = %d, ["corpses"] = %d } } },\n'
+                % (name, name, number, corpses, cloth, cloth))
+
+    def sent(total, *ledgers):
+        """A save with `total` in sharedDrops, and what each sender gave."""
+        text = '\t["sharedDrops"] = {\n%s\t},\n\t["sharedIn"] = {\n' % "".join(
+            drops(*row) for row in total)
+        for at, ledger in enumerate(ledgers):
+            text += ('\t["player:%d"] = { ["name"] = "Zed Sender", ["credit"] = { ["h"] = {\n%s\t} } },\n'
+                     % (at, "".join(drops(*row) for row in ledger)))
+        return stamped(SAVED.rstrip().rstrip("}") + text + "\t},\n}\n")
+
+    # One player sent the same 10 corpses under both. Another sent 30 more by
+    # name and a third 5 by number: 45 corpses in all, 9 with cloth.
+    both = sent([(mob, 40, 8), (unnamed, 15, 3)],
+                [(mob, 10, 2), (unnamed, 10, 2)], [(mob, 30, 6)], [(unnamed, 5, 1)])
+    sandbox, repo, client = build_sandbox(both)
+    try:
+        data = os.path.join(repo, "Data", "Data_Harvested.lua")
+        first = run_import(repo, client, "--shared")
+        check("unnamed: the first run works", first.returncode == 0, first.stderr)
+        original = harvest_pack.read_plain(data)
+        check("unnamed: what one player sent under both counts once",
+              "-- 9 of 45 corpses" in side_notes(repo), side_notes(repo))
+        check("unnamed: the number is gone from the data", unnamed not in original)
+        check("unnamed: no sender's name reaches the data", "Zed Sender" not in original)
+        for turn in ("second", "third"):
+            again = run_import(repo, client, "--shared", "--keep-published")
+            check("unnamed: a %s run of the same save changes nothing" % turn,
+                  again.returncode == 0 and harvest_pack.read_plain(data) == original
+                  and "-- 9 of 45 corpses" in side_notes(repo), again.stderr + side_notes(repo))
+    finally:
+        shutil.rmtree(sandbox, ignore_errors=True)
+
+    # A mob nobody could name is left out of the file; named since, its
+    # corpses go in once.
+    sandbox, repo, client = build_sandbox(sent([(unnamed, 25, 5)], [(unnamed, 25, 5)]))
+    try:
+        data = os.path.join(repo, "Data", "Data_Harvested.lua")
+        listed = [os.path.join(repo, "Data", f) for f in ("NpcNames.lua", "ForeverNpcNames.lua")]
+        kept = [open(f, encoding="utf-8").read() for f in listed]
+        for f, text in zip(listed, kept):
+            with open(f, "w", encoding="utf-8") as handle:
+                handle.write(re.sub(r'\[%s\]\s*=\s*"[^"]*",?' % number, "", text))
+        first = run_import(repo, client, "--shared")
+        check("named since: with no name it is left out",
+              first.returncode == 0 and "Silk Cloth" not in harvest_pack.read_plain(data), first.stderr)
+        for f, text in zip(listed, kept):
+            with open(f, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        for turn in ("first", "second"):
+            again = run_import(repo, client, "--shared", "--keep-published")
+            text = harvest_pack.read_plain(data)
+            check("named since: the %s run after has it by name, counted once" % turn,
+                  again.returncode == 0 and unnamed not in text and 'name = "%s"' % mob in text
+                  and "-- 5 of 25 corpses" in side_notes(repo), again.stderr + side_notes(repo))
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)
 

@@ -6,12 +6,10 @@ local env = dofile(lfs_cwd .. "/tools/testenv.lua")
 local suite = env.NewSuite("onesettings")
 
 local ns = env.Load({ ui = true })
-for _, module in ipairs(ns.moduleOrder) do
-    if module.OnEnable then module:OnEnable() end
-end
+env.Enable(ns)
 
 local One = ns.OneSettings
-suite.check("the shared file loaded", One ~= nil and One.FILE_VERSION == 8)
+suite.check("the shared file loaded", One ~= nil and One.FILE_VERSION == 10)
 suite.check("Farmer joined", One.hub.entries.farmer ~= nil and One.hub.entries.farmer.name == "Farmer")
 suite.check("this copy draws the window", One.Drawer().api == One)
 
@@ -102,7 +100,6 @@ local rare = Control("all", "sounds", "Rare Seen:")
 ns.db.trackerRareSound = false
 ns.Rares:SetSound(true)
 Window:ShowPage("all", "sounds")
--- The old page kept one control under two names; here each row reads its own.
 suite.check("Green or Better Drop reads the drop chime", green:GetChecked() == false)
 suite.check("Rare Seen reads the rare sound", rare:GetChecked() == true)
 green:Click()
@@ -232,7 +229,28 @@ suite.check("Saved Farms writes savedFarms", ns.db.savedFarms == false)
 local last = Control("farmer", "goals", "Last Farm on Search:")
 suite.check("Last Farm on Search waits for Saved Farms", last.disabled == true)
 
-Window:ShowPage("farmer", "panels")
-suite.check("the Panels table has its See-Through heading", Window:Content("farmer", "panels").content ~= nil)
+-- What's New: Open only opens; a second click leaves the window up.
+Window:ShowPage("all", "whatsnew")
+local newsRow = RowOf("all", "whatsnew", "What's New:")
+local newsButton = newsRow and (newsRow.control or newsRow.button)
+local WN = ns.WhatsNew
+local newsOwner = WN.Owner()
+if newsOwner.frame then newsOwner.frame:Hide() end
+newsOwner.closing = nil
+if newsButton then
+    newsButton:Click()
+    suite.check("What's New: Open opens the window", newsOwner.frame and newsOwner.frame:IsShown())
+    newsButton:Click()
+    suite.check("a second click leaves it open", newsOwner.frame:IsShown() == true and not newsOwner.closing)
+else
+    suite.check("the What's New Open button was found", false)
+end
+
+-- Find a Setting: rows used again, and no row its page hides. The shared
+-- check picks Glass, so it runs on the addon loaded as Forever runs it;
+-- Retail has no Glass pick (docs/retail-differences.md section 21).
+local glassNs = env.Load({ ui = true, foreverGlass = true })
+env.Enable(glassNs)
+dofile(lfs_cwd .. "/tools/findsetting.lua")(glassNs, suite.check)
 
 suite.done()

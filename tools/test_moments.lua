@@ -61,12 +61,13 @@ local realByName = ns.DB.ByName
 ns.DB.ByName = function(self)
     local byName = realByName(self)
     for mob, list in pairs(RATES) do
-        local entries = {}
+        local entries, items = {}, {}
         for _, row in ipairs(list) do
             local source = { name = mob, chance = row[3] }
-            self.sourceItem[source] = { name = row[1], id = row[2] }
+            items[#items + 1] = { name = row[1], id = row[2] }
             entries[#entries + 1] = source
         end
+        self.byNameItems[mob] = items
         byName[mob] = entries
     end
     return byName
@@ -239,8 +240,12 @@ suite.check("and only once a session", not Said("Ahead of your usual pace"))
 
 TUI.startedAt = clock - 1000
 TUI:DrawToolbar()
+suite.check("the run graph has the panel's per hour", TUI.toolbar.left:GetText() == "", TUI.toolbar.left:GetText())
+ns.db.runGraph = false
+TUI:DrawToolbar()
 local text = TUI.toolbar.left:GetText() or ""
-suite.check("the panel's per hour shows it", text:find("(up 100%)", 1, true) ~= nil, text)
+ns.db.runGraph = nil
+suite.check("with the graph off, the panel's per hour shows it", text:find("(up 100%)", 1, true) ~= nil, text)
 
 current.copper = 100
 ns.Stats.version = ns.Stats.version + 1

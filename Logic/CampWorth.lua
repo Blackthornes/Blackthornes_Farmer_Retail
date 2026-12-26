@@ -46,20 +46,11 @@ local function Clock()
     return type(time) == "function" and time() or 0
 end
 
-local function English(zone)
-    local Spots = ns.Spots
-    if Spots and Spots.English then
-        local ok, name = pcall(Spots.English, zone)
-        if ok and type(name) == "string" then return name end
-    end
-    return zone
-end
-
 --- The key a camp, a kill's place and a gathered node share: the zone in
 --- English and the subzone in lower case. Nil without a subzone.
 function CampWorth.Key(zone, location)
     if type(zone) ~= "string" or type(location) ~= "string" or location == "" then return nil end
-    return ("%s|%s"):format(English(zone), location:lower())
+    return ("%s|%s"):format((ns.Spots.English(zone) or zone), location:lower())
 end
 
 --- A kill's place ("The Sepulcher, Silverpine Forest") as its subzone and
@@ -78,10 +69,7 @@ local function Stamp()
 end
 
 local function Hidden(name)
-    local DB = ns.DB
-    if not (DB and DB.IsHiddenSource) then return false end
-    local ok, hidden = pcall(DB.IsHiddenSource, DB, name)
-    return ok and hidden == true
+    return ns.DB:IsHiddenSource(name)
 end
 
 --- Your kills and gathers by camp key, laid out once a stamp:
@@ -134,7 +122,7 @@ function CampWorth:Index()
                     if each.node == node.node then found = each end
                 end
                 if not found then
-                    found = { node = node.node, kind = node.kind, picks = 0, items = {}, zone = English(node.zone) }
+                    found = { node = node.node, kind = node.kind, picks = 0, items = {}, zone = (ns.Spots.English(node.zone) or node.zone) }
                     list[#list + 1] = found
                 end
                 found.picks = found.picks + picks
@@ -321,24 +309,39 @@ end
 -- Words
 --------------------------------------------------------------------------------
 
-local IRREGULAR = { wolf = "wolves", thief = "thieves", elf = "elves", dwarf = "dwarves",
-    mouse = "mice", sheep = "sheep", deer = "deer", fish = "fish",
-    -- Not men: without these the "man" rule below wrote "Shamen".
-    shaman = "shamans", human = "humans", talisman = "talismans" }
+local IRREGULAR = { mouse = "mice", sheep = "sheep", deer = "deer", fish = "fish" }
+
+-- Words that end this way take "ves": "Kodo Calves", "Dire Wolves". Any
+-- other f takes a plain "s" (Mastiffs, Giraffes, Chiefs).
+local VES = { "wolf", "calf", "elf", "dwarf", "thief", "hoof", "leaf", "knife" }
+
+-- Not men: without these the "man" rule below wrote "Shamen".
+local NOT_MEN = { "shaman", "human", "talisman" }
+
+local function EndsWith(word, endings)
+    for _, ending in ipairs(endings) do
+        if word:sub(-#ending) == ending then return true end
+    end
+    return false
+end
 
 --- More than one of a mob, in words: "Mottled Boars" on an English client.
---- Other clients keep the name, since their plurals can't be guessed.
+--- Other clients keep the name, since their plurals can't be guessed. The
+--- milestone titles use it too (TrackerFX.Plural).
 function CampWorth.Plural(name)
     if type(name) ~= "string" or name == "" then return name end
     local Util = ns.Util
     if Util and Util.EnglishClient and not Util.EnglishClient() then return name end
     local head, last = name:match("^(.-)(%S+)$")
+    if not last then return name end
     local lower = last:lower()
     local word
     if IRREGULAR[lower] then
         word = IRREGULAR[lower]
         if last:sub(1, 1):match("%u") then word = word:sub(1, 1):upper() .. word:sub(2) end
-    elseif lower:match("man$") then
+    elseif EndsWith(lower, VES) then
+        word = last:gsub("fe?$", "ves")
+    elseif lower:match("man$") and not EndsWith(lower, NOT_MEN) then
         word = last:sub(1, -3) .. "en"
     elseif lower:match("[^aeiou]y$") then
         word = last:sub(1, -2) .. "ies"
@@ -361,7 +364,6 @@ function CampWorth.MixText(mobs)
         return a.name < b.name
     end)
     local first, second = list[1], list[2]
-    if second.kills <= 0 then return nil end
     local ratio = math.floor(first.kills / second.kills + 0.5)
     if ratio >= 2 then
         return L.Format("You kill about %d %s for every %s.", ratio, CampWorth.Plural(first.name), second.name)

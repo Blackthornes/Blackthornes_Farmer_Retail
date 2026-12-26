@@ -25,7 +25,6 @@ local _, ns = ...
 local L = ns.L
 
 local LevelUpView = ns.NewModule("LevelUpView")
-ns.LevelUpView = LevelUpView
 
 local Theme = ns.Theme
 local Widgets = ns.Widgets
@@ -45,7 +44,6 @@ local MEDALS = {
     { 0.78, 0.80, 0.84 },
     { 0.80, 0.52, 0.30 },
 }
-LevelUpView.MEDALS = MEDALS
 
 local function LU() return ns.LevelUp end
 
@@ -363,6 +361,12 @@ function LevelUpView.FillLead(lead, view)
     lead:Show()
     local faced = LevelUpView.Face(lead.holder, row.name)
     lead.tag:SetPoint("TOPLEFT", faced and lead.nameLeft or 16, lead.compact and -8 or -12)
+    lead.yards:SetText(LevelUpView.YardsText(row))
+    if rawget(lead, "first") then
+        local first, second = LevelUpView.ButtonWords(mode)
+        lead.first:SetText(first)
+        lead.second:SetText(second)
+    end
     if mode == "go" then
         -- Go To: the zone, its levels and the mob to kill first; Mobs: how
         -- many fit there.
@@ -379,12 +383,6 @@ function LevelUpView.FillLead(lead, view)
             lead.value:SetText(tostring(row.count or 0))
         else
             lead.value:SetText(LevelUpView.LevelText(row))
-        end
-        lead.yards:SetText(LevelUpView.YardsText(row))
-        if rawget(lead, "first") then
-            local first, second = LevelUpView.ButtonWords(mode)
-            lead.first:SetText(first)
-            lead.second:SetText(second)
         end
         return true
     end
@@ -414,12 +412,6 @@ function LevelUpView.FillLead(lead, view)
         lead.value:SetTextColor(Theme.Unpack("text"))
         lead.bar:SetShare((row.kills or 0) / ns.Tracker.MIN_KILLS)
         lead.bar:Show()
-    end
-    lead.yards:SetText(LevelUpView.YardsText(row))
-    if rawget(lead, "first") then
-        local first, second = LevelUpView.ButtonWords(mode)
-        lead.first:SetText(first)
-        lead.second:SetText(second)
     end
     return true
 end
@@ -460,14 +452,23 @@ end
 
 --- The sort the headings ask for in `style`: key and ascending. A saved
 --- sort on a column the style lacks reads as the style's own order (nil).
+--- New Mobs First's own order is nearest first while a mob is still to
+--- measure, then best Per Kill first (UsualFor).
 function LevelUpView.SortFor(style)
     local saved = ns.db and ns.db.levelUpSort
     style = style or "newmobs"
-    if type(saved) ~= "table" or not saved.key then
-        return style == "newmobs" and "perkill" or nil, false
-    end
+    if type(saved) ~= "table" or not saved.key then return nil, false end
     if not LevelUpView.HasColumn(style, saved.key) then return nil, false end
     return saved.key, saved.ascending and true or false
+end
+
+--- The column New Mobs First's own order follows at the top of the list,
+--- and whether lowest first. Nil for the other styles.
+function LevelUpView.UsualFor(style, rows)
+    if (style or "newmobs") ~= "newmobs" then return nil, false end
+    local first = rows and rows[1]
+    if first and first.measured then return "perkill", false end
+    return "distance", true
 end
 
 -- Go To's zone list (Logic/LevelUp.lua's view.zones).
@@ -557,8 +558,11 @@ function LevelUpView:Build(panel)
     }, function(key, ascending)
         ns.db.levelUpSort = key and { key = key, ascending = ascending } or nil
         LevelUpView:Draw()
-    end, { startsLow = self.STARTS_LOW, key = saved and saved.key or "perkill",
-        ascending = saved and saved.ascending })
+    end, { startsLow = self.STARTS_LOW, key = saved and saved.key,
+        ascending = saved and saved.ascending,
+        usual = function()
+            return LevelUpView.UsualFor(Style(), LevelUpView.viewShown and LevelUpView.viewShown.rows)
+        end })
 
     -- Go To's headings, in the same spot.
     local zoneHeadings = CreateFrame("Frame", nil, frame)
@@ -647,8 +651,9 @@ function LevelUpView.Columns(width, style)
             x = x + room
         end
     end
-    cols.where = { x = x, w = math.max(60, width - x - 100) }
-    cols.distance = { x = width - 94, w = 86 }
+    -- The rows stop at the list's scroll bar, and so do the yards.
+    cols.where = { x = x, w = math.max(60, width - x - 108) }
+    cols.distance = { x = width - 102, w = 86 }
     return cols
 end
 
@@ -688,8 +693,8 @@ function LevelUpView:PlaceColumns()
             label:SetWidth(w)
         end
     end
-    -- The arrow sits on the column the order follows (none for a style's
-    -- own order, which no heading sorts).
+    -- The arrow sits on the column the order follows (none for the own
+    -- order of a style no heading sorts).
     local key, ascending = LevelUpView.SortFor(style)
     self.sorter.key, self.sorter.ascending = key, ascending
     self.sorter.Paint()
@@ -888,16 +893,11 @@ function LevelUpView.SortedZones(zones, key, ascending)
 end
 
 --- The rows in the order the headings ask for.
-function LevelUpView.Sorted(rows, key, ascending, style)
+function LevelUpView.Sorted(rows, key, ascending)
     local list = {}
     for i, row in ipairs(rows or {}) do list[i] = row end
     style = style or "newmobs"
-    if not key or (key == "perkill" and style == "newmobs") then
-        if ascending then
-            for i = 1, math.floor(#list / 2) do list[i], list[#list + 1 - i] = list[#list + 1 - i], list[i] end
-        end
-        return list
-    end
+    if not key then return list end
     local function Value(row)
         if key == "mob" then return row.name end
         if key == "level" then return tonumber(row.minLevel) or 0 end
@@ -926,18 +926,7 @@ function LevelUpView:Toggle(grinding, on)
     self.frame:SetShown(on)
     if grinding and (on or wasOn) then
         local listOn = not on and not grinding.routeShown and not grinding.raresShown
-        for _, piece in ipairs({ grinding.list, grinding.rule }) do
-            if type(piece) == "table" and piece.SetShown then piece:SetShown(listOn) end
-        end
-        if on then
-            for _, label in pairs(type(grinding.headings) == "table" and grinding.headings or {}) do
-                if type(label) == "table" and label.Hide then label:Hide() end
-            end
-            local buttons = type(grinding.sorter) == "table" and grinding.sorter.buttons
-            for _, button in pairs(type(buttons) == "table" and buttons or {}) do
-                if type(button) == "table" and button.Hide then button:Hide() end
-            end
-        end
+        grinding:CoverList(on, listOn)
     end
     self.key = nil
 end
@@ -967,7 +956,7 @@ function LevelUpView:Draw()
         return view
     end
     local key, ascending = LevelUpView.SortFor(view.style)
-    self.list:SetData(hasRows and LevelUpView.Sorted(rows, key, ascending, view.style) or {}, true)
+    self.list:SetData(hasRows and LevelUpView.Sorted(rows, key, ascending) or {}, true)
     if ns.GrindingUI and ns.GrindingUI.PaintLevelUpTop then pcall(ns.GrindingUI.PaintLevelUpTop, ns.GrindingUI, view) end
     if ns.ZoneBoardTarget then ns.ZoneBoardTarget:Follow() end
     return view
