@@ -28,7 +28,7 @@ end
 -- section changes this line too, and tools/check_release.py refuses a tag it
 -- does not match. Played straight from the repository there is no packager
 -- to fill in the TOC's version, so this is the one shown.
-ns.RELEASED_VERSION = "0.53.0"
+ns.RELEASED_VERSION = "0.54.0"
 
 -- Retail: the glass look shows only with Blackthornes UI loaded, never as
 -- a default, a one-time card or a Window Style pick (UI/GlassLook.lua,
