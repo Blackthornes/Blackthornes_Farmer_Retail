@@ -2615,3 +2615,6 @@ L["Adds the herb and ore spots your other gathering addon saved."] = "Ajoute les
 -- An off switch for every window that opens by itself (2026-12-23)
 L["Mob Unlocked Banner:"] = "Bannière monstre débloqué :"
 L["Goal Done Window:"] = "Fenêtre d'objectif atteint :"
+
+-- Retail keeps its Rankings estimate note (docs/retail-differences.md section 21).
+L["From the usual drop rates without coin, so they run low."] = "Selon les taux de butin habituels sans les pièces, donc un peu bas."

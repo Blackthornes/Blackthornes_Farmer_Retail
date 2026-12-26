@@ -2605,3 +2605,6 @@ L["Adds the herb and ore spots your other gathering addon saved."] = "加入你�
 -- An off switch for every window that opens by itself (2026-12-23)
 L["Mob Unlocked Banner:"] = "怪物解锁横幅："
 L["Goal Done Window:"] = "目标完成窗口："
+
+-- Retail keeps its Rankings estimate note (docs/retail-differences.md section 21).
+L["From the usual drop rates without coin, so they run low."] = "来自通常的掉落率，不算钱币，所以会偏低。"

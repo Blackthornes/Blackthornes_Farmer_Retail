@@ -257,10 +257,10 @@ def main():
 
         toc = open(os.path.join(repo, "Blackthornes_Farmer.toc"),
                    encoding="utf-8").read()
-        check("the TOC lists the generated file",
-              "Data\\Data_Harvested.lua" in toc, toc)
-        check("exactly once",
-              toc.count("Data_Harvested") == 1, toc.count("Data_Harvested"))
+        # Retail ships none of Forever's drop data (docs/retail-differences.md
+        # section 1), and the import no longer edits the TOC.
+        check("the Retail TOC leaves the generated file out",
+              toc.count("Data_Harvested") == 0, toc.count("Data_Harvested"))
 
         # -- Running it twice --------------------------------------------------
         #
