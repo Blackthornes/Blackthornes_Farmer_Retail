@@ -23,7 +23,6 @@ local Theme = ns.Theme
 local Widgets = ns.Widgets
 local Util = ns.Util
 
--- 660 until the worth column (2026-10-05) added its 58 and a gap.
 local WIDTH = 724
 -- The tabs hang below the window and the search box sits up beside the
 -- portrait now (Titanforged, 2026-10-04), so the window is shorter by what
@@ -179,7 +178,6 @@ function UI:RefreshTabs()
     end
     if ns.SavedFarmsUI then pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI) end
 end
-UI.TAB_INSET = TAB_INSET
 
 -- Column widths, left to right, at their narrowest. The source, where and
 -- drop columns widen to fit what a search turns up, and the window with them:
@@ -289,7 +287,6 @@ local KIND_COLORS = {
     vendor    = { 0.74, 0.76, 0.82 },
     quest     = { 1.00, 0.84, 0.30 },
 }
-UI.KIND_COLORS = KIND_COLORS
 
 --- A drop rate worth crossing a continent for should look different from one
 -- that is barely worth the trip.
@@ -304,6 +301,8 @@ UI.DropColor = DropColor
 -- Construction
 --------------------------------------------------------------------------------
 
+--- The window, made the first time it is asked for: most sessions never
+--- open it, and logging in paid for every tab's widgets.
 function UI:Build()
     if self.frame then return self.frame end
 
@@ -324,24 +323,20 @@ function UI:Build()
     -- The house frame: the game's own window shape, a gold rim with corner
     -- gems, the pick in a round portrait, the name on a plate and a red
     -- close gem (UI/Titanforged.lua).
-    if ns.Titanforged then
-        local trim = ns.Titanforged:Dress(frame, {
-            title = "Blackthornes Farmer",
-            portrait = true,
-            -- In the glass look the short name sits where the emblem was.
-            cornerName = "Farmer",
-            close = function() UI:Hide() end,
-        })
-        self.trim = trim
+    local trim = ns.Titanforged:Dress(frame, {
+        title = "Blackthornes Farmer",
+        portrait = true,
+        -- In the glass look the short name sits where the emblem was.
+        cornerName = "Farmer",
+        close = function() UI:Hide() end,
+    })
+    self.trim = trim
 
-        -- Kept on the screen whole: the portrait and plate reach out past
-        -- the top left, and the tabs hang below.
-        local left, right, top = ns.Titanforged.Reach(trim)
-        if frame.SetClampRectInsets then
-            pcall(frame.SetClampRectInsets, frame, -left, right, top, -TAB_HANG)
-        end
-    else
-        Theme.Border(frame, "borderLit")
+    -- Kept on the screen whole: the portrait and plate reach out past
+    -- the top left, and the tabs hang below.
+    local left, right, top = ns.Titanforged.Reach(trim)
+    if frame.SetClampRectInsets then
+        pcall(frame.SetClampRectInsets, frame, -left, right, top, -TAB_HANG)
     end
 
     -- The house's neon edge: a soft gold glow round the window that flares
@@ -350,12 +345,10 @@ function UI:Build()
 
     -- The fold gem beside the close gem folds the window into a round
     -- button (UI/FoldWindow.lua, a player asked, 2026-10-24; round 2026-11-22).
-    if ns.FoldWindow then
-        ns.FoldWindow:Add(frame, { key = "Main", onToggle = function(folded)
-            if ns.GoalsUI then ns.GoalsUI:CheckPicker() end
-            if not folded then UI:Refresh() end
-        end })
-    end
+    ns.FoldWindow:Add(frame, { key = "Main", onToggle = function(folded)
+        if ns.GoalsUI then ns.GoalsUI:CheckPicker() end
+        if not folded then UI:Refresh() end
+    end })
     -- And left of it, the swap gem: it joins every Blackthornes addon into
     -- the one window (UI/SharedWindow.lua).
     if ns.SharedWindow and ns.SharedWindow.AddSwap then ns.SharedWindow.AddSwap(frame, "farmer") end
@@ -411,20 +404,12 @@ function UI:Build()
     self:BuildHeader()
     self:BuildBody()
 
-    if ns.RankingsUI then
-        self.rankingsView = ns.RankingsUI:Build(frame)
-    end
-    if ns.GrindingUI then
-        self.grindView = ns.GrindingUI:Build(frame)
-    end
-    if ns.StatsUI then
-        self.statsView = ns.StatsUI:Build(frame)
-    end
-    if ns.SavedFarmsUI then
-        self.farmsView = ns.SavedFarmsUI:Build(frame)
-        -- The Last Farm strip over the Search results, when it shows.
-        pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI)
-    end
+    -- The width before any tab has asked for more: what Stats lays its
+    -- charts out at (UI/Stats.lua). The other tabs are made when they are
+    -- first picked (UI:TabView).
+    self.firstWidth = self:WindowWidth()
+    -- The Last Farm strip over the Search results, when it shows.
+    pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI)
 
     self.tab = "search"
     self.tabStrip:Select("search")
@@ -435,15 +420,6 @@ end
 
 function UI:BuildHeader()
     local frame = self.frame
-
-    -- The window's name is on the plate across the top edge and the close
-    -- gem sits on the top right corner (UI/Titanforged.lua), so the top row
-    -- holds the search box (or the Rankings chips), clear of the portrait on
-    -- the left. Settings is the last tab below the window.
-    local header = CreateFrame("Frame", nil, frame)
-    header:SetPoint("TOPLEFT", HEAD_LEFT, -HEAD_TOP)
-    header:SetPoint("TOPRIGHT", -PADDING, -HEAD_TOP)
-    header:SetHeight(24)
 
     -- Hung below the window, as the game's own windows wear their tabs. The
     -- one showing reaches up over the rim and joins the window, and a gold
@@ -462,7 +438,6 @@ function UI:BuildHeader()
     self.tabs = {}
     for _, tab in ipairs(strip.tabs) do self.tabs[tab.key] = tab end
 
-    self.header = header
 end
 
 function UI:BuildBody()
@@ -525,6 +500,11 @@ function UI:BuildBody()
     panel:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PADDING, 36)
     -- Sunk into the window, as the game's inset panels sit (Titanforged).
     if Theme.Recess then Theme.Recess(panel) end
+    -- The column headings sit on a band a step lighter in the glass look,
+    -- down to the line under them.
+    if ns.GlassLook and ns.GlassLook.Raise then
+        ns.GlassLook.Raise(panel, { height = 20, sublevel = 4, foot = false })
+    end
     self.panel = panel
 
     self:BuildColumnHeadings()
@@ -604,7 +584,6 @@ function UI:BuildEmpty()
     icon:SetTexture([[Interface\Icons\Trade_Mining]])
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     icon:SetAlpha(0.85)
-    self.emptyIcon = icon
 
     -- A gold ring round the icon, drawn as its own small frame so the
     -- border helper has something to wrap.
@@ -761,7 +740,6 @@ function UI:PlaceRow(row)
     Place(row.dropFill, columns.drop)
     Place(row.drop, columns.drop, DROP_BAR_WIDTH + 6, columns.drop.w - DROP_BAR_WIDTH - 6)
     Place(row.value, columns.value, 0, columns.value.w)
-    Place(row.badge, columns.badge, 0, columns.badge.w)
 end
 
 --- The text a source row shows in each column that can grow.
@@ -988,10 +966,20 @@ function UI:ShowMobTooltip(owner, mobName, colored, entry)
             Theme.Unpack("muted"))
     end
 
-    GameTooltip:AddLine(details.basis == "tally"
-        and L.Format("From your %d kills.", details.kills)
-        or L["A guess from known drop rates. Coin not counted."],
-        Theme.Unpack("muted"))
+    -- A Rankings estimate has your coin for mobs of its level in it.
+    local coin = details.basis ~= "tally" and tonumber(details.coin) or 0
+    if coin > 0 then
+        GameTooltip:AddLine(("  %s  %s"):format(L["Coin"], ns.Value.Coins(coin)), Theme.Unpack("muted"))
+    end
+    local note
+    if details.basis == "tally" then
+        note = L.Format("From your %d kills.", details.kills)
+    elseif coin > 0 then
+        note = L["From the usual drop rates plus your coin at that level."]
+    else
+        note = L["A guess from known drop rates. Coin not counted."]
+    end
+    GameTooltip:AddLine(note, Theme.Unpack("muted"))
     GameTooltip:Show()
 end
 
@@ -1020,9 +1008,12 @@ function UI:CreateRow(row)
     row.bandStripe:SetWidth(2)
     row.bandStripe:SetColorTexture(Theme.Unpack("accent", 0.8))
 
-    row.fold = Theme.CreateLabel(row, "small", "muted", "CENTER")
-    row.fold:SetPoint("LEFT", 4, 0)
-    row.fold:SetWidth(10)
+    -- Open or shut: our own mark, or a typed + and - on a client that lacks
+    -- it. Either has its middle 9 in.
+    local mark = ns.HouseKit and ns.HouseKit.FoldMark and ns.HouseKit.FoldMark(row)
+    row.fold = mark or Theme.CreateLabel(row, "small", "muted", "CENTER")
+    row.fold:SetPoint("CENTER", row, "LEFT", 9, 0)
+    if not mark then row.fold:SetWidth(10) end
 
     row.itemIcon = Theme.CreateItemIcon(row, 16)
     row.itemIcon:SetPoint("LEFT", 16, 0)
@@ -1106,9 +1097,6 @@ function UI:CreateRow(row)
 
     row.value = Theme.CreateLabel(row, "small", "text")
 
-    -- Placed in its own slot after the drop column (PlaceRow).
-    row.badge = Theme.CreateLabel(row, "tiny", "good", "RIGHT")
-
     self:PlaceRow(row)
 end
 
@@ -1162,7 +1150,6 @@ local function HideSourceColumns(row)
     row.dropFill:Hide()
     row.drop:Hide()
     row.value:Hide()
-    row.badge:Hide()
 end
 
 --- Where a heading's text starts and ends: after the icon on an item and
@@ -1191,7 +1178,11 @@ function UI:UpdateRow(row, data, index)
         row.bandGlow:Show()
         row.bandStripe:Show()
 
-        row.fold:SetText(self.collapsed[data.item.name] and "+" or "-")
+        if rawget(row.fold, "SetFolded") then
+            row.fold:SetFolded(self.collapsed[data.item.name])
+        else
+            row.fold:SetText(self.collapsed[data.item.name] and "+" or "-")
+        end
         row.fold:Show()
         Theme.SetItemIcon(row.itemIcon, data.item.id)
 
@@ -1437,7 +1428,18 @@ function UI:RefreshActive()
     if ns.GoalsUI and ns.GoalsUI.RedrawSearch then ns.GoalsUI:RedrawSearch() end
 end
 
+--- Draw the search. Every row's mob is priced, and the same drops come up
+--- under hundreds of them, so it is one pass (Value:BeginPass), always ended.
 function UI:Render()
+    local Value = ns.Value
+    local mine = Value and Value.BeginPass and Value:BeginPass()
+    local ok, problem = pcall(self.RenderNow, self)
+    if mine then Value:EndPass() end
+    if not ok then error(problem, 0) end
+end
+
+--- Render, done now.
+function UI:RenderNow()
     local query = self.lastQuery or ""
     -- Drawn now, so whatever went stale out of sight is caught up.
     self.searchStale = nil
@@ -1650,6 +1652,25 @@ function UI:ShowTab(key)
     if not ok then error(problem, 0) end
 end
 
+-- Each other tab: who draws it, and the field its view is kept in.
+local TAB_VIEWS = {
+    rankings = { ui = "RankingsUI", view = "rankingsView" },
+    grind = { ui = "GrindingUI", view = "grindView" },
+    stats = { ui = "StatsUI", view = "statsView" },
+    farms = { ui = "SavedFarmsUI", view = "farmsView" },
+}
+
+--- The view of tab `key`, made the first time it is picked; nil for Search
+--- and for a tab this copy does not have.
+function UI:TabView(key)
+    local tab = TAB_VIEWS[key]
+    if not tab then return nil end
+    if not self[tab.view] and ns[tab.ui] then
+        self[tab.view] = ns[tab.ui]:Build(self.frame)
+    end
+    return self[tab.view]
+end
+
 --- ShowTab, done now.
 function UI:ShowTabNow(key)
     self:Build()
@@ -1658,10 +1679,8 @@ function UI:ShowTabNow(key)
         ns.SettingsUI:Show()
         return
     end
-    local views = { rankings = self.rankingsView, grind = self.grindView, stats = self.statsView,
-        farms = self.farmsView }
     if key == "farms" and not (ns.SavedFarms and ns.SavedFarms.On()) then key = "search" end
-    if not views[key] then key = "search" end
+    if not self:TabView(key) then key = "search" end
 
     self.tab = key
     if ns.db then ns.db.lastTab = key end
@@ -1677,21 +1696,13 @@ function UI:ShowTabNow(key)
     -- One size for every tab.
     self:ApplySize()
 
-    if key == "rankings" then
+    local module = TAB_VIEWS[key] and ns[TAB_VIEWS[key].ui]
+    if module then
         -- A hidden search box keeping the keyboard would eat your keys.
         self.searchBox:ClearFocus()
-        ns.RankingsUI:Render(true)
-    elseif key == "grind" then
-        self.searchBox:ClearFocus()
-        ns.GrindingUI:Render(true)
-    elseif key == "stats" then
-        self.searchBox:ClearFocus()
-        ns.StatsUI:Render(true)
-    elseif key == "farms" then
-        self.searchBox:ClearFocus()
-        ns.SavedFarmsUI:Render()
+        module:Render(true)
     else
-        if ns.SavedFarmsUI then pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI) end
+        pcall(ns.SavedFarmsUI.PlaceSearchStrip, ns.SavedFarmsUI)
         self:DrawUnsearched()
     end
 end
@@ -1753,17 +1764,8 @@ function UI:Resized()
     if ns.GoalsUI then ns.GoalsUI:CheckPicker() end
     if ns.SettingsUI and ns.SettingsUI.Refresh then pcall(ns.SettingsUI.Refresh, ns.SettingsUI) end
     if not (self.frame and self.frame:IsShown()) then return end
-    if self.tab == "rankings" and ns.RankingsUI then
-        pcall(ns.RankingsUI.Render, ns.RankingsUI)
-    elseif self.tab == "stats" and ns.StatsUI then
-        pcall(ns.StatsUI.Render, ns.StatsUI)
-    elseif self.tab == "grind" and ns.GrindingUI then
-        pcall(ns.GrindingUI.Render, ns.GrindingUI)
-    elseif self.tab == "farms" and ns.SavedFarmsUI then
-        pcall(ns.SavedFarmsUI.Render, ns.SavedFarmsUI)
-    elseif self.tab == "search" and self.Render then
-        pcall(self.Render, self)
-    end
+    local module = TAB_VIEWS[self.tab] and ns[TAB_VIEWS[self.tab].ui] or self
+    pcall(module.Render, module)
 end
 
 --------------------------------------------------------------------------------
@@ -1836,7 +1838,7 @@ function UI:Toggle()
 end
 
 function UI:OnEnable()
-    self:Build()
+    -- The window itself waits until it is opened (UI:Build).
     self:BuildMinimapButton()
 
     -- The minimap's final size is not always settled at login, and other addons
@@ -1858,11 +1860,7 @@ end
 --------------------------------------------------------------------------------
 -- Minimap button
 --
--- Ported from Blackthornes Tradeskills so the two behave identically: drag it
--- around the ring, left-click to open. The orbit radius is derived from the
--- minimap's real size rather than assumed, because a fixed radius only clears
--- the ring on a default 140px minimap and anyone running a larger one gets the
--- button sitting on top of the map.
+-- Drag it around the ring, left-click to open.
 --------------------------------------------------------------------------------
 
 local DEFAULT_ANGLE = math.rad(200)
@@ -1938,7 +1936,6 @@ function UI:BuildMinimapButton()
     button:RegisterForDrag("LeftButton")
 
     button:SetScript("OnDragStart", function(self)
-        self.dragging = true
         self:SetScript("OnUpdate", function()
             -- The minimap's centre is in its own units, and many layouts
             -- scale the minimap apart from the rest of the UI, so the cursor
@@ -1955,7 +1952,6 @@ function UI:BuildMinimapButton()
     end)
 
     button:SetScript("OnDragStop", function(self)
-        self.dragging = false
         self:SetScript("OnUpdate", nil)
     end)
 
@@ -2052,7 +2048,6 @@ function UI:JoinSharedMinimap()
         db = function() return ns.db end,
     })
     -- And the one Blackthornes window (UI/SharedWindow.lua). Until this
-    -- addon's pages move in, its rail button opens its own window.
     if ns.SharedWindow then
         ns.SharedWindow:Join({
             key = "farmer", order = 1, name = "Farmer", icon = [[Interface\Icons\Trade_Mining]],
@@ -2110,12 +2105,6 @@ FarmerTabs.wanted = nil
 -- True while the tabs go back, or one steps aside for another, so their
 -- OnHide does not close the one window too.
 FarmerTabs.leaving = false
-FarmerTabs.switching = false
-
--- Farmer's window in the one window (Settings has its own window now).
-local function Windows()
-    return { UI }
-end
 
 local function FrameOf(window)
     return window and rawget(window, "frame")
@@ -2177,11 +2166,32 @@ function FarmerTabs:LayIn(window)
     if not (frame and area) then return end
     if frame:GetParent() ~= area then frame:SetParent(area) end
     frame:ClearAllPoints()
-    frame:SetAllPoints(area)
+    -- In the glass look the tabs sit inside the window's glass, which
+    -- reaches `hang` below it (Glass.TabsInside). Hung below the area they
+    -- fell out past the one window's foot, its glass with them (a report,
+    -- 2026-12-20), so the window stops short of the foot and the tabs fill
+    -- the rest. Tradeskills does the same (TSTabs.GlassHang).
+    local hang = FarmerTabs.GlassHang(window)
+    if hang > 0 then
+        frame:SetPoint("TOPLEFT", area, "TOPLEFT", 0, 0)
+        frame:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, hang)
+    else
+        frame:SetAllPoints(area)
+    end
     frame:SetScale(1)
     Bare(window, true)
     local strip = rawget(window, "tabStrip")
-    if strip then
+    if strip and hang > 0 then
+        -- Inside the glass: under the window, within the area, as on its own.
+        strip:ClearAllPoints()
+        strip:SetPoint("TOPLEFT", frame, "BOTTOMLEFT", TAB_INSET, 0)
+        local ok, width = pcall(area.GetWidth, area)
+        if ok and type(width) == "number" and width > 0 and strip.SetRoom then
+            strip:SetRoom(UI.TabRoom(width))
+        end
+        local version = rawget(window, "versionLabel")
+        if version and rawget(version, "inFoot") then UI.PlaceVersion(version, frame, 0) end
+    elseif strip then
         -- Hung from the one window's own bottom edge, not the area's.
         local one = area:GetParent()
         local drop = 8
@@ -2202,6 +2212,15 @@ function FarmerTabs:LayIn(window)
     end
 end
 
+--- How far a window's glass reaches below it over its tabs: the hang in
+--- the glass look, else 0 (the tabs hang below, out over the world).
+function FarmerTabs.GlassHang(window)
+    local frame = FrameOf(window)
+    if type(frame) ~= "table" then return 0 end
+    local hang = tonumber(rawget(frame, "glassTabsInside"))
+    return hang and hang > 0 and hang or 0
+end
+
 --- Give one window back its own place, size and scale.
 function FarmerTabs:LayOut(window)
     local frame = FrameOf(window)
@@ -2218,13 +2237,8 @@ function FarmerTabs:LayOut(window)
     if window.RestorePosition then pcall(window.RestorePosition, window) end
     -- The size is asked for afresh, so the tabs' room follows it too.
     frame:SetWidth(1)
-    if window == UI then
-        UI:ApplyScale()
-        UI:ApplySize()
-    else
-        if Widgets.ApplySize then Widgets.ApplySize(frame, ns.db and ns.db.windowScale) end
-        if window.TakeWindowSize then pcall(window.TakeWindowSize, window) end
-    end
+    UI:ApplyScale()
+    UI:ApplySize()
 end
 
 --- Grow the one window until its area holds the size every tab shares.
@@ -2238,8 +2252,10 @@ function FarmerTabs:Grow()
     if okW and type(areaW) == "number" and areaW > 0 and areaW < width then
         one:SetWidth(one:GetWidth() + (width - areaW))
     end
-    if okH and type(areaH) == "number" and areaH > 0 and areaH < height then
-        one:SetHeight(one:GetHeight() + (height - areaH))
+    -- In the glass look the tabs take room inside the area too.
+    local need = height + FarmerTabs.GlassHang(UI)
+    if okH and type(areaH) == "number" and areaH > 0 and areaH < need then
+        one:SetHeight(one:GetHeight() + (need - areaH))
     end
     if ns.SharedWindow and ns.SharedWindow.Fit then ns.SharedWindow.Fit(one) end
 end
@@ -2262,9 +2278,7 @@ function FarmerTabs:Enter(area)
     if not area then return end
     self.area = area
     UI:Build()
-    for _, window in ipairs(Windows()) do
-        if FrameOf(window) then FarmerTabs:LayIn(window) end
-    end
+    FarmerTabs:LayIn(UI)
     FarmerTabs:Grow()
     local key = self.wanted
     self.wanted = nil
@@ -2275,17 +2289,13 @@ end
 function FarmerTabs:Leave()
     if not self.area then return end
     self.leaving = true
-    for _, window in ipairs(Windows()) do
-        local frame = FrameOf(window)
-        if Shown(frame) then
-            local ok, err = pcall(frame.Hide, frame)
-            if not ok and ns.Debug then ns.Debug("one window leave:", tostring(err)) end
-        end
+    local frame = FrameOf(UI)
+    if Shown(frame) then
+        local ok, err = pcall(frame.Hide, frame)
+        if not ok and ns.Debug then ns.Debug("one window leave:", tostring(err)) end
     end
     self.area = nil
-    for _, window in ipairs(Windows()) do
-        if FrameOf(window) then FarmerTabs:LayOut(window) end
-    end
+    FarmerTabs:LayOut(UI)
     self.leaving = false
 end
 
@@ -2317,7 +2327,7 @@ end
 --- One of Farmer's windows closed by itself (Escape, its close gem):
 --- inside the one window, the one window closes with it.
 function FarmerTabs:Closed(frame)
-    if not self.area or self.leaving or self.switching then return end
+    if not self.area or self.leaving then return end
     -- A window built for the first time hides itself before it is laid
     -- in, and that is no close: only one inside the area counts.
     if frame and frame.GetParent and frame:GetParent() ~= self.area then return end

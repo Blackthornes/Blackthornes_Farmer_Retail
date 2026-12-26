@@ -27,7 +27,6 @@ ns.Harvest.PlayerMapPosition = function() return here[1], here[2], here[3] end
 ns.Gathering.MapSize = function() return 1500, 1000 end
 local clock = 100000
 ns.Gathering.Clock = function() return clock end
-ns.Spots.MAP_ZONES = ns.Spots.MAP_ZONES or {}
 local spots, pace = {}, {}
 local seed = 7
 local function Random()
@@ -172,9 +171,21 @@ do
     end
     check("standing still draws the world map line once only", drawn.world == 0, drawn.world)
     check("standing still draws the minimap line once only", drawn.mini == 0, drawn.mini)
+    -- YOUR ROUTE's key goes with the route's lines.
+    check("the key shows with the route", RouteMap.keyCard and RouteMap.keyCard:IsShown())
+    local view = ns.TravelMap.WorldView
+    ns.TravelMap.WorldView = function() return { mapID = 99, width = 1000, height = 700, canvas = canvas } end
+    RouteMap:Step(0.6)
+    check("another zone's map hides the key", not RouteMap.keyCard:IsShown())
+    ns.TravelMap.WorldView = view
+    RouteMap:Step(0.6)
+    check("back on the route's map it shows", RouteMap.keyCard:IsShown())
+    GatherRoute:SetDraw(false)
+    RouteMap:Step(0.6)
+    check("Draw on Maps off hides it", not RouteMap.keyCard:IsShown())
+    GatherRoute:SetDraw(true)
     RouteMap.Legs, RouteMap.Clip = legs, clips
     ns.MapMarkers, ns.TravelMap, _G.WorldMapFrame = savedMarkers, savedTravel, savedWorld
 end
 
-GatherRoute:Stop()
 suite.done()

@@ -65,10 +65,12 @@ Logic\Grinding.lua
 Logic\GrindGather.lua
 Logic\RoadToMax.lua
 Logic\CampWorth.lua
+Logic\SavedSpots.lua
 Logic\GatherRoute.lua
 Logic\Share.lua
 Logic\Transfer.lua
 Logic\GuildShare.lua
+Logic\DropPack.lua
 Logic\CSV.lua
 Logic\SavedFarms.lua
 Logic\ZoneBoard.lua

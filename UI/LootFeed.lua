@@ -107,13 +107,7 @@ end
 -- What came in
 --------------------------------------------------------------------------------
 
-local function Readable(value)
-    return ns.Harvest and ns.Harvest.Readable and ns.Harvest.Readable(value) or nil
-end
-
-local function ReadableNumber(value)
-    return ns.Harvest and ns.Harvest.ReadableNumber and ns.Harvest.ReadableNumber(value) or nil
-end
+local Readable, ReadableNumber = ns.Harvest.Readable, ns.Harvest.ReadableNumber
 
 local function IsTrue(value)
     local ok, yes = pcall(function() return value == true or value == 1 end)
@@ -347,11 +341,9 @@ local function MakeLine(frame, index)
     icon:SetPoint("LEFT", line, "LEFT", PAD, 0)
     line.icon = icon
 
-    line.count = Theme.CreateLabel(line, "normal", "text", "RIGHT")
-    line.count:SetPoint("RIGHT", line, "RIGHT", -PAD, 0)
     line.name = Theme.CreateLabel(line, "normal", "text", "LEFT")
     line.name:SetPoint("LEFT", icon, "RIGHT", 6, 0)
-    line.name:SetPoint("RIGHT", line.count, "LEFT", -6, 0)
+    line.name:SetPoint("RIGHT", line, "RIGHT", -PAD - 6, 0)
     line.name:SetWordWrap(true)
 
     if type(line.SetMouseMotionEnabled) == "function" then
@@ -514,21 +506,16 @@ function LootFeed:Layout()
             -- The quality ring and the stack count sit on the icon
             -- (UI/ItemLook.lua), as the bags show them.
             local look = ns.ItemLook
-            if look then
-                if row.sample then look.SetQuality(line.icon, nil)
-                else Theme.RingItem(line.icon, row.name, row.id) end
-                look.SetCount(line.icon, not row.sample and row.count or nil)
-                line.count:SetText("")
-            else
-                line.count:SetText(row.sample and "" or ("x" .. row.count))
-            end
+            if row.sample then look.SetQuality(line.icon, nil)
+            else Theme.RingItem(line.icon, row.name, row.id) end
+            look.SetCount(line.icon, not row.sample and row.count or nil)
             line.edge:SetShown(index == 1 and not row.sample)
             local wide = PAD * 2 + ICON + 12 + (tonumber(Theme.TextWidth("normal", row.name)) or 120)
-                + (look and 0 or (tonumber(Theme.TextWidth("normal", "x" .. tostring(row.count or ""))) or 20))
             width = math.max(width, wide)
             line:ClearAllPoints()
             line:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(index - 1) * ROW)
             line:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -(index - 1) * ROW)
+            line.alphaNow = 1
             line:SetAlpha(1)
             line:Show()
         else
@@ -547,6 +534,7 @@ function LootFeed:Layout()
         foot:ClearAllPoints()
         foot:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -height)
         foot:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, -height)
+        foot.alphaNow = 1
         foot:SetAlpha(1)
         foot:Show()
         height = height + ROW
@@ -570,6 +558,16 @@ function LootFeed:Alpha(at, now)
     return 1 - (age - hold) / LootFeed.FADE
 end
 
+local function MouseIsOver(frame) return frame:IsMouseOver() == true end
+
+--- How solid a row or the foot is, set only when it moves: the feed holds
+--- still for seconds between a drop and its fade.
+local function Fade(piece, alpha)
+    if piece.alphaNow == alpha then return end
+    piece.alphaNow = alpha
+    piece:SetAlpha(alpha)
+end
+
 function LootFeed:Tick()
     if self.moving then return end
     local now = Now()
@@ -577,9 +575,8 @@ function LootFeed:Tick()
     local newest = 0
 
     -- The mouse on it keeps every row up and holds them again from now.
-    local over = false
-    pcall(function() over = self.frame:IsMouseOver() == true end)
-    if over then
+    local ok, over = pcall(MouseIsOver, self.frame)
+    if ok and over then
         for _, row in ipairs(self.rows) do row.at = now end
         if self.coinAt then self.coinAt = now end
     end
@@ -589,7 +586,7 @@ function LootFeed:Tick()
         local alpha = self:Alpha(row.at, now)
         if alpha then
             local line = self.lines[index]
-            if line then line:SetAlpha(alpha) end
+            if line then Fade(line, alpha) end
             newest = math.max(newest, alpha)
         else
             table.remove(self.rows, index)
@@ -612,7 +609,7 @@ function LootFeed:Tick()
     if gone then
         self:Layout()
     elseif self.foot:IsShown() then
-        self.foot:SetAlpha(newest)
+        Fade(self.foot, newest)
     end
 end
 

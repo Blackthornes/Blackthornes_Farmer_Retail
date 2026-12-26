@@ -170,12 +170,36 @@ PATTERNS = [
         "good": "GameTooltip:SetText(L[\"Drag to change the size.\"], 1, 1, 1, 1, true)",
     },
     {
+        "id": "rawget-theme-font",
+        "why": "Theme works FONT out when asked, so rawget never finds it and the window ignores the player's Font pick.",
+        "found": "the What's New window kept the game's font (2026-12-25)",
+        "regex": r"\brawget\(\s*(?:ns\.)?Theme\s*,\s*[\"']FONT[\"']",
+        "bad": 'local path = Theme and rawget(Theme, "FONT")',
+        "good": "local path = Theme and Theme.FONT",
+    },
+    {
         "id": "gear-set-locations",
         "why": "Asking where gear set pieces are closed the whole game on a Mac, and a pcall can't catch that.",
         "found": "Butler and Tradeskills Mac crash fix (gear set pieces)",
         "regex": r"\b(GetItemLocations|EquipmentManager_GetLocationData|EquipmentManager_UnpackLocation)\b",
         "bad": "local spots = C_EquipmentSet.GetItemLocations(setID)",
         "good": "local ids = C_EquipmentSet.GetItemIDs(setID)",
+    },
+    {
+        "id": "see-through-menu",
+        "why": "A pop-up menu painted its back with a see-through key (well, glass or a row band), so in the glass look the window under it showed through its words.",
+        "found": "Butler right-click menu in the glass look",
+        "regex": r"\bFill\(\s*\w*[mM]enu\w*\s*,\s*[\"'](well|glass|glassAlt|row|rowAlt)[\"']",
+        "bad": "Theme.Fill(menu, \"well\")",
+        "good": "Theme.Fill(menu, \"window\")",
+    },
+    {
+        "id": "see-through-card",
+        "why": "A card that floats over the world painted its back with a see-through key (well, glass or a row band), so in the glass look its words had nothing dark behind them.",
+        "found": "the shared notes (UI/Notice.lua) in the glass look",
+        "regex": r"\bcard\.\w+\s*:\s*SetColorTexture\(\s*(?:Theme\.)?(?:Color|Unpack)\(\s*[\"'](well|glass|glassAlt|row|rowAlt)[\"']",
+        "bad": "card.fill:SetColorTexture(Color(\"glass\", 0.94))",
+        "good": "card.fill:SetColorTexture(Color(\"window\", 0.94))",
     },
     {
         "id": "emote-from-addon",
@@ -221,7 +245,7 @@ PATTERNS = [
         "id": "reload-from-addon",
         "why": "The game blocks ReloadUI from addon code, even from a click: the player got an error and nothing reloaded.",
         "found": "Try Glass on the one-time glass card (shared UI/GlassLook.lua 15)",
-        "regex": r"\bReloadUI\s*\(|C_UI\.Reload\s*\(",
+        "regex": r"\bReloadUI\s*\(|C_UI\.Reload\b",
         "bad": "if ReloadUI then ReloadUI() end",
         "good": "Glass.ReloadOn(button, Save)",
     },
@@ -233,6 +257,22 @@ PATTERNS = [
         "regex": r"Theme\.TextWidth\s*[(,]\s*[\"']",
         "bad": "local ok, width = pcall(Theme.TextWidth, \"small\", words)",
         "good": "local width = SharedWidth(\"small\", words)",
+    },
+    {
+        "id": "buyout-over-count",
+        "why": "A listing's buyout was divided by the count beside it. For gear that count is no stack, so an 84s belt passed for under 1s. Ask Tradeskills' Util.UnitPriceFromStack.",
+        "found": "quick buy and percent of value on gear (2026-12-22)",
+        "regex": r"[bB]uyout\w*\s*/",
+        "bad": "if buyout / qty <= cur.most then",
+        "good": "if Util.UnitPriceFromStack(cur.itemID, buyout, qty) <= cur.most then",
+    },
+    {
+        "id": "bare-item-info",
+        "why": "This client has no GetItemInfo or GetItemInfoInstant of its own, only C_Item's, so the call never ran and nothing said so.",
+        "found": "Farmer rare drops shown in English and junk counted as fish (2026-12-25)",
+        "regex": r"\bpcall\(\s*GetItemInfo(Instant)?\b",
+        "bad": "local ok, name = pcall(GetItemInfo, id)",
+        "good": "local ok, name = pcall(C_Item.GetItemInfo, id)",
     },
 ]
 
@@ -320,15 +360,8 @@ def check_file(path, rel):
 
 
 def shipped_files():
-    try:
-        out = subprocess.run(["git", "ls-files", "*.lua"], cwd=ROOT, capture_output=True,
-                             text=True, check=True).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
-        out = []
-        for base, _, names in os.walk(ROOT):
-            for name in names:
-                if name.endswith(".lua"):
-                    out.append(os.path.relpath(os.path.join(base, name), ROOT).replace(os.sep, "/"))
+    out = subprocess.run(["git", "ls-files", "*.lua"], cwd=ROOT, capture_output=True,
+                         text=True, check=True).stdout.split()
     return [f for f in out if not f.startswith(SKIP_DIRS)]
 
 

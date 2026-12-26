@@ -10,9 +10,7 @@ local suite = env.NewSuite("restoredefaults")
 local ns = env.Load({ ui = true })
 local SettingsUI = ns.SettingsUI
 
-for _, module in ipairs(ns.moduleOrder) do
-    if module.OnEnable then module:OnEnable() end
-end
+env.Enable(ns)
 
 -- TomTom and Polestar are installed, so every row that waits for them
 -- shows. The "Arrow:" pick shows only then, and Set Default once missed it
@@ -22,6 +20,9 @@ _G.Polestar = {
     Lookup = { RegisterPlanner = function() end, Guide = function() return nil end },
     API = { version = 1, ReplaceSteps = function() return true end },
 }
+
+-- And a gathering addon with spots of its own, for its Gather Route switch.
+_G.GatherMate2 = { DecodeLoc = function() end, GetNameForNode = function() end }
 
 -- Every control on Farmer's pages of the one Settings window, the ones
 -- inside a row's holder too. The All Addons pages as well: a row there
@@ -230,11 +231,9 @@ suite.check("data stays", ns.db.someKillData and ns.db.someKillData[123] == 4)
 
 -- After the reload: said once.
 local said = {}
-local print_ = ns.Print
 ns.Print = function(text) said[#said + 1] = text end
 SettingsUI:OnEnable()
 SettingsUI:OnEnable()
-ns.Print = print_
 suite.check("chat says it once after the reload", #said == 1
     and said[1] == "Every Farmer setting is back to how it started.", table.concat(said, " | "))
 suite.check("and forgets it said so", ns.db.settingsRestored == nil)
@@ -247,4 +246,5 @@ suite.check("armed again", button.label:GetText() == "Confirm")
 -- Suites share one Lua state: TomTom and Polestar go again.
 _G.TomTom, _G.Polestar = nil, nil
 
+_G.GatherMate2 = nil
 suite.done()

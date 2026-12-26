@@ -6,7 +6,8 @@ local L = ns.L
 -- gathered yourself into one short loop, spots that should be back first,
 -- and the arrow walks you round it. Only your own spots (Gathering:Spots),
 -- only for gathering skills this character knows, never shipped or guild
--- data. Saved: the four settings, gatherRoute (on unless unticked, saved false),
+-- data. Herb and ore spots another gathering addon saved join the loop on the
+-- map you stand on and the one it is for (Logic/SavedSpots.lua). Saved: the four settings, gatherRoute (on unless unticked, saved false),
 -- gatherRouteZoneOnly, gatherRouteDraw and gatherRouteKinds; Route Mode's
 -- tick on the Herbs, Ore and Leather pages (grindRouteMode, by page, off
 -- unless ticked); and where you skinned (skinSpots), for Leather's route.
@@ -49,7 +50,6 @@ GatherRoute.MAX_SKIN_SPOTS = 500
 
 -- The kind the Grind page shows the route for (herb, ore or skin), or nil
 -- for every ticked kind.
-GatherRoute.page = nil
 
 GatherRoute.version = 0
 
@@ -603,6 +603,20 @@ function GatherRoute.Order(mapID, spots, x, y, now, dist)
     return first
 end
 
+-- The nearest `count` of `list` to (x, y), leaving out `skip` and done ones.
+local function NearestOf(map, list, x, y, count, skip, done)
+    local sorted = {}
+    for _, spot in ipairs(list) do
+        if spot ~= skip and not (done and done[spot]) then
+            sorted[#sorted + 1] = { spot = spot, yards = (GatherRoute.Yards(map, x, y, spot.x, spot.y)) }
+        end
+    end
+    table.sort(sorted, function(a, b) return a.yards < b.yards end)
+    local out = {}
+    for i = 1, math.min(count, #sorted) do out[i] = sorted[i].spot end
+    return out
+end
+
 --- The nearest MAX_STOPS of `spots` to (x, y).
 local function Nearest(mapID, spots, x, y)
     if #spots <= GatherRoute.MAX_STOPS or not (x and y) then
@@ -610,14 +624,7 @@ local function Nearest(mapID, spots, x, y)
         for i = 1, math.min(#spots, GatherRoute.MAX_STOPS) do list[i] = spots[i] end
         return list
     end
-    local sorted = {}
-    for i, spot in ipairs(spots) do
-        sorted[i] = { spot = spot, yards = (GatherRoute.Yards(mapID, x, y, spot.x, spot.y)) }
-    end
-    table.sort(sorted, function(a, b) return a.yards < b.yards end)
-    local list = {}
-    for i = 1, GatherRoute.MAX_STOPS do list[i] = sorted[i].spot end
-    return list
+    return NearestOf(mapID, spots, x, y, GatherRoute.MAX_STOPS)
 end
 
 --------------------------------------------------------------------------------
@@ -674,34 +681,12 @@ function GatherRoute.WalkEngine()
     return engine
 end
 
---- Where a map point (0 to 1) is in the world, as Polestar's router reads
---- it: instance map ID, x, y; nil when the client won't say.
-function GatherRoute.WorldOf(map, x, y)
-    if type(C_Map) ~= "table" or type(C_Map.GetWorldPosFromMapPos) ~= "function"
-        or type(CreateVector2D) ~= "function" then
-        return nil
-    end
-    local ok, c, position = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
-    if not ok or type(position) ~= "table" then return nil end
-    local wx, wy
-    if type(position.GetXY) == "function" then
-        local read, a, b = pcall(position.GetXY, position)
-        if read then wx, wy = a, b end
-    else
-        wx, wy = position.x, position.y
-    end
-    local Readable = ns.Harvest.ReadableNumber
-    c, wx, wy = Readable(c), Readable(wx), Readable(wy)
-    if not (c and wx and wy) then return nil end
-    return c, wx, wy
-end
-
 local function SpotWorld(spot)
     local walks = GatherRoute.walks
     local key = KeyOf(spot)
     local known = walks.worlds[key]
     if known == nil then
-        local c, wx, wy = GatherRoute.WorldOf(spot.map, spot.x, spot.y)
+        local c, wx, wy = ns.Arrow.WorldPos(spot.map, spot.x, spot.y)
         known = c and { c, wx, wy } or false
         walks.worlds[key] = known
     end
@@ -759,20 +744,6 @@ function GatherRoute.WalkFrom(map, x, y, spot)
     return Priced(straight, nil)
 end
 
--- The nearest `count` of `list` to (x, y), leaving out `skip` and done ones.
-local function NearestOf(map, list, x, y, count, skip, done)
-    local sorted = {}
-    for _, spot in ipairs(list) do
-        if spot ~= skip and not (done and done[spot]) then
-            sorted[#sorted + 1] = { spot = spot, yards = (GatherRoute.Yards(map, x, y, spot.x, spot.y)) }
-        end
-    end
-    table.sort(sorted, function(a, b) return a.yards < b.yards end)
-    local out = {}
-    for i = 1, math.min(count, #sorted) do out[i] = sorted[i].spot end
-    return out
-end
-
 local function Keep(walks, key, got)
     if walks.count > GatherRoute.WALK_KEEP then
         walks.costs, walks.count, walks.priced, walks.settled = {}, 0, {}, {}
@@ -800,7 +771,7 @@ function GatherRoute:SendWalks(engine, map, source, targets, key, now)
         return false
     end
     local c, sx, sy
-    if key then c, sx, sy = SpotWorld(source) else c, sx, sy = GatherRoute.WorldOf(map, source.x, source.y) end
+    if key then c, sx, sy = SpotWorld(source) else c, sx, sy = ns.Arrow.WorldPos(map, source.x, source.y) end
     if not c then return Failed() end
     if type(engine.Available) == "function" then
         local ok, can = pcall(engine.Available, c)
@@ -1011,29 +982,41 @@ function GatherRoute:Layout(map, x, y, now)
     table.sort(kindKeys)
     local key = table.concat({ Stamp(), tostring(map), table.concat(kindKeys, ","), tostring(GatherRoute.page),
         tostring(GatherRoute.ZoneOnly()), tostring(GatherRoute.LevelingOn()),
-        GatherRoute.page == "chest" and tostring(GatherRoute.SkillFor("chest")) or "" }, "|")
+        GatherRoute.page == "chest" and GatherRoute.ChestStamp() or "", ns.SavedSpots.Stamp() }, "|")
     local layout = self.layout
     local fresh = layout and layout.key == key and layout.at and now and now - layout.at < GatherRoute.LAYOUT_KEEP
     local opened = ns.Value and ns.Value.BeginPass and ns.Value:BeginPass()
     if not fresh then
-        GatherRoute.layouts = (GatherRoute.layouts or 0) + 1
         local byMap = self:SpotsByMap(kinds)
+        local gathered = {}
+        -- Spots another addon saved, on the map you stand on and the one the
+        -- route is for. Other zones are judged by your own gathers alone.
+        local function AddSaved(where)
+            if not where or gathered[where] then return end
+            local own = byMap[where] or {}
+            gathered[where] = #own
+            local saved = ns.SavedSpots:For(where, kinds, own)
+            if #saved == 0 then return end
+            byMap[where] = own
+            for _, spot in ipairs(saved) do own[#own + 1] = spot end
+        end
+        -- Judged before the saved spots join, or the route would move to
+        -- whatever zone you walk through.
         local zones = self:Zones(byMap)
+        AddSaved(map)
         layout = {
             key = key, at = now, kinds = kinds, zones = zones,
             hereZone = map and GatherRoute.ZoneOf(map) or nil,
-            spotsHere = map and byMap[map] and #byMap[map] or 0,
         }
         -- The zone the route is for: where you stand, or with Current Zone
         -- Only unticked the best zone you know.
         local routeMap = map
         if not GatherRoute.ZoneOnly() and zones[1] then routeMap = zones[1].map end
+        AddSaved(routeMap)
         layout.map = routeMap
+        layout.gathered = routeMap and gathered[routeMap] or 0
         layout.zone = routeMap and GatherRoute.ZoneOf(routeMap) or layout.hereZone
-        for _, entry in ipairs(zones) do
-            if entry.map ~= map then layout.best = entry; break end
-        end
-        if layout.best and zones[1] and zones[1].map == map then layout.best = nil end
+        if zones[1] and zones[1].map ~= map then layout.best = zones[1] end
         layout.spots = routeMap and byMap[routeMap] or {}
         self.layout = layout
     end
@@ -1089,7 +1072,7 @@ function GatherRoute:Plan()
     local plan = {
         here = map, hereZone = layout.hereZone, spotsHere = layout.spotsHere,
         kinds = layout.kinds, stops = {}, zones = layout.zones,
-        map = routeMap, zone = layout.zone, best = layout.best, spotsZone = #layout.spots,
+        map = routeMap, zone = layout.zone, best = layout.best, spotsZone = layout.gathered,
     }
     if #layout.spots < GatherRoute.MinSpots() then
         plan.needs = GatherRoute.MinSpots()
@@ -1103,11 +1086,16 @@ function GatherRoute:Plan()
     plan.leveling = tiers ~= nil or nil
 
     local run = self.run
+    if run and run.map ~= routeMap then
+        -- You walked into another zone and the route came along. What was
+        -- done is kept by spot, so the zone behind you stays as it was.
+        run.map, run.freshStamp = routeMap, nil
+    end
     local dist = GatherRoute.WalkDist(routeMap)
     local walked, previous = 0, fromX and { x = fromX, y = fromY } or nil
     for n, spot in ipairs(order) do
         local stop = { spot = spot, n = n, tier = tiers and tiers[spot] or nil }
-        stop.done = run and run.map == routeMap and run.visited[spot] or false
+        stop.done = run and run.visited[spot] or false
         if stop.done and run.picked[spot] then stop.picked = true end
         local back, at = GatherRoute.IsBack(spot, now)
         local resting = GatherRoute.Resting(spot, now)
@@ -1194,6 +1182,7 @@ function GatherRoute.Need(spot)
         if not need and ns.Lockboxes then need = Number(ns.Lockboxes:Need(spot.node)) end
         return need and need > 0 and need or nil
     end
+    if spot.saved then return Number(spot.need) end
     if spot.kind == "skin" then
         local level = GatherRoute.SkinLevel(spot.node)
         return level and ns.Grinding and ns.Grinding.SkinSkill(level) or nil
@@ -1233,6 +1222,14 @@ function GatherRoute.ChestTier(spot, skill)
     local need = GatherRoute.Need(spot)
     if not (Box and need and skill) then return 3 end
     return GatherRoute.CHEST_TIERS[Box.Color(need, skill)] or 3
+end
+
+--- Your Lockpicking and the most it can reach now: a level up raises the
+--- top, and chests grey at the old top give skill again.
+function GatherRoute.ChestStamp()
+    local Box = ns.Lockboxes
+    local cap = Box and Box.Cap and Box.Cap() or nil
+    return tostring(GatherRoute.SkillFor("chest")) .. "/" .. tostring(cap)
 end
 
 --- The skill a kind of spot is gathered with, or nil when not read.
@@ -1317,12 +1314,15 @@ end
 --- The order for a map, kept until Redo Route, the spots or the settings
 --- move, so the rows don't jump about as you walk.
 function GatherRoute:Kept(map, spots, x, y, now)
-    local base = table.concat({ tostring(map), Stamp() }, "|")
+    local base = table.concat({ tostring(map), Stamp(), tostring(ns.SavedSpots.versions[map] or 0) }, "|")
     local key = base .. "|" .. tostring(GatherRoute.walks.version)
     local kept = self.order
-    if kept and kept.key == key then return kept.list end
+    -- A long list chosen from another map (no place to measure from) is
+    -- chosen again by what is near once you arrive.
+    local far = kept and not kept.near and x and #spots > GatherRoute.MAX_STOPS
+    if kept and kept.key == key and not far then return kept.list end
     local list = GatherRoute.Order(map, Nearest(map, spots, x, y), x, y, now, GatherRoute.WalkDist(map))
-    self.order = { key = key, base = base, list = list }
+    self.order = { key = key, base = base, list = list, near = x ~= nil }
     return list
 end
 
@@ -1474,6 +1474,25 @@ function GatherRoute.PickedNear(spot, fresh, within)
     return false
 end
 
+--- The `fresh` gathers that stand at none of the stops in `list`: a node the
+--- route didn't know when it `started`. Your first gather of such a node may
+--- be in the list already, and is still one. Only a loop with saved spots in
+--- it is that close-set: one of your own gathers alone takes every gather.
+function GatherRoute.Strays(list, fresh, started)
+    local strays, saved = {}, false
+    for _, spot in ipairs(list) do saved = saved or spot.saved == true end
+    if not saved then return fresh end
+    for _, gathered in ipairs(fresh) do
+        local first = Number(gathered.first)
+        local at = not (first and first >= started) or ns.SavedSpots.stoodHere[gathered] or false
+        for _, spot in ipairs(at and {} or list) do
+            if spot ~= gathered and GatherRoute.PickedNear(spot, { gathered }) then at = true; break end
+        end
+        if not at then strays[#strays + 1] = gathered end
+    end
+    return strays
+end
+
 --- How close counts as reaching `spot`: REACH for the stop the arrow points
 --- at, once you were farther than that from it since it was aimed (so a stop
 --- that comes next while you already stand near it is never skipped unseen);
@@ -1510,9 +1529,10 @@ function GatherRoute:Look()
                 run.visited[spot], run.picked[spot] = true, true
                 self:Rest(spot, now, true)
                 moved = true
-            elseif spot == aimed and GatherRoute.PickedNear(spot, fresh, GatherRoute.REACH) then
-                -- You picked another node close by: this one was taken or
-                -- gone, so on to the next.
+            elseif spot == aimed and GatherRoute.PickedNear(spot, fresh, GatherRoute.REACH)
+                and GatherRoute.PickedNear(spot, GatherRoute.Strays(self.order.list, fresh, started), GatherRoute.REACH) then
+                -- You picked another node close by that is no stop of its
+                -- own: this one was taken or gone, so on to the next.
                 run.visited[spot] = true
                 self:Rest(spot, now, false)
                 moved = true
@@ -1523,6 +1543,16 @@ function GatherRoute:Look()
                 self:Rest(spot, now, false)
                 moved = true
             end
+        end
+    end
+    -- A gather at a saved stop is a new spot of your own, which takes that
+    -- stop's place in the loop: it is done too, or the arrow would turn back
+    -- to it.
+    for _, spot in ipairs(fresh) do
+        if not run.visited[spot] then
+            run.visited[spot], run.picked[spot] = true, true
+            self:Rest(spot, now, true)
+            self.cache = nil
         end
     end
     if moved then
@@ -1544,13 +1574,7 @@ function GatherRoute:Look()
 end
 
 function GatherRoute:Watch(on)
-    if self.ticker then
-        pcall(self.ticker.Cancel, self.ticker)
-        self.ticker = nil
-    end
-    if on and type(C_Timer) == "table" and type(C_Timer.NewTicker) == "function" then
-        self.ticker = C_Timer.NewTicker(GatherRoute.LOOK, function() GatherRoute:Look() end)
-    end
+    ns.Util.Watch(self, GatherRoute.LOOK, on and function() GatherRoute:Look() end)
 end
 
 --------------------------------------------------------------------------------

@@ -174,6 +174,9 @@ function MapToggle:Build(map)
 
     self.gem = gem
     self:Paint()
+    -- The map opening looks again, for a change no switch told it of (Set
+    -- Default).
+    gem:SetScript("OnShow", function() MapToggle:Paint() end)
     return gem
 end
 
@@ -212,5 +215,4 @@ function MapToggle:OnEnable()
         selfFinder.since = 0
         if MapToggle:Look() then selfFinder:SetScript("OnUpdate", nil) end
     end)
-    self.finder = finder
 end

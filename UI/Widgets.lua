@@ -4,6 +4,9 @@
 -- them.
 
 local _, ns = ...
+
+-- The family of small marks (tools/make_gem_marks.py).
+local MARK_ART = ([[Interface\AddOns\%s\Media\Frame\]]):format(tostring((...) or ""))
 -- The words through the addon's translation table (ns.L, Locale/Locale.lua),
 -- else in English, for a test that loads this file on its own.
 local L = ns.L or setmetatable({ Format = function(key, ...) return key:format(...) end },
@@ -49,10 +52,6 @@ end
 function Motion.EaseOutBack(p)
     local c = 1.4
     return 1 + (c + 1) * (p - 1) ^ 3 + c * (p - 1) ^ 2
-end
-
-function Motion.Lerp(from, to, p)
-    return from + (to - from) * p
 end
 
 --- Two colours mixed, `p` of the way from `a` to `b`: each a palette key or
@@ -116,42 +115,60 @@ function Motion:Run(owner, slot, duration, apply, opts)
     self:Driver():Show()
 end
 
---- Stop a running tween where it is. `finish` lands it at its end first.
-function Motion:Stop(owner, slot, finish)
-    for index = #self.tweens, 1, -1 do
-        local tween = self.tweens[index]
-        if tween.owner == owner and (slot == nil or tween.slot == slot) then
-            table.remove(self.tweens, index)
+local function Fits(tween, owner, slot)
+    return tween and tween.owner == owner and (slot == nil or tween.slot == slot)
+end
+
+local function StopIn(tweens, owner, slot, finish)
+    for index = #tweens, 1, -1 do
+        local tween = tweens[index]
+        if Fits(tween, owner, slot) then
+            table.remove(tweens, index)
             if finish then Finish(tween) end
         end
     end
 end
 
---- Whether a tween is running for this owner (and slot, when given).
-function Motion:Running(owner, slot)
-    for _, tween in ipairs(self.tweens) do
-        if tween.owner == owner and (slot == nil or tween.slot == slot) then return true end
+local function RunningIn(tweens, owner, slot)
+    for _, tween in ipairs(tweens) do
+        if Fits(tween, owner, slot) then return true end
     end
     return false
+end
+
+--- Stop a running tween where it is. `finish` lands it at its end first.
+--- One tween's end can stop another that waits its turn in the same step.
+function Motion:Stop(owner, slot, finish)
+    if self.waiting then StopIn(self.waiting, owner, slot, finish) end
+    StopIn(self.tweens, owner, slot, finish)
+end
+
+--- Whether a tween is running for this owner (and slot, when given).
+function Motion:Running(owner, slot)
+    return RunningIn(self.tweens, owner, slot)
+        or (self.waiting ~= nil and RunningIn(self.waiting, owner, slot))
 end
 
 --- Land every running tween at its end. For the tests, and for a window
 --- being hidden mid-animation.
 function Motion:FinishAll()
-    local tweens = self.tweens
+    local tweens, waiting = self.tweens, self.waiting
     self.tweens = {}
     for _, tween in ipairs(tweens) do Finish(tween) end
+    while waiting and waiting[1] do Finish(table.remove(waiting, 1)) end
     if self.driver then self.driver:Hide() end
 end
 
 function Motion:Step(elapsed)
     elapsed = tonumber(elapsed) or 0
 
+    -- Each leaves `waiting` as its turn comes, so Stop finds the ones to come.
     local live = {}
-    local tweens = self.tweens
-    self.tweens = live
+    local waiting = self.tweens
+    self.tweens, self.waiting = live, waiting
 
-    for _, tween in ipairs(tweens) do
+    while waiting[1] do
+        local tween = table.remove(waiting, 1)
         tween.age = tween.age + elapsed
 
         if tween.age >= 0 then
@@ -168,6 +185,8 @@ function Motion:Step(elapsed)
             live[#live + 1] = tween
         end
     end
+
+    self.waiting = nil
 
     -- Tweens started from inside an apply or done landed in `live` already.
     if #self.tweens == 0 and self.driver then self.driver:Hide() end
@@ -285,9 +304,7 @@ local HOVER_TIME = 0.12
 --
 -- opts: width, height; primary (the bronze face and bright gold words, for
 -- the one button on a screen that does the main thing); danger (red label and
--- edge, for a close button); labelKey (the label's resting colour);
--- baseColor ({ r, g, b, a }: a face of its own, for a button that sits
--- over the game world and must stay opaque; it keeps a gold label).
+-- edge, for a close button); labelKey (the label's resting colour).
 function Widgets.CreateButton(parent, text, onClick, opts)
     opts = opts or {}
 
@@ -302,7 +319,7 @@ function Widgets.CreateButton(parent, text, onClick, opts)
     -- button keeps red words and edge on the dark face.
     local Look = ns.BlizzardLook
     local blizzard = Look and Look.DressesButtons()
-    local primary = opts.primary and not opts.baseColor and true or false
+    local primary = opts.primary and true or false
     local edgeKey = opts.danger and "loss" or primary and "metal" or "border"
     local edgeAlpha = opts.danger and 0.7 or 1
     local hotEdge = opts.danger and "loss" or "accent"
@@ -318,22 +335,16 @@ function Widgets.CreateButton(parent, text, onClick, opts)
     end
     local labelKey = opts.labelKey or restLabel
 
-    -- A face of its own (a button over the game world) stays flat and
-    -- lifts toward the hover grey.
-    local face = opts.baseColor
-    local hotFill = "rowHover"
-
     button.background = Theme.Fill(button, "plateBottom")
-    if face then button.background:SetColorTexture(Motion.Mix(face, face, 0)) end
     Theme.Border(button, edgeKey, opts.danger and edgeAlpha or nil)
     button.sheen = Theme.TopSheen(button)
     Theme.PlateSheen(button.sheen, primary)
-    -- A face of its own keeps it in the Blizzard style too.
-    if opts.baseColor then button.baseColor = opts.baseColor end
 
     button.label = Theme.CreateLabel(button, "small", labelKey, "CENTER")
     button.label:SetPoint("CENTER")
     button.label:SetText(text)
+    -- A "+", "-" or "x" is drawn in our own marks, in the label's place.
+    if ns.HouseKit and ns.HouseKit.Sign then ns.HouseKit.Sign(button, button.label, text) end
     Theme.PlateLabel(button.label)
     -- Its words sit on its own face, so a see-through panel's outline
     -- (Theme.WordsOverWorld) would only smudge them. A face that fades with
@@ -361,11 +372,7 @@ function Widgets.CreateButton(parent, text, onClick, opts)
     --- How lit the button is: 0 at rest, 1 under the mouse.
     local function Light(p)
         p = p or 0
-        if face then
-            button.background:SetColorTexture(Motion.Mix(face, hotFill, p))
-        else
-            Theme.PaintPlate(button.background, primary, p, rawget(button, "held"))
-        end
+        Theme.PaintPlate(button.background, primary, p, rawget(button, "held"))
 
         local r, g, b, a = Motion.Mix(edgeKey, hotEdge, p, edgeAlpha, 1)
         for _, edge in ipairs(button.borderTextures or {}) do
@@ -428,11 +435,7 @@ function Widgets.CreateButton(parent, text, onClick, opts)
         Light(0)
     end)
 
-    if onClick then
-        button:SetScript("OnClick", function(self, mouseButton)
-            onClick(self, mouseButton)
-        end)
-    end
+    if onClick then button:SetScript("OnClick", onClick) end
 
     function button:SetText(value)
         self.label:SetText(value)
@@ -515,15 +518,28 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
     end
     dropdown.columnLabels = {}
 
-    -- A small solid arrow pointing down, four rows of plain colour (7, 5, 3
-    -- and 1 pixels wide), so it needs no texture file.
+    -- The arrow: the family's down chevron (tools/make_gem_marks.py),
+    -- drawn where the solid arrow of four bars stood (7 wide, 4 tall, its
+    -- middle 9.5 in from the box's right edge). A client not restarted
+    -- since that art came keeps the bars.
     local arrow = {}
-    for row = 0, 3 do
-        local bar = dropdown:CreateTexture(nil, "ARTWORK")
-        bar:SetSize(7 - row * 2, 1)
-        bar:SetPoint("TOPLEFT", dropdown, "RIGHT", -13 + row, 2 - row)
-        bar:SetColorTexture(Theme.Unpack("muted"))
-        arrow[#arrow + 1] = bar
+    local kit = ns.HouseKit
+    if kit and kit.HasArt and kit.HasArt("ChevronDown") then
+        local chevron = dropdown:CreateTexture(nil, "ARTWORK")
+        chevron:SetSize(12, 12)
+        chevron:SetPoint("CENTER", dropdown, "RIGHT", -9.5, 0)
+        chevron:SetTexture(MARK_ART .. "ChevronDown")
+        chevron:SetVertexColor(Theme.Unpack("muted"))
+        chevron.isChevron = true
+        arrow[1] = chevron
+    else
+        for row = 0, 3 do
+            local bar = dropdown:CreateTexture(nil, "ARTWORK")
+            bar:SetSize(7 - row * 2, 1)
+            bar:SetPoint("TOPLEFT", dropdown, "RIGHT", -13 + row, 2 - row)
+            bar:SetColorTexture(Theme.Unpack("muted"))
+            arrow[#arrow + 1] = bar
+        end
     end
 
     local menu = Theme.CreatePanel(parent, "panel", "borderLit")
@@ -752,7 +768,6 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
             if mine and screen and screen > 0 then menu:SetScale(mine / screen) end
         end)
     end
-    dropdown:HookScript("OnHide", function() menu:Hide() end)
 
     function dropdown:Toggle()
         if menu:IsShown() then
@@ -813,7 +828,9 @@ function Widgets.CreateDropdown(parent, options, onSelect, opts)
         local r, g, b = Motion.Mix("border", "borderLit", p)
         for _, edge in ipairs(dropdown.borderTextures or {}) do edge:SetColorTexture(r, g, b, 1) end
         local ar, ag, ab = Motion.Mix("muted", "accent", p)
-        for _, bar in ipairs(arrow) do bar:SetColorTexture(ar, ag, ab, 1) end
+        for _, bar in ipairs(arrow) do
+            if rawget(bar, "isChevron") then bar:SetVertexColor(ar, ag, ab, 1) else bar:SetColorTexture(ar, ag, ab, 1) end
+        end
     end
     dropdown:SetScript("OnEnter", function(self) Motion:Blend(self, "hover", 1, 0.12, Light) end)
     dropdown:SetScript("OnLeave", function(self) Motion:Blend(self, "hover", 0, 0.18, Light) end)
@@ -883,7 +900,6 @@ function Widgets.DropdownWidth(options, least)
     return math.max(least or 0, math.ceil(widest) + 30)
 end
 
-
 --------------------------------------------------------------------------------
 -- Search box
 --------------------------------------------------------------------------------
@@ -908,11 +924,11 @@ function Widgets.CreateSearchBox(parent, placeholder, onChange, onAccept, opts)
     if Theme.Recess then Theme.Recess(holder) end
     if Theme.Halo then Theme.Halo(holder, 6, 0) end
 
-    -- The game's own magnifier, so the box reads as search at a glance.
+    -- The magnifying glass, so the box reads as search at a glance.
     local icon = holder:CreateTexture(nil, "ARTWORK")
     icon:SetSize(14, 14)
     icon:SetPoint("LEFT", 7, 0)
-    icon:SetTexture([[Interface\Common\UI-Searchbox-Icon]])
+    ns.HouseKit.SearchArt(icon)
     icon:SetVertexColor(Theme.Unpack("muted"))
     icon:SetShown(not opts.plain)
     holder.icon = icon
@@ -923,6 +939,7 @@ function Widgets.CreateSearchBox(parent, placeholder, onChange, onAccept, opts)
     box:SetAutoFocus(false)
     box:SetFont(Theme.FONT, Theme.sizes.normal, "")
     box:SetTextColor(Theme.Unpack("text"))
+    if ns.GlassLook and ns.GlassLook.ShadeWords then ns.GlassLook.ShadeWords(box) end
     box:SetMaxLetters(80)
 
     local hint = Theme.CreateLabel(holder, "normal", "dim")
@@ -938,6 +955,7 @@ function Widgets.CreateSearchBox(parent, placeholder, onChange, onAccept, opts)
     local cross = Theme.CreateLabel(clear, "normal", "muted", "CENTER")
     cross:SetPoint("CENTER", 0, 0)
     cross:SetText("x")
+    if ns.HouseKit and ns.HouseKit.Sign then ns.HouseKit.Sign(clear, cross, "x") end
     clear:Hide()
     holder.clear = clear
 
@@ -1126,8 +1144,6 @@ local function CreateScrollbar(list, thumbKey)
         Place()
     end
 
-    function scrollbar:GetMinMaxValues() return self.min, self.max end
-
     function scrollbar:SetValue(value)
         value = math.floor((tonumber(value) or 0) + 0.5)
         self.value = math.max(self.min or 0, math.min(self.max or 0, value))
@@ -1267,109 +1283,6 @@ function Widgets.CreateFade(parent, side, key, height)
 end
 
 --------------------------------------------------------------------------------
--- Line list
---------------------------------------------------------------------------------
-
---- A scrolling list of preformatted text lines.
---
--- Distinct from the tradeskills addon's CreateScrollList, which recycles rows
--- of columns: results here are already formatted strings of varying shape --
--- an item heading, a note, a source -- so a row is one label and the list only
--- has to decide which lines are on screen.
-function Widgets.CreateLineList(parent, opts)
-    opts = opts or {}
-
-    local list = CreateFrame("Frame", nil, parent)
-    local rowHeight = opts.rowHeight or 15
-
-    list.lines = {}
-    list.rows = {}
-    list.offset = 0
-
-    local scrollbar = CreateScrollbar(list, "metal")
-
-    list.scrollbar = scrollbar
-
-    local function VisibleRowCount()
-        local height = list:GetHeight()
-        if not height or height <= 0 then return 0 end
-        return math.floor(height / rowHeight)
-    end
-
-    local function AcquireRow(index)
-        local row = list.rows[index]
-        if row then return row end
-
-        row = Theme.CreateLabel(list, opts.size or "small", "text")
-        row:SetHeight(rowHeight)
-        row:SetPoint("TOPLEFT", 0, -(index - 1) * rowHeight)
-        row:SetPoint("RIGHT", scrollbar, "LEFT", -6, 0)
-
-        list.rows[index] = row
-        return row
-    end
-
-    function list:MaxOffset()
-        return math.max(0, #self.lines - VisibleRowCount())
-    end
-
-    function list:Refresh()
-        local visible = VisibleRowCount()
-        local maxOffset = self:MaxOffset()
-
-        if self.offset > maxOffset then self.offset = maxOffset end
-        if self.offset < 0 then self.offset = 0 end
-
-        for index = 1, visible do
-            local row = AcquireRow(index)
-            row:SetText(self.lines[index + self.offset] or "")
-            row:Show()
-        end
-
-        -- Rows built for a taller window stay allocated but must not linger.
-        for index = visible + 1, #self.rows do
-            self.rows[index]:Hide()
-        end
-
-        -- Set from here, so not taken as the player's move.
-        scrollbar:SetMinMaxValues(0, maxOffset)
-        scrollbar:SetValue(self.offset)
-        scrollbar:SetShown(maxOffset > 0)
-        scrollbar:SizeThumb(visible, #(self.data or self.lines))
-
-        if opts.onRefresh then
-            opts.onRefresh(self, #self.lines, visible)
-        end
-    end
-
-    function list:SetLines(lines)
-        self.lines = lines or {}
-        self.offset = 0
-        self:Refresh()
-    end
-
-    function list:Scroll(delta)
-        self.offset = self.offset - (delta * 3)
-        self:Refresh()
-    end
-
-    scrollbar.onValueChanged = function(value)
-        local wanted = math.floor(value + 0.5)
-        if wanted ~= list.offset then
-            list.offset = wanted
-            list:Refresh()
-        end
-    end
-
-    list:EnableMouseWheel(true)
-    list:SetScript("OnMouseWheel", function(_, delta)
-        list:Scroll(delta)
-    end)
-
-    return list
-end
-
---------------------------------------------------------------------------------
 -- Row list
 --------------------------------------------------------------------------------
 
@@ -1424,9 +1337,6 @@ end
 function Widgets.HeaderCloseGem(parent, onClick, size)
     size = size or 18
     local Titanforged = ns.Titanforged
-    if not (Titanforged and Titanforged.CloseGem) then
-        return Widgets.CreateButton(parent, "X", onClick, { width = 18, height = 16, danger = true })
-    end
     local close = Titanforged.CloseGem(parent, onClick)
     close:SetSize(size, size)
     if close.glow then close.glow:SetSize(size * 2.2, size * 2.2) end
@@ -1436,9 +1346,8 @@ end
 
 --- A scrolling list that recycles row frames.
 --
--- Where CreateLineList draws one label per line, this gives each row a set of
--- children the caller builds once and fills per row, which is what a table of
--- columns needs. Only the rows on screen exist, so the length of the data does
+-- Each row has a set of children the caller builds once and fills per row,
+-- which is what a table of columns needs. Only the rows on screen exist, so the length of the data does
 -- not change the cost of drawing it.
 --
 -- @param opts
@@ -1714,12 +1623,8 @@ function Widgets.CreateChip(parent, text, onClick, opts)
         glow:SetHeight(5)
         glow:SetPoint("BOTTOMLEFT", 1, 1)
         glow:SetPoint("BOTTOMRIGHT", -1, 1)
-        glow:SetColorTexture(1, 1, 1, 1)
+        Theme.SetGradientAlpha(glow, "VERTICAL", "accent", 0.3, 0)
         pcall(glow.SetBlendMode, glow, "ADD")
-        local r, g, b = Theme.Unpack("accent")
-        local ok = type(CreateColor) == "function" and pcall(glow.SetGradient, glow, "VERTICAL",
-            CreateColor(r, g, b, 0.3), CreateColor(r, g, b, 0))
-        if not ok then glow:SetColorTexture(r, g, b, 0.1) end
         glow:SetAlpha(0)
     end
 
@@ -1836,7 +1741,7 @@ local HANG_JOIN = 5
 
 --- The metal edge round a hanging tab: down both sides and along the foot.
 local function HangingEdges(button)
-    local Gradient = ns.Titanforged and ns.Titanforged.Gradient
+    local Gradient = ns.Titanforged.Gradient
     local metalLo, metal = { 0.357, 0.267, 0.086 }, { 0.690, 0.545, 0.235 }
     local hi = { 0.941, 0.831, 0.541 }
 
@@ -1853,13 +1758,9 @@ local function HangingEdges(button)
     local foot = Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 2)
     button.edges = { left, right, foot }
 
-    if Gradient then
-        Gradient(left, "VERTICAL", hi, metalLo)
-        Gradient(right, "VERTICAL", metal, metalLo)
-        Gradient(foot, "HORIZONTAL", metal, hi)
-    else
-        for _, edge in ipairs({ left, right, foot }) do edge:SetColorTexture(Theme.Unpack("metal")) end
-    end
+    Gradient(left, "VERTICAL", hi, metalLo)
+    Gradient(right, "VERTICAL", metal, metalLo)
+    Gradient(foot, "HORIZONTAL", metal, hi)
 end
 
 --- A row of tabs, Tradeskills' tab strip. Each tab is { key, text, width };
@@ -1990,6 +1891,12 @@ function Widgets.CreateTabStrip(parent, tabs, onSelect, opts)
             end
         end
         strip:SetWidth(full)
+        for _, button in ipairs(strip.tabs) do
+            if button.right and hanging and button.standing then
+                button:ClearAllPoints()
+                button:SetPoint("TOPLEFT", button.left, 0)
+            end
+        end
     end
 
     local function Layout()
@@ -2057,12 +1964,6 @@ function Widgets.CreateTabStrip(parent, tabs, onSelect, opts)
         -- hangs from changes width (strip:SetRoom).
         packed = math.max(x, 1)
         PlaceRight(room)
-        for _, button in ipairs(strip.tabs) do
-            if button.right and hanging and button.standing then
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", button.left, 0)
-            end
-        end
     end
     Layout()
 
@@ -2116,8 +2017,13 @@ function Widgets.CreateTabStrip(parent, tabs, onSelect, opts)
         end)
     end
 
-    --- The strip's room changed (its window grew): the tabs marked right
-    --- move to its new right end.
+    -- Pick a tab afresh, its gold line set straight under it.
+    local function Repick(key)
+        strip.selected = false
+        strip.lineX, strip.lineWidth = false, false
+        if key then strip:Select(key) end
+    end
+
     --- A tab's `shown` answer changed: lay the tabs out again and keep the
     --- one picked, else the first.
     function strip:Relayout()
@@ -2126,24 +2032,13 @@ function Widgets.CreateTabStrip(parent, tabs, onSelect, opts)
         for _, button in ipairs(self.tabs) do
             if button.key == picked and not button.standing then picked = self.tabs[1] and self.tabs[1].key end
         end
-        self.selected = false
-        self.lineX, self.lineWidth = false, false
-        if picked then self:Select(picked) end
+        Repick(picked)
     end
 
     function strip:SetRoom(width)
         room = width
         PlaceRight(width)
-        for _, button in ipairs(self.tabs) do
-            if button.right and hanging and button.standing then
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", button.left, 0)
-            end
-        end
-        local picked = self.selected
-        self.selected = false
-        self.lineX, self.lineWidth = false, false
-        if picked then self:Select(picked) end
+        Repick(self.selected)
     end
 
     function strip:Select(key)
@@ -2949,13 +2844,17 @@ function Widgets.SortableHeadings(labels, tips, onChange, opts)
     for _, label in pairs(labels or {}) do Theme.TitleWords(label) end
 
     -- A list may show which heading its own order follows (`opts.usual`,
-    -- highest first) and colour the sorting heading (`opts.activeColor`)
+    -- highest first, or a function that gives the key and whether lowest
+    -- first) and colour the sorting heading (`opts.activeColor`)
     -- and the rest (`opts.idleColor`) its own way.
     local function Paint()
+        local own, ownAscending = opts.usual, false
+        if type(own) == "function" then own, ownAscending = own() end
         for key, button in pairs(sorter.buttons) do
-            local usual = sorter.key == nil and opts.usual == key
+            local usual = sorter.key == nil and own == key
             local active = sorter.key == key or usual
-            local ascending = not usual and sorter.ascending
+            local ascending = sorter.ascending
+            if usual then ascending = ownAscending end
             local label = button.label
 
             if active then
@@ -3005,12 +2904,8 @@ function Widgets.SortableHeadings(labels, tips, onChange, opts)
             glow:SetPoint("BOTTOMLEFT")
             glow:SetPoint("BOTTOMRIGHT")
             glow:SetHeight(8)
-            glow:SetColorTexture(1, 1, 1, 1)
+            Theme.SetGradientAlpha(glow, "VERTICAL", "accent", 0.28, 0)
             pcall(glow.SetBlendMode, glow, "ADD")
-            local r, g, b = Theme.Unpack("accent")
-            local ok = type(CreateColor) == "function" and pcall(glow.SetGradient, glow, "VERTICAL",
-                CreateColor(r, g, b, 0.28), CreateColor(r, g, b, 0))
-            if not ok then glow:SetColorTexture(r, g, b, 0.1) end
             glow:SetAlpha(0)
             button.glow = glow
 
@@ -3089,6 +2984,11 @@ end
 Widgets.SIZE_MIN, Widgets.SIZE_MAX = 50, 150
 Widgets.SIZE_GRIP = 20
 
+--- The width of a small button that says `text`.
+function Widgets.ButtonWidth(text)
+    return math.ceil(Theme.TextWidth("small", text or "")) + 24
+end
+
 --- A size in percent, kept within bounds and whole; 100 for nothing.
 function Widgets.ClampSize(value, low, high)
     value = tonumber(value)
@@ -3107,6 +3007,7 @@ local function ScaleOf(frame)
     if ok and type(scale) == "number" and scale > 0 then return scale end
     return 1
 end
+Widgets.ScaleOf = ScaleOf
 
 --- The largest size, in percent, at which `frame` (its trim and the grip
 --- included) fits on the screen. Never under 100: a window that was taller

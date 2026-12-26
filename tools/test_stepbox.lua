@@ -2,9 +2,6 @@
 -- is this test): Your Way There as one small see-through row (the owner
 -- said build it, 2026-11-24).
 --
--- The file is loaded by itself with a small world of its own, so the test
--- runs the same in every addon.
---
 -- What must hold:
 --   1. It shows only the step you are on, how far, "Step 2 of 4" and about
 --      how long.
@@ -16,18 +13,11 @@
 --   4. The glass is thin until the mouse comes; the buttons wait for it.
 --   5. The big arrow keeps only its name while the box shows.
 --   6. The close gem puts it away for this place only.
+--   8. It keeps room on the right shelf only while it stands there.
 
--- Tests share one Lua state: every global set here is put back at the end.
-local GLOBALS = { "CreateFrame", "UIParent", "InCombatLockdown" }
-local saved = {}
-for _, key in ipairs(GLOBALS) do saved[key] = _G[key] end
-
-local failures = 0
-local function check(label, ok, detail)
-    if ok then return end
-    failures = failures + 1
-    print(("  FAIL %s%s"):format(label, detail and ("  -> " .. tostring(detail)) or ""))
-end
+local kit = dofile(lfs_cwd .. "/tools/sharedkit.lua")
+local check = kit.check
+kit.Keep("CreateFrame", "UIParent", "InCombatLockdown")
 
 -- A frame, texture or label that takes any call and remembers a few.
 local function Piece()
@@ -131,6 +121,11 @@ check("free, with the close gem", TravelCard.where == "free" and TravelCard.clos
 -- 3. The small dial.
 check("the small dial points", TravelCard.blade:IsShown() and not TravelCard.dot:IsShown())
 TravelCard:Update({ trip = trip, mode = "trip" })
+trip.riding = true
+TravelCard:Update({ trip = trip, mode = "trip" })
+check("on board, not told to get on", (TravelCard.sub:GetText() or "") == "", TravelCard.sub:GetText())
+trip.riding = nil
+TravelCard:Update({ trip = trip, mode = "trip" })
 check("no way to point: a dot", TravelCard.dot:IsShown() and not TravelCard.blade:IsShown())
 check("no arrow words: the step's own small line", TravelCard.sub:GetText() == "Get on when it stops",
     TravelCard.sub:GetText())
@@ -153,6 +148,34 @@ check("panel put away: back under the arrow", TravelCard.where == "dial", Travel
 dialFrame:Hide()
 TravelCard:Update({ trip = trip, mode = "trip" })
 check("arrow hidden too: free again", TravelCard.where == "free", TravelCard.where)
+
+-- 8. On the right shelf it keeps room only while it stands there, and the
+-- pieces under it are laid again when it leaves or comes back.
+do
+    local joined, laid = nil, 0
+    ns.SharedWindow = {
+        ShelfPlace = function(_, _, piece) joined = piece return true end,
+        ShelfChanged = function(key) if key == "travel.shared" then laid = laid + 1 end end,
+    }
+    TravelCard:RestorePlace()
+    check("on the shelf it keeps its room", joined and joined.free() == true)
+    dialFrame:Show()
+    TravelCard:Update({ trip = trip, mode = "trip" })
+    check("under the arrow it gives its room back", TravelCard.where == "dial" and joined.free() == false)
+    check("and the pieces under it move up", laid == 1, laid)
+    hang:Show()
+    TravelCard:Update({ trip = trip, mode = "trip" })
+    check("from the arrow to the panel nothing on the shelf moves", TravelCard.where == "panel" and laid == 1, laid)
+    hang:Hide()
+    dialFrame:Hide()
+    TravelCard:Update({ trip = trip, mode = "trip" })
+    check("back on the shelf it takes its room again", TravelCard.where == "free" and joined.free() == true)
+    check("and the pieces under it move down", laid == 2, laid)
+    db.travelCardX, db.travelCardY = 10, 20
+    check("dragged away it keeps none", joined.free() == false)
+    db.travelCardX, db.travelCardY = nil, nil
+    ns.SharedWindow = nil
+end
 
 -- 4. See-through.
 check("thin glass while the mouse is away", not TravelCard.solid and TravelCard.glass == TravelCard.GLASS_CLEAR
@@ -202,7 +225,4 @@ check("Stop ends the trip", stopped and not frame:IsShown())
 TravelCard:Update({})
 check("no trip: hidden", not frame:IsShown())
 
-for _, key in ipairs(GLOBALS) do _G[key] = saved[key] end
-
-if failures > 0 then error(string.format("%d step box check(s) failed", failures)) end
-print("  stepbox: all checks passed")
+kit.Done("stepbox")

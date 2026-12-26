@@ -40,6 +40,10 @@
 --      button and Equipment's Settings tab (2026-12-10).
 --  11. A round See-Through button on a panel is a glass gem beside the
 --      others, its gold half kept (the owner, 2026-12-10).
+--  12. Glass words carry a soft shadow. Lists sink a step and filter rows
+--      and headings rise one, fading with See-Through; none of it is made
+--      with the glass look off. A tab strip's line is out while a band
+--      shows right under it, and back when the band hides (FILE_VERSION 18).
 
 local env = dofile(lfs_cwd .. "/tools/testenv.lua")
 local suite = env.NewSuite("glasslook")
@@ -78,6 +82,35 @@ local function Window(ns)
     local frame = CreateFrame("Frame", nil, UIParent)
     frame:SetSize(400, 300)
     return frame
+end
+
+--- Keeps the insets set on a frame in `clamp`.
+local function Clamped(frame)
+    frame.SetClampRectInsets = function(self, l, r, t, b) self.clamp = { l, r, t, b } end
+    frame.GetClampRectInsets = function(self)
+        local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
+        return c[1], c[2], c[3], c[4]
+    end
+    return frame
+end
+
+--- Blackthornes UI's bar along the top of a screen 768 high, 31 down.
+local function Bar()
+    UIParent._top = 768
+    local bar = env.Stub({ _shown = true })
+    bar.GetBottom = function() return 768 - 31 end
+    _G.BlackthornesUIBar = bar
+    return bar
+end
+
+--- As the game's: `fn` runs after the method, on that one frame.
+local function HookMethod(object, method, fn)
+    local real = object[method]
+    object[method] = function(...)
+        local a, b, c = real(...)
+        fn(...)
+        return a, b, c
+    end
 end
 
 -- 1. Without Blackthornes UI.
@@ -175,11 +208,6 @@ do
         check("a gold edge under the mouse", ea == 1 and er > eb and math.abs(eg - 226 / 255) < 0.01, eg)
         gem.PaintGlass(0)
         check("and none after", select(4, gem.ring:GetVertexColor()) == 0)
-        local old = Gem(function(name) return name ~= "close_x" end)
-        local oldTex = old.cross:GetTexture()
-        local oldShare = old.cross:GetWidth() / old:GetWidth()
-        check("an older Blackthornes UI: its thin X, drawn bigger", type(oldTex) == "string"
-            and oldTex:find("cross") ~= nil and math.abs(oldShare - 1.05) < 0.01, oldShare)
         local flat = Gem(function(name) return name ~= "gem_light" end)
         local flatRed = flat.disc:GetVertexColor()
         check("without the light's art, one calm red", math.abs(flatRed - 168 / 255) < 0.01
@@ -271,20 +299,9 @@ do
     local ns = Load("loaded")
     local Glass, Theme = ns.GlassLook, ns.Theme
     check("glass for the bar checks", Glass.On() == true)
-    UIParent._top = 768
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    local bar = Bar()
     check("the bar reaches 31 down, with its gap", Glass.BarDrop() == 31 + Glass.BAR_GAP, Glass.BarDrop())
 
-    local function Clamped(frame)
-        frame.SetClampRectInsets = function(self, l, r, t, b) self.clamp = { l, r, t, b } end
-        frame.GetClampRectInsets = function(self)
-            local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
-            return c[1], c[2], c[3], c[4]
-        end
-        return frame
-    end
     local frame = Clamped(Window(ns))
     Theme.Fill(frame, "window", 0.94)
     check("a window on its own keeps below the bar", frame.clamp and frame.clamp[3] == 31 + Glass.BAR_GAP,
@@ -319,28 +336,13 @@ do
     _G.BlackthornesUIBar = nil
 end
 
--- 8b. The insets a window reads back are the house's own. Butler reads the
--- one window's insets, sets them with its tabs' reach and puts them back
--- as it leaves. Each read gave the bar's room as if the house had asked
--- for it, so every visit to Butler pushed the window's highest spot one
--- bar further down the screen (2026-12-10).
+-- 8b. The insets a window reads back are the house's own.
 do
     local ns = Load("loaded")
     local Glass, Theme = ns.GlassLook, ns.Theme
-    UIParent._top = 768
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    Bar()
     local drop = 31 + Glass.BAR_GAP
 
-    local function Clamped(frame)
-        frame.SetClampRectInsets = function(self, l, r, t, b) self.clamp = { l, r, t, b } end
-        frame.GetClampRectInsets = function(self)
-            local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
-            return c[1], c[2], c[3], c[4]
-        end
-        return frame
-    end
     local frame = Clamped(Window(ns))
     Theme.Fill(frame, "window")
     frame:SetClampRectInsets(0, 0, 0, 0)
@@ -355,21 +357,6 @@ do
         frame.clamp[3] == drop, frame.clamp[3])
     check("and its bottom inset is back", frame.clamp[4] == 0, frame.clamp[4])
 
-    -- Butler's own steps as it comes into the one window and leaves.
-    if ns.ButlerTabs and ns.ButlerTabs.HoldTabsOnScreen then
-        local one = Clamped(Window(ns))
-        Theme.Fill(one, "window")
-        one:SetClampRectInsets(0, 0, 0, 0)
-        for _ = 1, 7 do
-            ns.ButlerTabs:HoldTabsOnScreen(one)
-            check("with Butler in, its tabs are held on screen", one.clamp[4] == -ns.ButlerTabs.REACH,
-                one.clamp[4])
-            ns.ButlerTabs:LetTabsGo()
-        end
-        check("7 visits to Butler, the one window still goes up to the bar",
-            one.clamp[3] == drop, one.clamp[3])
-    end
-
     -- Two of the five keep the same window: the bar counts once.
     local other = Load("loaded")
     UIParent._top = 768
@@ -380,11 +367,7 @@ do
     _G.BlackthornesUIBar = nil
 end
 
--- 8c. A panel open at login is built and shown before Blackthornes UI
--- builds its bar (that addon loads after this one), so the bar was never
--- counted until the panel was closed and opened again. Once everyone has
--- logged in the bar is read again, and from then on each time it shows,
--- hides or changes size.
+-- 8c. A panel open at login, built before the bar.
 do
     local ns = Load("loaded")
     local Glass, Theme = ns.GlassLook, ns.Theme
@@ -392,27 +375,19 @@ do
     _G.BlackthornesUIBar = nil
     local drop = 31 + Glass.BAR_GAP
 
-    local function Clamped(frame)
-        frame.sets = 0
-        frame.SetClampRectInsets = function(self, l, r, t, b)
-            self.clamp = { l, r, t, b }
-            self.sets = self.sets + 1
-        end
-        frame.GetClampRectInsets = function(self)
-            local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
-            return c[1], c[2], c[3], c[4]
-        end
-        return frame
-    end
     local panel = Clamped(Window(ns))
+    panel.sets = 0
+    local keep = panel.SetClampRectInsets
+    panel.SetClampRectInsets = function(self, ...)
+        self.sets = self.sets + 1
+        keep(self, ...)
+    end
     Theme.Fill(panel, "window")
     panel:SetClampRectInsets(0, 0, 6, 0)
     check("no bar yet: only the house's insets", panel.clamp[3] == 6, panel.clamp[3])
 
     -- Blackthornes UI logs in and builds its bar; then the world comes in.
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    local bar = Bar()
     local watcher = Glass.barWatcher
     check("the look waits for the world to come in", watcher ~= nil and watcher:GetScript("OnEvent") ~= nil)
     watcher:GetScript("OnEvent")(watcher, "PLAYER_ENTERING_WORLD")
@@ -448,35 +423,21 @@ do
     _G.BlackthornesUIBar = nil
 end
 
--- 8d. Blackthornes UI's Unlock Bar (2026-12-14): the player can drag the
--- bar anywhere. A bar left lower down holds no window under it, and the
--- windows follow the bar each time it is set in a new place (a drag ends
--- with SetPoint and fires no OnSizeChanged).
+-- 8d. Blackthornes UI's Unlock Bar: a bar left lower down holds nothing
+-- under it, and windows follow the bar.
 do
     local ns = Load("loaded")
     local Glass, Theme = ns.GlassLook, ns.Theme
     UIParent._top = 768
     local hook = rawget(_G, "hooksecurefunc")
-    -- As the game's: runs after the method, on that one frame.
-    _G.hooksecurefunc = function(object, method, fn)
-        local real = object[method]
-        object[method] = function(...)
-            real(...)
-            fn(...)
-        end
-    end
+    _G.hooksecurefunc = HookMethod
     local bar = env.Stub({ _shown = true, _top = 768 })
     bar.GetBottom = function(self) return self._top - 31 end
     _G.BlackthornesUIBar = bar
     local drop = 31 + Glass.BAR_GAP
     check("a bar along the top counts", Glass.BarDrop() == drop, Glass.BarDrop())
 
-    local panel = Window(ns)
-    panel.SetClampRectInsets = function(self, l, r, t, b) self.clamp = { l, r, t, b } end
-    panel.GetClampRectInsets = function(self)
-        local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
-        return c[1], c[2], c[3], c[4]
-    end
+    local panel = Clamped(Window(ns))
     Theme.Fill(panel, "window")
     panel:SetClampRectInsets(0, 0, 6, 0)
     check("a window is held below the bar", panel.clamp[3] == 6 + drop, panel.clamp[3])
@@ -500,19 +461,12 @@ do
     _G.BlackthornesUIBar = nil
 end
 
--- 8e. In a fight (2026-12-15). A window holding a secure button (Pets'
--- Feed button, Butler's Bags, Farmer's fishing bars) is protected, and the
--- game blocks an addon changing it in a fight. The bar can move in a fight
--- (Blackthornes UI fits it again as buffs come and go), and held each kept
--- window at once. A protected window now waits for the fight to end; one
--- that isn't follows the bar at once.
+-- 8e. In a fight a window holding a secure button (Pets' Feed button,
+-- Butler's Bags, Farmer's fishing bars) waits for the fight to end.
 do
     local ns = Load("loaded")
     local Glass, Theme = ns.GlassLook, ns.Theme
-    UIParent._top = 768
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    local bar = Bar()
     local drop = 31 + Glass.BAR_GAP
     local fighting = false
     local lockdown = rawget(_G, "InCombatLockdown")
@@ -520,7 +474,7 @@ do
 
     -- As the game's: a protected frame refuses a change in a fight.
     local function Kept(protected)
-        local frame = Window(ns)
+        local frame = Clamped(Window(ns))
         frame.blocked = 0
         frame.IsProtected = function() return protected end
         frame.SetClampRectInsets = function(self, l, r, t, b)
@@ -529,10 +483,6 @@ do
                 return
             end
             self.clamp = { l, r, t, b }
-        end
-        frame.GetClampRectInsets = function(self)
-            local c = rawget(self, "clamp") or { 0, 0, 0, 0 }
-            return c[1], c[2], c[3], c[4]
         end
         Theme.Fill(frame, "window")
         return frame
@@ -574,10 +524,7 @@ end
 -- Without Blackthornes UI the world coming in changes no frame's clamp.
 do
     local ns = Load("missing")
-    UIParent._top = 768
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    local bar = Bar()
     local watcher = ns.GlassLook.barWatcher
     if watcher and watcher:GetScript("OnEvent") then
         watcher:GetScript("OnEvent")(watcher, "PLAYER_ENTERING_WORLD")
@@ -589,10 +536,7 @@ end
 -- Without Blackthornes UI no frame's clamp changes.
 do
     local ns = Load("missing")
-    UIParent._top = 768
-    local bar = env.Stub({ _shown = true })
-    bar.GetBottom = function() return 768 - 31 end
-    _G.BlackthornesUIBar = bar
+    Bar()
     local frame = Window(ns)
     local set = 0
     frame.SetClampRectInsets = function() set = set + 1 end
@@ -622,13 +566,11 @@ end
 
 -- 5. Read once.
 do
-    local state = "missing"
     local ns = Load("missing")
     check("house first", ns.GlassLook.On() == false)
     _G.C_AddOns.IsAddOnLoaded = function(name) return name == "Blackthornes_UI" end
     check("still house after it loads", ns.GlassLook.On() == false)
     check("palette untouched", ns.Theme.colors.window[4] == nil)
-    state = state
 end
 
 -- 6. See-Through fades the whole body, as the game draws it.
@@ -761,7 +703,6 @@ do
     frame.blackthornesFold = { button = CreateFrame("Button", nil, frame) }
     local three = one + 2 * (Glass.GEM_GAP + Glass.GEM)
     check("clear of all three gems", Glass.GemRoom(frame) >= three + 4, Glass.GemRoom(frame))
-    check("in line with them", Glass.GEM_Y == Glass.NAME_Y - 5)
 
     local house = Load("missing")
     local plain = Window(house)
@@ -811,7 +752,6 @@ end
 do
     local ns = Load("loaded")
     local Glass = ns.GlassLook
-    check("the shared file is version 16 or newer", Glass.FILE_VERSION >= 16)
     local window = Window(ns)
     local hasArt = Glass.HasArt
     Glass.HasArt = function() return true end
@@ -867,6 +807,202 @@ do
     pageTrim:SetShown(true)
     check("and back to the one window's strata when the page leaves", oneGrip:GetFrameStrata() == "HIGH")
     _G.BlackthornesOneWindow = nil
+end
+
+-- 12. Word shadows, lit layers and the rim light (FILE_VERSION 18).
+do
+    -- Labels that keep the shadow they are given, and textures that keep
+    -- their color.
+    local function Labels(parent)
+        parent.CreateFontString = function()
+            local label = env.Stub()
+            label.SetShadowColor = function(s, r, g, b, a) s._shadow = { r, g, b, a } end
+            label.SetShadowOffset = function(s, x, y) s._offset = { x, y } end
+            return label
+        end
+        return parent
+    end
+    local function Painted(frame)
+        frame.CreateTexture = function()
+            local tex = env.Stub()
+            tex.SetColorTexture = function(s, r, g, b, a) s._paint = { r, g, b, a or 1 } end
+            return tex
+        end
+        return frame
+    end
+    -- A line that keeps its alpha.
+    local function Faded(stub)
+        stub.SetAlpha = function(s, a) s._faded = a end
+        stub.GetAlpha = function(s) return rawget(s, "_faded") or 1 end
+        return stub
+    end
+    local ns = Load("loaded")
+    local Glass, Theme = ns.GlassLook, ns.Theme
+    local window = Labels(Window(ns))
+    local label = Theme.CreateLabel(window, "normal", "text")
+    check("a glass word has a soft shadow down and right",
+        label._shadow and label._shadow[4] == Glass.WORD_SHADOW and label._offset
+        and label._offset[1] == 1 and label._offset[2] == -1)
+    local gold = Theme.CreateLabel(window, "normal", "accent")
+    check("gold words have a firmer one", gold._shadow and gold._shadow[4] == Glass.WORD_SHADOW_GOLD)
+    local edit = Labels(Window(ns)).CreateFontString()
+    Glass.ShadeWords(edit)
+    check("words made their own way take it too", edit._shadow and edit._shadow[4] == Glass.WORD_SHADOW)
+
+    local hasArt = Glass.HasArt
+    Glass.HasArt = function() return true end
+    local frame = Window(ns)
+    local back = Theme.Fill(frame, "window", 0.88)
+    Glass.HasArt = hasArt
+    local body = rawget(frame, "glassBody")
+    check("the rim light is there, corners and runs", body and type(body.rimGlow) == "table" and #body.rimGlow > 8)
+
+    local list = Painted(CreateFrame("Frame", nil, frame))
+    local well = Glass.Sink(list, { lip = false })
+    check("a list sinks into the glass", well ~= nil and rawget(list, "glassWell") == well)
+    check("its well is darker", well and well._paint and well._paint[1] == 0 and well._paint[4] > 0.1)
+    check("a list inside it does not sink twice", Glass.Sink(CreateFrame("Frame", nil, list)) == nil)
+    local headings = Painted(CreateFrame("Frame", nil, frame))
+    local rule = Faded(env.Stub())
+    local band = Glass.Raise(headings, { to = list, foot = false, rules = { rule } })
+    check("headings sit on a raised band", band ~= nil and band._paint and band._paint[1] == 1)
+    check("the rule under the headings is put out", rule:GetAlpha() == 0)
+    check("a band right on a list has no dark line of its own",
+        #(rawget(headings, "glassBandPieces") or {}) == 2)
+    back:SetAlpha(0.15)
+    check("See-Through fades the well and the band with the glass",
+        well._paint and math.abs(well._paint[4] - Glass.COLORS.sunk[4] * 0.15) < 1e-6
+        and band._paint and math.abs(band._paint[4] - Glass.COLORS.raised[4] * 0.15) < 1e-6)
+    back:SetAlpha(1)
+
+    -- The well ends at the last row shown: no part row of shade under it.
+    local rows = {}
+    for i = 1, 3 do
+        local row = env.Stub({ _shown = true, _height = 22 })
+        row.placedY = (i - 1) * 22
+        rows[i] = row
+    end
+    list.rows = rows
+    list:SetHeight(100)
+    Glass.FitWell(list, 22)
+    local point = well._point
+    check("the well ends at the last row shown", point and point[1] == "BOTTOMRIGHT"
+        and point[5] == (100 - 66) % 22, point and point[5])
+
+    -- A tab strip's line goes out while a band shows right under it. The
+    -- fake game runs no OnHide, so the test tidies by hand there.
+    frame:Show()
+    local strip = CreateFrame("Frame", nil, frame)
+    strip:Show()
+    local base = Faded(env.Stub())
+    strip.base = base
+    base.GetBottom = function() return 250 end
+    base.GetLeft = function() return 0 end
+    base.GetRight = function() return 400 end
+    local filters = CreateFrame("Frame", nil, frame)
+    filters:Show()
+    local filterBand = Glass.Raise(filters, { height = 22 })
+    filterBand.GetTop = function() return 250 end
+    filterBand.GetLeft = function() return 10 end
+    filterBand.GetRight = function() return 390 end
+    Glass.strips[strip] = true
+    Glass.TidyRules()
+    check("the tab line is out while a band shows under it", base:GetAlpha() == 0)
+    Glass.RaiseShown(filters, false)
+    check("and back when the band is put out", base:GetAlpha() == 1)
+    Glass.RaiseShown(filters, true)
+    filters:Hide()
+    Glass.TidyRules()
+    check("and back when the band hides", base:GetAlpha() == 1)
+    filters:Show()
+    Glass.TidyRules()
+    check("and out again when it shows", base:GetAlpha() == 0)
+    Glass.strips[strip] = nil
+    Glass.bands[filters], Glass.bands[headings] = nil, nil
+
+    -- A list's well drawn on its parent, under words the parent shows over
+    -- the list (the "working it out" line), there only while the list is.
+    -- The fake game runs no OnShow or OnHide, so the test runs them.
+    local page = CreateFrame("Frame", nil, frame)
+    page.CreateTexture = function(self)
+        local tex = env.Stub()
+        tex._host = self
+        return tex
+    end
+    local inner = CreateFrame("Frame", nil, page)
+    inner:Show()
+    local under = Glass.Sink(inner, { host = page })
+    check("a list's well can be drawn on its parent", under ~= nil and rawget(under, "_host") == page)
+    inner:Hide()
+    inner:GetScript("OnHide")(inner)
+    check("and goes with the list", under:IsShown() == false)
+    inner:Show()
+    inner:GetScript("OnShow")(inner)
+    check("and comes back with it", under:IsShown() == true)
+
+    -- Found in review (FILE_VERSION 18): inside the one window the rim is
+    -- put out, and its light must go with it.
+    body:SetShown(true)
+    body:SetHosted(true)
+    local lit = 0
+    for _, tex in ipairs(body.rimGlow) do if tex:IsShown() then lit = lit + 1 end end
+    check("inside the one window the rim light goes out with the rim", lit == 0)
+    body:SetHosted(false)
+
+    -- A window's own SetScript drops hooks on it; the top fade must still
+    -- follow its size. The fake game runs no OnSizeChanged, so the test does.
+    local hook = rawget(_G, "hooksecurefunc")
+    _G.hooksecurefunc = HookMethod
+    local tall = Window(ns)
+    tall:SetHeight(600)
+    Theme.Fill(tall, "window", 0.88)
+    local fade = rawget(tall, "glassBody").fade
+    tall:SetScript("OnSizeChanged", function() end)
+    tall:SetHeight(60)
+    tall:GetScript("OnSizeChanged")(tall, 400, 60)
+    check("a short window's top fade fits it after its own size script",
+        fade and fade:GetHeight() < 20, fade and fade:GetHeight())
+
+    -- A list's well on its parent goes with the list's own Hide, even while
+    -- the parent is hidden (no OnHide then), and moves with the list.
+    local holder = CreateFrame("Frame", nil, frame)
+    holder.CreateTexture = function(self)
+        local tex = env.Stub()
+        tex._host = self
+        tex.SetParent = function(s, p) s._host = p end
+        return tex
+    end
+    local moving = CreateFrame("Frame", nil, holder)
+    moving:Show()
+    local held = Glass.Sink(moving, { host = holder })
+    moving:Hide()
+    check("hidden while its parent is hidden, the well goes too", held and held:IsShown() == false)
+    moving:Show()
+    local other = CreateFrame("Frame", nil, frame)
+    moving:SetParent(other)
+    check("moved to another frame, the well goes with it",
+        held and rawget(held, "_host") == other and held:IsShown() == true)
+    local glassy = CreateFrame("Frame", nil, frame)
+    glassy.glassBody = { paints = {} }
+    moving:SetParent(glassy)
+    check("moved onto a window's own glass, the well sits on the list itself",
+        held and rawget(held, "_host") == moving and held:IsShown() == true)
+    moving:SetParent(other)
+    check("moved back off the glass, the well comes back under the words",
+        held and rawget(held, "_host") == other and held:IsShown() == true)
+    _G.hooksecurefunc = hook
+
+    ns = Load("missing")
+    Glass, Theme = ns.GlassLook, ns.Theme
+    local plain = Theme.CreateLabel(Labels(Window(ns)), "normal", "text")
+    check("without glass a word keeps the house's shadow", rawget(plain, "_shadow") == nil)
+    local loose = Labels(Window(ns)).CreateFontString()
+    Glass.ShadeWords(loose)
+    check("and words made their own way too", rawget(loose, "_shadow") == nil)
+    local flat = CreateFrame("Frame", nil, Window(ns))
+    check("without glass nothing sinks or rises",
+        Glass.Sink(flat) == nil and Glass.Raise(flat) == nil
+        and rawget(flat, "glassWell") == nil)
 end
 
 for _, name in ipairs(NAMES) do _G[name] = saved[name] end

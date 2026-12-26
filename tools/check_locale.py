@@ -17,7 +17,7 @@ It only warns: it always exits 0, so a missing line never stops a build.
 
 fails instead, but only for new words: a key written on a line this change
 adds (since origin/main, or REF) that the code did not use before and that
-Locale/deDE.lua has no line for. Older missing lines stay warnings. A line
+any translation file has no line for. Older missing lines stay warnings. A line
 ending in `-- house-ok` is let through. With no git base to compare with,
 it says so and passes. tools/check_house_rules.py runs the same check.
 A key built at run time (L[variable]) cannot be seen here; keep keys as
@@ -118,23 +118,16 @@ def _keys_on(line):
         yield match.group(1) if match.group(1) is not None else match.group(2)
 
 
-def new_keys_missing(root, base="origin/main"):
-    """[(key, "path:line")] for keys new since base with no deDE line.
-
-    A key is new when a line this change adds writes it and the code at the
-    merge base never did. Empty when there is no base or no deDE.lua.
-    """
-    german = os.path.join(root, "Locale", "deDE.lua")
-    if not os.path.exists(german):
-        return []
+def added_lines(root, base):
+    """[(path, line number, text)] for every Lua line added since the merge
+    base with `base`, or None when there is nothing to compare with."""
     merge_base = _git(root, "merge-base", base, "HEAD")
     if merge_base.returncode != 0:
-        return []
-    mb = merge_base.stdout.strip()
-    diff = _git(root, "diff", "--unified=0", "--no-color", mb, "--", "*.lua")
+        return None
+    diff = _git(root, "diff", "--unified=0", "--no-color", merge_base.stdout.strip(), "--", "*.lua")
     if diff.returncode != 0:
-        return []
-    added, path, number = [], None, 0
+        return None
+    out, path, number = [], None, 0
     for raw in diff.stdout.splitlines():
         if raw.startswith("+++ "):
             path = raw[6:] if raw.startswith("+++ b/") else None
@@ -142,25 +135,44 @@ def new_keys_missing(root, base="origin/main"):
             hunk = re.search(r"\+(\d+)", raw)
             number = int(hunk.group(1)) if hunk else 0
         elif raw.startswith("+") and path:
-            if _own_lua(path) and "-- house-ok" not in raw:
-                for key in _keys_on(raw[1:]):
-                    added.append((key, "%s:%d" % (path, number)))
+            out.append((path, number, raw[1:]))
             number += 1
+    return out
+
+
+def new_keys_missing(root, base="origin/main"):
+    """[(key, "path:line", [files])] for keys new since base that a
+    translation file has no line for, with the files that lack it.
+
+    A key is new when a line this change adds writes it and the code at the
+    merge base never did. Empty when there is no base or no translation.
+    """
+    translations = translation_files(root)
+    if not translations:
+        return []
+    added = [(key, "%s:%d" % (path, number))
+             for path, number, text in added_lines(root, base) or []
+             if _own_lua(path) and "-- house-ok" not in text
+             for key in _keys_on(text)]
     if not added:
         return []
     old = set()
+    mb = _git(root, "merge-base", base, "HEAD").stdout.strip()
     grep = _git(root, "grep", "-I", "-E", r"L(\[|\.Format)", mb, "--", "*.lua")
     for raw in grep.stdout.splitlines():
         parts = raw.split(":", 2)
         if len(parts) == 3 and _own_lua(parts[1]):
             old.update(_keys_on(parts[2]))
-    have = set(translated_keys(german))
+    have = {"Locale/" + os.path.basename(path): set(translated_keys(path))
+            for path in translations}
     out, seen = [], set()
     for key, where in added:
-        if key in old or key in have or key in seen:
+        if key in old or key in seen:
             continue
         seen.add(key)
-        out.append((key, where))
+        lacking = [name for name, keys in have.items() if key not in keys]
+        if lacking:
+            out.append((key, where, lacking))
     return out
 
 
@@ -168,15 +180,15 @@ def main(argv):
     if "--new" in argv:
         base = argv[argv.index("--base") + 1] if "--base" in argv else "origin/main"
         if _git(ROOT, "merge-base", base, "HEAD").returncode != 0:
-            print("German lines: no %s to compare with, nothing checked." % base)
+            print("Translations: no %s to compare with, nothing checked." % base)
             return 0
         missing = new_keys_missing(ROOT, base)
-        for key, where in missing:
-            print('%s: new words with no line in Locale/deDE.lua: L["%s"]' % (where, key))
+        for key, where, lacking in missing:
+            print('%s: new words with no line in %s: L["%s"]' % (where, ", ".join(lacking), key))
         if missing:
-            print("German lines: %d new key(s) need a line in Locale/deDE.lua." % len(missing))
+            print("Translations: %d new key(s) need a line in every language." % len(missing))
             return 1
-        print("German lines: every new key has one.")
+        print("Translations: every new key has a line in every language.")
         return 0
     root = argv[0] if argv else ROOT
     keys = used_keys(root)

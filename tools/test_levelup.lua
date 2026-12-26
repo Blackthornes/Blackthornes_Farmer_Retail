@@ -101,10 +101,6 @@ check("and hidden while off", chip and not chip:IsShown())
 LevelUp:SetOn(true)
 check("the switch turns it back on", LevelUp.IsOn() and ns.db.levelUpTab == nil)
 check("the chip shows once on", chip and chip:IsShown())
-for _, key in ipairs({ "levelUpTab", "levelUpMoveOnAlert", "levelUpMini", "levelUpMiniSeeThrough" }) do
-    check(key .. " is not an old Grind to 60 name", not key:find("^grindTo60") and not key:find("^grindPlan")
-        and key ~= "grindElites")
-end
 
 -- 2 and 3. The band and what is left out -------------------------------------
 Board:List(ZONE, true)
@@ -287,7 +283,7 @@ check("the level band steps aside for the top line", not Grinding.low:IsShown() 
 check("the top line names the zone and band",
     (Grinding.levelUpTop:GetText() or ""):find(L["Levels:"], 1, true) ~= nil)
 check("the Mini Panel switch is on the top row", Grinding.miniSwitch:IsShown())
-check("the type chips grey out", Grinding.typeChips[2].resting == true)
+check("the type chips step aside", not Grinding.typeChips[2]:IsShown())
 check("Sort steps aside", not Grinding.sortChip:IsShown())
 local leadFrame = ns.LevelUpView.lead
 check("the lead line says Kill Now", leadFrame:IsShown() and leadFrame.tag:GetText() == L["Kill Now:"])

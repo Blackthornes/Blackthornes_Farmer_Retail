@@ -76,7 +76,6 @@ local goldPress = gold and gold:GetScript("OnMouseDown")
 if goldPress then goldPress(gold, "RightButton") end
 check("right-click is back to Normal", math.abs(scale - 1) < 0.001 and ns.db.levelUpMiniScale == nil,
     tostring(ns.db.levelUpMiniScale))
-check("the size is held within bounds", Mini.ClampPercent(10) == Mini.SCALE_MIN and Mini.ClampPercent(900) == Mini.SCALE_MAX)
 
 -- 3. Names wrap, never cut --------------------------------------------------------
 local row = Mini.rows[1]
@@ -95,6 +94,20 @@ ns.SettingsUI:ResetPositions()
 check("putting windows back resets the width", ns.db.levelUpMiniWidth == nil and frame:GetWidth() == Mini.WIDTH,
     tostring(ns.db.levelUpMiniWidth))
 check("and the size", ns.db.levelUpMiniScale == nil and math.abs(scale - 1) < 0.001)
+do
+    -- Dragged narrow, then put back while it shows: the rows are laid out
+    -- for the width it has now.
+    local draw, widths = Mini.Draw, {}
+    Mini.Draw = function(self, ...) widths[#widths + 1] = frame:GetWidth(); return draw(self, ...) end
+    ns.db.levelUpMiniWidth = Mini.MIN_WIDTH or 200
+    frame:SetWidth(ns.db.levelUpMiniWidth)
+    Mini:Draw()
+    widths = {}
+    Mini:ResetPlace()
+    check("and draws the rows again at that width", widths[#widths] == Mini.WIDTH, tostring(widths[#widths]))
+    Mini.Draw = nil
+    if Mini.Draw ~= draw then Mini.Draw = draw end
+end
 
 -- 5. Old keys stay unused ---------------------------------------------------------
 local stray

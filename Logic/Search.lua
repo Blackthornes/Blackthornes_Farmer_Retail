@@ -75,6 +75,70 @@ function Search.LeadsOnly(item)
     return true
 end
 
+--- One row for every spot the data names, and the items with a row that is
+--- no mob's: { at, rows = { source, ... }, mixed = { [item] = true },
+--- keys = { an item's place in DB.items, ... in order of the items' names } }.
+--
+-- 66,000 rows name fewer than 10,000 spots (DB.SpotOf), so a search asks each
+-- spot once, before it looks at any item, and most words match none. The
+-- items are walked by name, so what a search finds needs no sorting. Laid
+-- out again only when an item or a row was added or taken out.
+function Search:SpotList()
+    local DB = ns.DB
+    local kept = self.spotList
+    if kept and kept.at == DB.changes then return kept end
+    local SpotOf = DB.SpotOf
+    local seen, rows, mixed, keys = {}, {}, {}, {}
+    for item in DB:Iterate() do
+        keys[#keys + 1] = item.name
+        for _, source in ipairs(item.sources) do
+            local spot = SpotOf(source)
+            if not seen[spot] then
+                seen[spot] = true
+                rows[#rows + 1] = source
+            end
+            if source.kind then mixed[item] = true end
+        end
+    end
+    table.sort(keys)
+    for index, name in ipairs(keys) do keys[index] = name:lower() end
+    kept = { at = DB.changes, rows = rows, mixed = mixed, keys = keys }
+    self.spotList = kept
+    return kept
+end
+
+-- A result found through some of its spots, or with some hidden, picks its
+-- `sources` out when they are first read: "s" matches spots of thousands of
+-- items, and the window lists forty. `takes` is the test a spot passes, and
+-- `matched` says the item was found by a spot, not by its name. Both sit on
+-- the metatable, one for all of a search's results of a kind.
+local function PicksSources(takes, matched)
+    return {
+        takes = takes,
+        __index = function(result, key)
+            if key ~= "sources" then return nil end
+            local all, kept = result.item.sources, {}
+            for _, source in ipairs(all) do
+                if takes(source) then kept[#kept + 1] = source end
+            end
+            -- With none left out there is nothing to say: the item's own.
+            local sources = (matched or #kept < #all) and kept or false
+            rawset(result, "sources", sources)
+            return sources
+        end,
+    }
+end
+
+--- The test a result's spots pass, nil when all of the item's do.
+local function TakesOf(result)
+    local meta = getmetatable(result)
+    return meta and meta.takes or nil
+end
+
+-- A search that matched more than this many items and spots keeps no list of
+-- them for the next letter: there is little to save, and much to hold.
+Search.NARROW_MOST = 6000
+
 --- Ranked search. Returns an array of { item, score, why, sources }.
 --
 -- `sources` is set when the item was found through some of its sources (a
@@ -117,119 +181,211 @@ function Search:Run(query)
     -- look up (the owner, 2026-10-15). `hidHit` says something matched and
     -- was hidden, for what an empty search says.
     self.hidHit = false
-    local hidesSources = ns.DB:HidesAny("source")
+    local DB = ns.DB
+    local hidesSources, hidesItems = DB:HidesAny("source"), DB:HidesAny("item")
 
     -- "crates" finds Crate too. Only names are matched the shorter way: a
     -- zone or a mob would turn "crates" into Un'Goro Crater.
     local single = Search.Singular(query)
 
-    local function Consider(item)
-        local score, why = NameScore(item.name, query, single), "name"
-        local matched
+    -- Each name in a spot is matched once a search and the answer kept.
+    local function Once(matches)
+        local kept = {}
+        return function(name)
+            local hit = kept[name]
+            if hit == nil then
+                hit = matches(name)
+                kept[name] = hit
+            end
+            return hit
+        end
+    end
+    local Matches = Once(function(name) return MatchScore(name:lower(), query) > 0 end)
+    -- The zone as the client names it too ("Wald von Elwynn").
+    local ZoneMatches = Once(function(zone)
+        if Matches(zone) then return true end
+        local shown = ns.Spots and ns.Spots.Show(zone)
+        return shown and shown ~= zone and Matches(shown) or false
+    end)
+    local SpotOf, spotHow = DB.SpotOf, {}
+    local function HowSpot(source)
+        if ZoneMatches(source.zone) then return "zone" end
+        -- A landmark is how people actually name a farming spot to
+        -- each other: "Durnholde", "Raven Hill". Worth matching.
+        if source.location and Matches(source.location) then return "location" end
+        if source.name and Matches(source.name) then return "source" end
+        return nil
+    end
 
-        for _, alias in ipairs(item.aliases) do
-            local aliasScore = NameScore(alias, query, single)
+    -- The spots that match, before any item is looked at. None is common
+    -- ("linen"), and then only the items' own names are left to ask.
+    local foundItems = self:FoundItems()
+    local hits = {}
+    local function Ask(sources)
+        for _, source in ipairs(sources) do
+            local how = HowSpot(source)
+            if how then
+                spotHow[SpotOf(source)] = how
+                hits[#hits + 1] = source
+            end
+        end
+    end
+    -- One letter more than the last search ("sil" after "si") can only find
+    -- fewer: what the last one matched is all there is to look through.
+    local keys = self:SpotList().keys
+    local from = last and last.from
+    if from and last.changes == DB.changes and last.found == found
+        and last.names == DB.namesVersion and last.hidden == DB.hiddenVersion
+        and query:find(last.query, 1, true)
+        and (not single or single:find(last.query, 1, true)) then
+        keys, foundItems = from.keys, from.items
+        Ask(from.hits)
+    else
+        Ask(self:SpotList().rows)
+        for _, item in ipairs(foundItems) do Ask(item.sources) end
+        for _, entry in pairs(self.found.extra) do Ask(entry.sources) end
+    end
+    local anySpot = #hits > 0
+
+    local Shows = Once(function(name) return not DB:IsHiddenSource(name) end)
+    local function Shown(source) return source.name == nil or Shows(source.name) end
+    local ByName = PicksSources(Shown)
+    local BySpot = PicksSources(function(source)
+        return spotHow[SpotOf(source)] ~= nil and (not hidesSources or Shown(source))
+    end, true)
+
+    local InCategory = Once(function(category) return MatchScore(category:lower(), query) > 0 end)
+    local named = next(DB.clientNameOf) ~= nil
+
+    -- What is found, by how well it matched, each lot by name.
+    local lots, ranks = {}, {}
+
+    -- `lower` is the item's name in lower case. False when it is no match;
+    -- true for a match, one left out too.
+    local function Consider(item, lower)
+        local score, why = 0, "name"
+        if lower:find(query, 1, true) or single and lower:find(single, 1, true) then
+            score = NameScore(item.name, query, single)
+        end
+
+        local aliases = item.aliases
+        for index = 1, #aliases do
+            local aliasScore = NameScore(aliases[index], query, single)
             if aliasScore > score then
                 score, why = aliasScore, "name"
             end
         end
 
-        local clientName = ns.DB:ClientName(item)
+        local clientName = named and DB:ClientName(item)
         if clientName then
             local clientScore = NameScore(clientName, query, single)
             if clientScore > score then score, why = clientScore, "name" end
         end
 
-        if score == 0 and MatchScore(item.category:lower(), query) > 0 then
+        if score == 0 and InCategory(item.category) then
             score, why = SCORE.category, "category"
         end
 
+        local meta
+        local sources = item.sources
         if score == 0 then
-            for _, source in ipairs(item.sources) do
-                local how
-
-                -- The zone as the client names it too ("Wald von Elwynn").
-                local shown = ns.Spots and ns.Spots.Show(source.zone)
-                if MatchScore(source.zone:lower(), query) > 0
-                    or (shown and shown ~= source.zone and MatchScore(shown:lower(), query) > 0) then
-                    how = "zone"
-
-                -- A landmark is how people actually name a farming spot to
-                -- each other: "Durnholde", "Raven Hill". Worth matching.
-                elseif source.location and MatchScore(source.location:lower(), query) > 0 then
-                    how = "location"
-
-                elseif source.name and MatchScore(source.name:lower(), query) > 0 then
-                    how = "source"
-                end
-
+            if not anySpot then return false end
+            for index = 1, #sources do
+                local source = sources[index]
+                -- DB.SpotOf, without a call for each of the rows.
+                local how = spotHow[getmetatable(source) or source]
                 if how then
-                    matched = matched or {}
-                    matched[#matched + 1] = source
-
                     -- The first source that matches ranks the item; the
                     -- rest are only listed under it.
                     if score == 0 then
                         score, why = how == "source" and SCORE.source or SCORE.zone, how
                     end
+                    if not hidesSources or Shown(source) then
+                        meta = BySpot
+                        break
+                    end
+                end
+            end
+            if score == 0 then return false end
+        elseif hidesSources then
+            for index = 1, #sources do
+                if Shown(sources[index]) then
+                    meta = ByName
+                    break
                 end
             end
         end
 
-        if score > 0 and hidesSources then
-            local all = matched or item.sources
-            local kept = {}
-            for _, source in ipairs(all) do
-                if not ns.DB:IsHiddenSource(source.name) then kept[#kept + 1] = source end
-            end
-            if #kept == 0 then
-                score = 0
-                self.hidHit = true
-            elseif #kept < #all then
-                matched = kept
-            end
-        end
-
-        if score > 0 and ns.DB:IsHiddenItem(item) then
+        -- Every spot it was found by is hidden, or the item is.
+        if hidesSources and not meta or hidesItems and DB:IsHiddenItem(item) then
             self.hidHit = true
-        elseif score > 0 then
-            results[#results + 1] = { item = item, score = score, why = why, sources = matched,
-                leadsOnly = Search.LeadsOnly(item) }
+            return true
         end
+        local leadsOnly = Search.LeadsOnly(item)
+        local result = { item = item, score = score, why = why, leadsOnly = leadsOnly }
+        if meta then setmetatable(result, meta) end
+
+        -- Items someone has looted come before those known only as leads.
+        local rank = score * 2 + (leadsOnly and 0 or 1)
+        local lot = lots[rank]
+        if not lot then
+            lot = {}
+            lots[rank] = lot
+            ranks[#ranks + 1] = rank
+        end
+        lot[#lot + 1] = result
+        return true
     end
 
     -- An item the data knows also lists the spots you found it that the
     -- data does not have yet (Search:FoundItems' `extra`).
-    local foundItems = self:FoundItems()
-    for item in ns.DB:Iterate() do Consider(self:WithYourSpots(item)) end
+    local extra = self.found.extra
+    local matched = { keys = {}, items = {}, hits = hits }
+    for _, key in ipairs(keys) do
+        local item = DB.items[key]
+        if Consider(extra[item.name] and self:WithYourSpots(item) or item, key) then
+            matched.keys[#matched.keys + 1] = key
+        end
+    end
+    local own = {}
+    for rank, lot in pairs(lots) do own[rank] = #lot end
 
     -- What you looted, gathered or fished that the data has never heard of
-    -- (Search:FoundItems): found the same way.
-    for _, item in ipairs(foundItems) do Consider(item) end
+    -- (Search:FoundItems): found the same way, and by name too.
+    for _, item in ipairs(foundItems) do
+        if Consider(item, item.name:lower()) then matched.items[#matched.items + 1] = item end
+    end
+    if #matched.keys + #hits > Search.NARROW_MOST then matched = nil end
 
-    table.sort(results, function(a, b)
-        if a.score ~= b.score then return a.score > b.score end
-        -- Items someone has looted come before those known only as leads.
-        if a.leadsOnly ~= b.leadsOnly then return b.leadsOnly end
-        return a.item.name < b.item.name
-    end)
+    table.sort(ranks, function(a, b) return a > b end)
+    for _, rank in ipairs(ranks) do
+        local lot = lots[rank]
+        local data, last = own[rank] or 0, #lot
+        local at, found = 1, data + 1
+        while at <= data or found <= last do
+            if found > last or at <= data and lot[at].item.name < lot[found].item.name then
+                results[#results + 1] = lot[at]
+                at = at + 1
+            else
+                results[#results + 1] = lot[found]
+                found = found + 1
+            end
+        end
+    end
 
     local worldItem = world and WorldDrops:SearchItem()
     if worldItem then table.insert(results, 1, { item = worldItem, score = math.huge, why = "name" }) end
 
     self.lastRun = { query = query, changes = ns.DB.changes, names = ns.DB.namesVersion,
         hidden = ns.DB.hiddenVersion, harvest = harvest, found = found, hidHit = self.hidHit,
-        results = results }
+        results = results, from = matched }
     return results
 end
 
 --------------------------------------------------------------------------------
 -- Names as you type
 --
--- The owner said build it (2026-11-26, Docs/mockups/farmer-improve-8 in the
--- project files). A German player typed "Wollstoff" and thought Farmer only
--- knew English, and another thought it could only search items. So under
--- the search box the best few names that match what you typed show as you
+-- Under the search box the best few names that match what you typed show as you
 -- type: items (by the name your own game shows, the English one too), mobs
 -- and zones, each tagged with what it is. Picking one searches for it.
 --
@@ -254,65 +410,105 @@ function Search.SetSuggestOn(on)
     if on then ns.db.searchNames = nil else ns.db.searchNames = false end
 end
 
---- Every name the list can offer, built once a data version:
---- { kind, name, keys = { lowered names it answers to }, id, zone }.
+--- What the list can offer besides the data's items, which are read where
+--- they are: { version, mobs = { names, lowered names, zones, one after the
+--- other }, zones = { { shown, zone, keys }, ... }, aliases = { [the item's
+--- place in DB.items] = { lowered } }, twice = { [item] = true }, items =
+--- { your own finds } }.
+--
+-- The data's part stands until the data, the hide list or the client's names
+-- move; your own finds are added again when a kill or a gather moves them.
 function Search:SuggestIndex()
-    ns.DB:LearnClientNames()
-    local version = ("%s:%d"):format(self:FoundVersion(), ns.DB.hiddenVersion or 0)
+    local DB = ns.DB
+    DB:LearnClientNames()
+    local version = ("%s:%d"):format(self:FoundVersion(), DB.hiddenVersion or 0)
     local built = self.suggestIndex
-    if built and built.version == version then return built.entries end
+    if built and built.version == version then return built end
 
-    local entries, items, mobs, zones = {}, {}, {}, {}
     local Show = ns.Spots and ns.Spots.Show
+    local hidesItems = DB:HidesAny("item")
 
-    local function AddItem(item)
-        if type(item.name) ~= "string" or ns.DB:IsHiddenItem(item) then return end
-        local client = ns.DB:ClientName(item)
-        local shown = client or item.name
-        local lower = shown:lower()
-        if not items[lower] then
-            items[lower] = true
-            local keys = { lower }
-            if client then keys[#keys + 1] = item.name:lower() end
-            for _, alias in ipairs(item.aliases or {}) do
-                if type(alias) == "string" then keys[#keys + 1] = alias:lower() end
-            end
-            entries[#entries + 1] = { kind = "item", name = shown, id = item.id, keys = keys }
-        end
-
+    -- `into` gains the mobs and zones of `item` it does not have.
+    local function AddSpots(into, item)
         for _, source in ipairs(item.sources or {}) do
-            local name = source.name
-            if type(name) == "string" and ns.DB.KindOf(source) == "mob"
-                and not mobs[name] and not ns.DB:IsHiddenSource(name) then
-                mobs[name] = true
-                entries[#entries + 1] = { kind = "mob", name = name, zone = source.zone,
-                    keys = { name:lower() } }
-            end
-            local zone = source.zone
-            if type(zone) == "string" and zone ~= "" and not zones[zone] then
-                zones[zone] = true
-                local shownZone = Show and Show(zone) or zone
-                local keys = { shownZone:lower() }
-                if shownZone ~= zone then keys[2] = zone:lower() end
-                entries[#entries + 1] = { kind = "zone", name = shownZone, zone = zone, keys = keys }
+            local spot = DB.SpotOf(source)
+            if not into.spots[spot] then
+                into.spots[spot] = true
+                local name, zone = source.name, source.zone
+                if type(name) == "string" and DB.KindOf(source) == "mob"
+                    and not into.named[name] and not DB:IsHiddenSource(name) then
+                    into.named[name] = true
+                    local mobs = into.mobs
+                    mobs[#mobs + 1] = name
+                    mobs[#mobs + 1] = name:lower()
+                    mobs[#mobs + 1] = zone or false
+                end
+                if type(zone) == "string" and zone ~= "" and not into.zoned[zone] then
+                    into.zoned[zone] = true
+                    local shown = Show and Show(zone) or zone
+                    local keys = { shown:lower() }
+                    if shown ~= zone then keys[2] = zone:lower() end
+                    into.zones[#into.zones + 1] = { shown, zone, keys }
+                end
             end
         end
     end
 
-    local foundItems = self:FoundItems()
-    for item in ns.DB:Iterate() do AddItem(item) end
-    for _, item in ipairs(foundItems) do AddItem(item) end
+    local at = ("%d:%d:%d"):format(DB.changes or 0, DB.hiddenVersion or 0, DB.namesVersion or 0)
+    local data = self.suggestData
+    if not (data and data.at == at) then
+        data = { at = at, mobs = {}, zones = {}, aliases = {}, twice = {} }
+        local into = { spots = {}, named = {}, zoned = {}, mobs = data.mobs, zones = data.zones }
+        local shownAs = next(DB.clientNameOf) ~= nil and {} or nil
+        for _, key in ipairs(DB.order) do
+            local item = DB.items[key]
+            if not (hidesItems and DB:IsHiddenItem(item)) then
+                -- Two items the client gives one name: the first is offered.
+                if shownAs then
+                    local lower = (DB:ClientName(item) or item.name):lower()
+                    if shownAs[lower] then data.twice[item] = true end
+                    shownAs[lower] = true
+                end
+                for _, alias in ipairs(item.aliases or {}) do
+                    if type(alias) == "string" then
+                        data.aliases[key] = data.aliases[key] or {}
+                        table.insert(data.aliases[key], alias:lower())
+                    end
+                end
+                AddSpots(into, item)
+            end
+        end
+        self.suggestData = data
+    end
 
-    self.suggestIndex = { version = version, entries = entries }
-    self.suggestLast = nil
-    return entries
+    -- Your own finds: the items, and the mobs and zones only they name.
+    local own = { spots = {}, named = {}, zoned = {}, mobs = {}, zones = {} }
+    local items, taken = {}, {}
+    for index = 1, #data.mobs, 3 do own.named[data.mobs[index]] = true end
+    for _, zone in ipairs(data.zones) do own.zoned[zone[2]] = true end
+    for _, item in ipairs(self:FoundItems()) do
+        if not DB:IsHiddenItem(item) then
+            local lower = (DB:ClientName(item) or item.name):lower()
+            if not (taken[lower] or DB.items[lower] or DB.clientNames[lower]) then
+                taken[lower] = true
+                items[#items + 1] = item
+            end
+            AddSpots(own, item)
+        end
+    end
+
+    built = { version = version, data = data, items = items, mobs = own.mobs, zones = own.zones }
+    self.suggestIndex = built
+    return built
 end
 
---- How well `query` starts a name: 3 the whole name, 2 a word in it, 1
---- anywhere inside it; 0 no match.
-local function SuggestScore(keys, query)
+--- How well `query` starts a name in lower case: 3 the whole name, 2 a word
+--- in it, 1 anywhere inside it; 0 no match. `keys` are more names it answers
+--- to, or nil.
+local function SuggestScore(name, keys, query)
     local best = 0
-    for _, key in ipairs(keys) do
+    for index = 0, keys and #keys or 0 do
+        local key = index == 0 and name or keys[index]
         local at = key:find(query, 1, true)
         if at == 1 then return 3 end
         if at then
@@ -324,39 +520,86 @@ local function SuggestScore(keys, query)
     return best
 end
 
---- The best few names for what was typed, best first: an empty list for
---- fewer than SUGGEST_LEAST letters, or when the one match is the word
---- itself.
+--- The best few names for what was typed, best first: { kind, name, id or
+--- zone, score }. An empty list for fewer than SUGGEST_LEAST letters, or when
+--- the one match is the word itself.
 function Search:Suggest(query, max)
     query = Util.Trim(query or ""):lower()
     max = max or self.SUGGEST_MAX
     if #query < self.SUGGEST_LEAST then return {} end
 
-    local entries = self:SuggestIndex()
+    local index = self:SuggestIndex()
     local last = self.suggestLast
-    if last and last.query == query and last.max == max and last.entries == entries then
+    if last and last.query == query and last.max == max and last.index == index then
         return last.found
     end
 
-    local scored = {}
-    for _, entry in ipairs(entries) do
-        local score = SuggestScore(entry.keys, query)
-        if score > 0 then scored[#scored + 1] = { entry = entry, score = score } end
-    end
-    table.sort(scored, function(a, b)
-        if a.score ~= b.score then return a.score > b.score end
-        local an, bn = #a.entry.name, #b.entry.name
-        if an ~= bn then return an < bn end
-        local ak, bk = SUGGEST_ORDER[a.entry.kind], SUGGEST_ORDER[b.entry.kind]
-        if ak ~= bk then return ak < bk end
-        return a.entry.name < b.entry.name
-    end)
-
+    -- Only the best `max` are kept as the names go by, each put in its place:
+    -- "li" is in thousands.
     local found = {}
-    for index = 1, math.min(max, #scored) do found[index] = scored[index].entry end
+    local function Offer(score, kind, name, id, zone)
+        local place = #found + 1
+        while place > 1 do
+            local other = found[place - 1]
+            local before
+            if score ~= other.score then
+                before = score > other.score
+            elseif #name ~= #other.name then
+                before = #name < #other.name
+            elseif kind ~= other.kind then
+                before = SUGGEST_ORDER[kind] < SUGGEST_ORDER[other.kind]
+            else
+                before = name < other.name
+            end
+            if not before then break end
+            place = place - 1
+        end
+        if place > max then return end
+        table.insert(found, place, { kind = kind, name = name, id = id, zone = zone, score = score })
+        found[max + 1] = nil
+    end
+
+    local DB = ns.DB
+    local data = index.data
+    local hidesItems = DB:HidesAny("item")
+    local named = next(DB.clientNameOf) ~= nil
+    local aliases = data.aliases
+
+    for _, key in ipairs(DB.order) do
+        local item = named and DB.items[key]
+        local client = item and DB:ClientName(item)
+        local score = 0
+        if client or aliases[key] or key:find(query, 1, true) then
+            score = SuggestScore(key, aliases[key], query)
+            if client then score = math.max(score, SuggestScore(client:lower(), nil, query)) end
+        end
+        if score > 0 then
+            item = item or DB.items[key]
+            if not (data.twice[item] or hidesItems and DB:IsHiddenItem(item)) then
+                Offer(score, "item", client or item.name, item.id)
+            end
+        end
+    end
+    for _, item in ipairs(index.items) do
+        local client = DB:ClientName(item)
+        local score = SuggestScore(item.name:lower(), client and { client:lower() }, query)
+        if score > 0 then Offer(score, "item", client or item.name, item.id) end
+    end
+    for _, part in ipairs({ data, index }) do
+        local mobs = part.mobs
+        for at = 1, #mobs, 3 do
+            local score = SuggestScore(mobs[at + 1], nil, query)
+            if score > 0 then Offer(score, "mob", mobs[at], nil, mobs[at + 2] or nil) end
+        end
+        for _, zone in ipairs(part.zones) do
+            local score = SuggestScore(zone[3][1], zone[3], query)
+            if score > 0 then Offer(score, "zone", zone[1], nil, zone[2]) end
+        end
+    end
+
     if #found == 1 and found[1].name:lower() == query then found = {} end
 
-    self.suggestLast = { query = query, max = max, entries = entries, found = found }
+    self.suggestLast = { query = query, max = max, index = index, found = found }
     return found
 end
 
@@ -378,17 +621,12 @@ end
 -- Your own finds
 --
 -- The search reads the database: what ships with the addon, folded in from
--- the owner's own play at each release, and the guild's rows. Anything a
--- player loots, gathers or fishes that the data has never heard of (a crate
--- Forever added, a drop off a new mob) was in their records but no search
--- found it. So every item in the player's own harvest, gathering and
+-- the owner's own play at each release, and the guild's rows. Every item in the player's own harvest, gathering and
 -- fishing records that the database does not know becomes a result of its
 -- own, with the spots it came from. An item the data does know keeps its
--- rows and gains the spots you found it that the data does not list (a
--- player looted clams off a mob the data never named for them). Built only
--- when a search runs and the records moved, at most every FOUND_GAP
--- seconds; nothing is saved and
--- nothing is added to the database, so Rankings, the tooltips and the Grind
+-- rows and gains the spots you found it that the data does not list.
+-- Built only when a search runs and the records moved, at most every
+-- FOUND_GAP seconds; nothing is saved and nothing is added to the database, so Rankings, the tooltips and the Grind
 -- tab never see it. Guild data never reaches it.
 --------------------------------------------------------------------------------
 
@@ -458,8 +696,31 @@ function Search:FoundItems()
     local function SpotKey(kind, name, zone)
         return ("%s|%s|%s"):format(kind or "", (name or ""):lower(), (zone or ""):lower())
     end
+    -- A spot of the data's, put together once for all the items it drops.
+    local keyOf = {}
+    local function KeyOf(source)
+        local spot = DB.SpotOf(source)
+        local key = keyOf[spot]
+        if not key then
+            key = SpotKey(DB.KindOf(source), source.name, source.zone)
+            keyOf[spot] = key
+        end
+        return key
+    end
 
-    local function AddKnown(known, source)
+    -- One spot of yours: `place` is the record, node or school it is from,
+    -- and `part` in `whole` how often it gave the item. Only a mob's and a
+    -- clam's have `levels`.
+    local function Source(kind, name, zone, place, part, whole, levels)
+        return { kind = kind, name = name, zone = zone, location = Text(place.location),
+            coords = Coords(place.coords), minLevel = levels and LowLevel(place) or nil,
+            maxLevel = levels and HighLevel(place) or nil,
+            -- Retail: a zone's scaling range (Harvest.Levels, docs/retail-differences.md section 4).
+            scales = levels and Scales(place) or nil,
+            chance = Rate(part, whole), dropText = Count(part, whole), provenance = "forever" }
+    end
+
+    local function AddKnown(known, kind, name, zone, ...)
         local entry = extra[known.name]
         if not entry then
             entry = { item = known, has = {}, sources = {}, mine = {} }
@@ -467,28 +728,28 @@ function Search:FoundItems()
                 -- A Classic row is no reason to leave your own spot out:
                 -- yours shows and the Classic one goes (WithYourSpots).
                 if type(have) == "table" and have.provenance ~= "classic" then
-                    entry.has[SpotKey(ns.DB.KindOf(have), have.name, have.zone)] = true
+                    entry.has[KeyOf(have)] = true
                 end
             end
             extra[known.name] = entry
         end
-        local key = SpotKey(ns.DB.KindOf(source), source.name, source.zone)
+        local key = SpotKey(kind, name, zone)
         if entry.has[key] then return end
         entry.has[key] = true
         entry.mine[key] = true
-        source.provenance = "forever"
-        entry.sources[#entry.sources + 1] = source
+        entry.sources[#entry.sources + 1] = Source(kind, name, zone, ...)
     end
 
-    local function Add(name, id, source)
-        if type(name) ~= "string" or name == "" or type(source.zone) ~= "string" then return end
+    -- `name` (item `id`) came from a spot of yours; the rest is Source's.
+    local function Add(name, id, kind, spot, zone, ...)
+        if type(name) ~= "string" or name == "" or not zone then return end
         local item = byName[name]
         if item == nil then
             local known = DB:GetItem(name)
             if known then
                 byName[name] = false
                 knownOf[name] = known
-                return AddKnown(known, source)
+                return AddKnown(known, kind, spot, zone, ...)
             end
             if Harvest and Harvest.NameLooksLikeMoney and Harvest:NameLooksLikeMoney(name) then
                 byName[name] = false
@@ -500,26 +761,22 @@ function Search:FoundItems()
             items[#items + 1] = item
         elseif item == false then
             local known = knownOf[name]
-            if known then AddKnown(known, source) end
+            if known then AddKnown(known, kind, spot, zone, ...) end
             return
         end
         item.id = item.id or tonumber(id)
-        source.provenance = "forever"
-        item.sources[#item.sources + 1] = source
+        item.sources[#item.sources + 1] = Source(kind, spot, zone, ...)
     end
 
     for _, record in pairs(Harvest and Harvest.records or {}) do
         if type(record) == "table" and type(record.items) == "table" then
-            local mob = Harvest.ShowName and Harvest.ShowName(record.mob) or record.mob
+            local mob = Text(Harvest.ShowName and Harvest.ShowName(record.mob) or record.mob)
+            local zone = Text(record.zone)
             -- An item's random suffixes count as the item (Harvest:GroupedItems).
             local grouped = Harvest.GroupedItems and Harvest:GroupedItems(record) or record.items
             for name, entry in pairs(grouped) do
                 if type(entry) == "table" then
-                    Add(name, entry.id, { kind = "mob", name = Text(mob), zone = Text(record.zone),
-                        location = Text(record.location), coords = Coords(record.coords),
-                        minLevel = LowLevel(record), maxLevel = HighLevel(record), scales = Scales(record),
-                        chance = Rate(entry.corpses, record.corpses),
-                        dropText = Count(entry.corpses, record.corpses) })
+                    Add(name, entry.id, "mob", mob, zone, record, entry.corpses, record.corpses, true)
                 end
             end
         end
@@ -530,11 +787,8 @@ function Search:FoundItems()
         if type(node) == "table" and type(node.items) == "table" then
             for name, entry in pairs(node.items) do
                 if type(entry) == "table" then
-                    Add(name, entry.id, { kind = GATHER_KIND[node.kind] or "container",
-                        name = Text(node.node), zone = Text(node.zone),
-                        location = Text(node.location), coords = Coords(node.coords),
-                        chance = Rate(entry.gathers, node.gathers),
-                        dropText = Count(entry.gathers, node.gathers) })
+                    Add(name, entry.id, GATHER_KIND[node.kind] or "container", Text(node.node),
+                        Text(node.zone), node, entry.gathers, node.gathers)
                 end
             end
         end
@@ -546,10 +800,8 @@ function Search:FoundItems()
             local school = ns.Fishing and ns.Fishing.SpotName and ns.Fishing.SpotName(spot) or spot.school
             for name, entry in pairs(spot.items) do
                 if type(entry) == "table" then
-                    Add(name, entry.id, { kind = "fishing", name = Text(school), zone = Text(spot.zone),
-                        location = Text(spot.location), coords = Coords(spot.coords),
-                        chance = Rate(entry.casts, spot.casts),
-                        dropText = Count(entry.casts, spot.casts) })
+                    Add(name, entry.id, "fishing", Text(school), Text(spot.zone), spot,
+                        entry.casts, spot.casts)
                 end
             end
         end
@@ -572,16 +824,19 @@ function Search:FoundItems()
                     seen[zone:lower()] = true
                     for name, got in pairs(entry.items) do
                         if type(got) == "table" then
-                            Add(name, got.id, { kind = "container", name = container, zone = zone,
-                                location = Text(record.location), coords = Coords(record.coords),
-                                minLevel = LowLevel(record), maxLevel = HighLevel(record), scales = Scales(record),
-                                chance = Rate(got.opens, entry.opens),
-                                dropText = Count(got.opens, entry.opens) })
+                            Add(name, got.id, "container", container, zone, record,
+                                got.opens, entry.opens, true)
                         end
                     end
                 end
             end
         end
+    end
+
+    -- Only an item with spots of yours to add is asked about again.
+    for name, entry in pairs(extra) do
+        entry.has = nil
+        if #entry.sources == 0 then extra[name] = nil end
     end
 
     table.sort(items, function(a, b) return a.name < b.name end)
@@ -602,6 +857,8 @@ function Search:WithYourSpots(item)
     if copy then return copy end
     copy = {}
     for k, v in pairs(item) do copy[k] = v end
+    -- Read by name: a plain item keeps no field for them (DB:RegisterItem).
+    copy.category, copy.aliases = item.category, item.aliases
     local sources = {}
     for _, source in ipairs(item.sources or {}) do
         local key = ("%s|%s|%s"):format(ns.DB.KindOf(source), (source.name or ""):lower(), (source.zone or ""):lower())
@@ -613,9 +870,8 @@ function Search:WithYourSpots(item)
     return copy
 end
 
---- An item's sources (or only `sources`, some of them), lowest level first,
---- so the closest to your level is at the top rather than wherever the data
---- file happened to list it.
+--- An item's sources (or only `sources`, some of them), lowest level first;
+--- a source with no level known goes last.
 function Search:SortedSources(item, sources)
     local sorted = {}
     for index, source in ipairs(sources or item.sources) do
@@ -625,7 +881,7 @@ function Search:SortedSources(item, sources)
     if item.keepOrder then return sorted end
 
     table.sort(sorted, function(a, b)
-        local aLow, bLow = a.minLevel or 0, b.minLevel or 0
+        local aLow, bLow = a.minLevel or math.huge, b.minLevel or math.huge
         if aLow ~= bLow then return aLow < bLow end
 
         local aHigh, bHigh = a.maxLevel or aLow, b.maxLevel or bLow
@@ -637,13 +893,46 @@ function Search:SortedSources(item, sources)
     return sorted
 end
 
+--- An item's sources as the search lists them: the ones worth going to
+--- first. The nearest level to yours, then your own zone before other
+--- zones, then the best drop rate. No level known goes last. While your
+--- level can't be read, lowest level first.
+function Search:NearSources(item, sources)
+    sources = sources or item.sources
+    local level, zone = self:Here()
+    -- The best mobs for green gear are already best first.
+    if item.keepOrder or not level then return self:SortedSources(item, sources) end
+
+    local keyed, homes = {}, {}
+    for index, source in ipairs(sources) do
+        local name = source.zone or ""
+        if homes[name] == nil then homes[name] = zone ~= nil and Search.InZone(source, zone) end
+        local low = tonumber(source.minLevel)
+        keyed[index] = { source = source, position = index, low = low,
+            gap = low and Search.LevelGap(source, level) or math.huge,
+            home = homes[name], chance = tonumber(source.chance) or -1 }
+    end
+    table.sort(keyed, function(a, b)
+        if (a.low == nil) ~= (b.low == nil) then return b.low == nil end
+        if a.gap ~= b.gap then return a.gap < b.gap end
+        if a.home ~= b.home then return a.home end
+        if a.chance ~= b.chance then return a.chance > b.chance end
+        if a.low ~= b.low then return a.low < b.low end
+        return a.position < b.position
+    end)
+
+    local sorted = {}
+    for index, entry in ipairs(keyed) do sorted[index] = entry.source end
+    return sorted
+end
+
 --------------------------------------------------------------------------------
 -- Sorting and grouping a search's spots
 --
 -- A player asked (2026-10-05) to sort by drop rate and by what a kill is
 -- worth, to section by zone, and for the spots closest to them. The window's
 -- column headings sort each item's spots (UI/Main.lua); with no heading
--- chosen they stay lowest level first, as SortedSources has them.
+-- chosen they stay as NearSources has them.
 --
 -- "Closest" knows no map distances, so it means: your own zone first, then
 -- zones by how near their levels are to yours. A spot with nothing to sort
@@ -659,25 +948,34 @@ function Search:Here()
     return level, zone
 end
 
+--- Is the spot in `zone`, as the client names it? The data's names are in
+--- English (Spots.English knows the client's name once the map has told it).
+function Search.InZone(source, zone)
+    local Spots = ns.Spots
+    return source.zone == zone
+        or (Spots and Spots.English(source.zone) == Spots.English(zone)) or false
+end
+
+--- How many levels the spot's band is from `level`, 0 inside it. The spot
+--- has a level.
+function Search.LevelGap(source, level)
+    local low = tonumber(source.minLevel)
+    local high = tonumber(source.maxLevel) or low
+    if level < low then return low - level end
+    if level > high then return level - high end
+    return 0
+end
+
 --- How far a spot is from you, for "closest": 0 up in your own zone, 1000 up
 --- anywhere else, and within either, how many levels its band is from yours
 --- (0 inside it). Nil when nothing is known: no zone or level of yours, and
 --- no level on the spot.
 function Search.Distance(source, level, zone)
-    -- Your zone as the client names it, the data's in English (Spots.English
-    -- knows the client's name once the map has told it).
-    local Spots = ns.Spots
-    local here = zone and (source.zone == zone
-        or (Spots and Spots.English(source.zone) == Spots.English(zone)))
-    local away = here and 0 or 1000
+    local away = zone and Search.InZone(source, zone) and 0 or 1000
 
-    local low = tonumber(source.minLevel)
-    local high = tonumber(source.maxLevel) or low
     local gap = 50
-    if level and low then
-        if level < low then gap = low - level
-        elseif level > high then gap = level - high
-        else gap = 0 end
+    if level and tonumber(source.minLevel) then
+        gap = Search.LevelGap(source, level)
     elseif not zone then
         return nil
     end
@@ -708,7 +1006,7 @@ end
 Search.SORT_KEYS = { name = true, where = true, level = true, drop = true, value = true }
 Search.SORT_STARTS_LOW = { name = true, where = true, level = true }
 
---- `sources` (already lowest level first) in the order `sort` asks for:
+--- `sources` (already as NearSources has them) in the order `sort` asks for:
 --- { key = one of SORT_KEYS, ascending = true or false }, or nil to leave
 --- them as they are. Ties, and spots with nothing to sort by, keep the order
 --- they came in, the second lot after the rest.
@@ -875,7 +1173,7 @@ function Search:BuildLines(query, maxItems)
     for index = 1, shown do
         local result = results[index]
         local item = result.item
-        local sources = self:SortedSources(item, result.sources)
+        local sources = self:NearSources(item, result.sources)
 
         lines[#lines + 1] = self:ItemHeader(item, #sources)
 
@@ -926,7 +1224,15 @@ function Search:BuildRows(query, opts)
     -- nothing but "and 55 more items" while its kind sat further down.
     for _, result in ipairs(self:Run(query)) do
         local item = result.item
-        local sources = self:SortedSources(item, result.sources)
+        -- Past the cap an item is only counted, and one with a list to pick
+        -- out has a spot in it: that list is never put together.
+        local sources
+        if total >= maxItems and not opts.kind and TakesOf(result) then
+            total = total + 1
+            sources = {}
+        else
+            sources = result.sources or item.sources
+        end
 
         -- A kind filter that empties an item hides the item too, rather than
         -- leaving a heading with nothing under it.
@@ -952,7 +1258,8 @@ function Search:BuildRows(query, opts)
                 rows[#rows + 1] = { type = "note", text = item.note }
             end
 
-            sources = self:SortSources(sources, opts.sort, worth)
+            -- Put in order only now: a broad search only counts the rest.
+            sources = self:SortSources(self:NearSources(item, sources), opts.sort, worth)
 
             if opts.byZone then
                 for _, group in ipairs(Search.ByZone(sources)) do
@@ -987,12 +1294,20 @@ end
 function Search:KindsInResults(query)
     local seen, order = {}, {}
 
-    for _, result in ipairs(self:Run(query)) do
-        for _, source in ipairs(result.sources or result.item.sources) do
-            local kind = ns.DB.KindOf(source)
-            if not seen[kind] then
-                seen[kind] = true
-                order[#order + 1] = kind
+    local results = self:Run(query)
+    local mixed = self:SpotList().mixed
+    local merged = self.found and self.found.merged or {}
+    for _, result in ipairs(results) do
+        -- Most items come from mobs alone, and a mob is seen soon.
+        local item = result.item
+        if not seen.mob or mixed[item] or item.found or item.worldDrops or merged[item.name] == item then
+            local takes = TakesOf(result)
+            for _, source in ipairs(item.sources) do
+                local kind = ns.DB.KindOf(source)
+                if not seen[kind] and (not takes or takes(source)) then
+                    seen[kind] = true
+                    order[#order + 1] = kind
+                end
             end
         end
     end
@@ -1010,11 +1325,7 @@ function ns.RunSearch(query)
     query = Util.Trim(query)
     if query == "" then return end
 
-    if ns.UI and ns.UI.Search then
         ns.UI:Search(query)
-    else
-        ns.Search:PrintResults(query)
-    end
 end
 
 -- The kinds of material the search window suggests for your level, in the
@@ -1058,23 +1369,27 @@ end
 function Search:ForLevelNow(level, skills)
     local player = skills and { skills = skills } or nil
 
-    local best = {}
+    -- Only what can be suggested is counted: a few hundred of the items.
+    local best, offered = {}, {}
+    for _, category in ipairs(self.SUGGEST_CATEGORIES) do offered[category] = true end
 
     for item in ns.DB:Iterate() do
-        local fits = 0
-        if ns.DB:HidesItem(item) then fits = -1 end
-        for _, source in ipairs(item.sources) do
-            local low = tonumber(source.minLevel)
-            local high = tonumber(source.maxLevel) or (low and low + 10)
-            local profession, needed, have
-            if player then profession, needed, have = ns.Spots.SkillNeed(source, player) end
-            local canGather = not profession or have == nil or have >= needed
-            if fits >= 0 and canGather and low and low <= level and level <= high then fits = fits + 1 end
-        end
+        if offered[item.category] and not ns.DB:HidesItem(item) then
+            local fits = 0
+            for _, source in ipairs(item.sources) do
+                local low = tonumber(source.minLevel)
+                local high = tonumber(source.maxLevel) or (low and low + 10)
+                if low and low <= level and level <= high then
+                    local profession, needed, have
+                    if player then profession, needed, have = ns.Spots.SkillNeed(source, player) end
+                    if not profession or have == nil or have >= needed then fits = fits + 1 end
+                end
+            end
 
-        local pick = best[item.category]
-        if fits > 0 and (not pick or fits > pick.fits) then
-            best[item.category] = { item = item, fits = fits }
+            local pick = best[item.category]
+            if fits > 0 and (not pick or fits > pick.fits) then
+                best[item.category] = { item = item, fits = fits }
+            end
         end
     end
 

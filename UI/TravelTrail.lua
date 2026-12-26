@@ -57,17 +57,10 @@ local MEDIA = ([[Interface\AddOns\%s\Media\Arrow\]]):format(tostring(addonName))
 local OUTDOOR_RADIUS = { [0] = 233.33, 200, 166.67, 133.33, 100, 66.67 }
 local INDOOR_RADIUS = { [0] = 150, 120, 90, 60, 40, 25 }
 
-local function Travel() return ns.Travel end
 local function Host() return ns.Travel.Host end
 
-local function Read(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local result = { pcall(fn, ...) }
-    if not result[1] then return nil end
-    return unpack(result, 2)
-end
-
-local function Number(value) return Travel().Number(value) end
+local function Read(fn, ...) return ns.Travel.Read(fn, ...) end
+local function Number(value) return ns.Travel.Number(value) end
 
 local function Clock()
     return type(GetTime) == "function" and (Number(Read(GetTime)) or 0) or 0
@@ -261,7 +254,7 @@ end
 --- What the arrow points at now, when this copy should draw: the state and
 --- where you stand, else nil.
 function TravelTrail:Wanted()
-    local travel = Travel()
+    local travel = ns.Travel
     if not travel or not travel.ShowsTrail() then return nil end
     if TravelTrail.PolestarGuides() then return nil end
     local host = Host()
@@ -278,9 +271,11 @@ end
 
 --- One look: lay the line when needed and place the dots.
 function TravelTrail:Step()
-    local clock = Clock()
     local state, here = self:Wanted()
     local aim = state and TravelTrail.Aim(state, here)
+    -- The clock is read only when there is something to draw: with no arrow
+    -- up, a look leaves nothing to clean up.
+    local clock = aim and Clock()
     if not aim or TravelTrail.OtherDraws(clock) then
         if self.line or self.drawnKey then self:Clear() end
         return

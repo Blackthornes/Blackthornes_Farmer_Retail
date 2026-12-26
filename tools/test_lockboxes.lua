@@ -35,9 +35,7 @@ _G.GetSkillLineInfo = function(index)
     return line[1], false, nil, line[2]
 end
 
-for _, module in ipairs(ns.moduleOrder) do
-    if module.OnEnable then module:OnEnable() end
-end
+env.Enable(ns)
 
 local fire = ns.eventFrame:GetScript("OnEvent")
 
@@ -242,7 +240,6 @@ suite.check("a chest shows at any level", ownChests == 1 and mobRows == 0, ownCh
 
 -- A mob row with no level (one inside an instance, where the game hides
 -- levels) stays out of every level band, as on the rest of the Grind tab.
--- It showed at 23 to 27 before (2026-12-17). A chest still shows.
 do
     local keptRecords = Harvest.records
     Harvest.records = {
@@ -290,6 +287,29 @@ do
     suite.check("both camps show", places["Moonbrook"] and places["The Dead Acre"])
     suite.check("the data adds no row for a mob your drops already show", dataRows == 0, dataRows)
     Harvest.records = keptRecords
+end
+
+-- Two mob IDs of one name, first picked in the same place: one row with the
+-- boxes and picks of both.
+do
+    local kept = ns.db.pocketLog
+    ns.db.pocketLog = {
+        [990001] = { name = "Twin Bandit", zone = "Westfall", location = "Moonbrook", picks = 10,
+            minLevel = 14, maxLevel = 15, items = { [4632] = 2 } },
+        [990002] = { name = "Twin Bandit", zone = "Westfall", location = "Moonbrook", picks = 40,
+            minLevel = 12, maxLevel = 14, items = { [4632] = 5 } },
+    }
+    local twins = {}
+    for _, row in ipairs(Box:AllRows()) do
+        if row.mob == "Twin Bandit" then twins[#twins + 1] = row end
+    end
+    suite.check("two mob IDs of one name are one row", #twins == 1, #twins)
+    suite.check("with the boxes and picks of both", twins[1].got == 7 and twins[1].of == 50,
+        tostring(twins[1].got) .. " in " .. tostring(twins[1].of))
+    suite.check("and the levels of both", twins[1].minLevel == 12 and twins[1].maxLevel == 15)
+    suite.check("the saved counts stay apart", ns.db.pocketLog[990001].items[4632] == 2
+        and ns.db.pocketLog[990002].picks == 40)
+    ns.db.pocketLog = kept
 end
 
 -- Skill words and colors.

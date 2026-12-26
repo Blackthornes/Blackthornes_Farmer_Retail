@@ -35,6 +35,10 @@
 -- Saved, account wide, never renamed: `shareDrops` (the player's choice),
 -- `sharedDrops`, `sharedIn` and `sharedLog` (only on a receiving character's
 -- account; the log is each finished share, for `/farm share drops log`).
+-- The first two hold their records as lines of text (Logic/DropPack.lua);
+-- `sharedUnpacked` is true once `/farm share drops unpack` was typed, and
+-- `sharedPacked` says how the last packing went ({ asked, loaded,
+-- began, at, made, stayed, failed }).
 
 local _, ns = ...
 local L = ns.L
@@ -68,6 +72,7 @@ Contribute.HELLO_SECONDS = 300    -- a hello every five minutes (the owner, 2026
 Contribute.FIRST_HELLO = 30       -- and this long after login
 Contribute.SYNC_GAP = 300         -- one sender synced at most this often
 Contribute.SYNC_TIMEOUT = 180     -- a sync left this long is given up
+Contribute.STILL_COMING = 60      -- unless records came in this recently
 Contribute.CONFIRM_AFTER = 30     -- quiet this long after records: compare again
 Contribute.MAX_SENDERS = 200
 
@@ -92,11 +97,6 @@ function Contribute:Recipients()
         end
     end
     return list
-end
-
---- True when the player has something to send to: names are listed.
-function Contribute:HasRecipients()
-    return #self:Recipients() > 0
 end
 
 --- The player chose to send their drops.
@@ -129,18 +129,13 @@ function Contribute:InRegion()
     return false
 end
 
---- Mob and item names are kept as the client gives them, so only an
---- English client's records can join the shipped data.
-local function EnglishClient()
-    return not (ns.Util and ns.Util.EnglishClient) or ns.Util.EnglishClient()
-end
-
+--- Names are kept as the client gives them, so only an English client's
+--- records can join the shipped data.
 function Contribute:Sending()
-    return self:On() and self:HasRecipients() and EnglishClient() and self:InRegion()
+    return self:On() and ns.Util.EnglishClient() and self:InRegion()
         and not self:Receiving()
 end
 
---- Listening is needed while sending or receiving.
 function Contribute:Active()
     return self:Sending() or self:Receiving()
 end
@@ -260,6 +255,7 @@ function Contribute:Finish(state)
         ns.Print(line)
         self:Alert(line)
     end
+    self:PackSoon()
 end
 
 --- A sound and a note on screen as the chat line goes out (the owner,
@@ -320,11 +316,121 @@ function Contribute:PrintLog()
     for _, line in ipairs(lines) do ns.Print(line) end
 end
 
+--------------------------------------------------------------------------------
+-- The drops kept as text
+--------------------------------------------------------------------------------
+
+Contribute.PACK_MS = 2         -- how long a frame's packing may run
+Contribute.PACK_COUNT = 40     -- records a frame on a client with no clock
+Contribute.PACK_FIRST = 20     -- seconds after login
+
+local function Clock()
+    if type(debugprofilestop) ~= "function" then return nil end
+    local ok, now = pcall(debugprofilestop)
+    return ok and tonumber(now) or nil
+end
+
+--- Run `work(tick)` a little a frame, out of fights, until it is done or
+--- `stop()` says so. `done(err)` is called at the end, with what went wrong
+--- if something did.
+local function OverFrames(work, stop, done)
+    local started, count
+    local job = coroutine.create(function()
+        work(function()
+            count = count + 1
+            if started then
+                -- Asking the time costs as much as looking at a packed line.
+                if count % 10 ~= 0 then return end
+                local now = Clock()
+                if now and now - started < Contribute.PACK_MS then return end
+            elseif count < Contribute.PACK_COUNT then
+                return
+            end
+            coroutine.yield()
+        end)
+    end)
+    local function Step()
+        if stop() then Contribute.packing = nil return end
+        local asked, fighting = pcall(InCombatLockdown)
+        if asked and fighting then C_Timer.After(5, Step) return end
+        started, count = Clock(), 0
+        local ok, err = coroutine.resume(job)
+        if not ok then ns.Debug("packing sent drops:", tostring(err)) end
+        if not ok or coroutine.status(job) == "dead" then
+            Contribute.packing = nil
+            done(not ok and tostring(err) or nil)
+            return
+        end
+        C_Timer.After(0, Step)
+    end
+    C_Timer.After(0, Step)
+end
+
+--- Pack what is still in tables. A sync may run beside it: a record is
+--- packed or opened whole, never across two frames. Only the ledger of the
+--- sender being heard is left for when that sync ends (Finish).
+function Contribute:PackSoon()
+    local db = ns.db
+    if type(db) ~= "table" or db.sharedUnpacked or type(db.sharedDrops) ~= "table" then return end
+    if self.packing then self.packAgain = true return end
+    -- Noted from the start, so a save tells how far a run came.
+    local note = { asked = time(), loaded = ns.DropPack ~= nil }
+    db.sharedPacked = note
+    if not ns.DropPack or type(C_Timer) ~= "table" then return end
+    self.packing, self.packAgain = true, nil
+    local made, stayed
+    OverFrames(function(tick)
+        note.began = time()
+        made, stayed = ns.DropPack.PackAll(db, tick, self.current and self.current.key)
+    end, function() return db.sharedUnpacked or ns.db ~= db end, function(err)
+        note.at, note.made, note.stayed, note.failed = time(), made, stayed, err
+        if self.packAgain and not err then self:PackSoon() end
+    end)
+end
+
+--- `/farm share drops unpack` puts the tables back, for an older Farmer to
+--- read, and keeps them so; `pack` lets them be packed again. The line that
+--- says they are back comes only once every one is.
+function Contribute:SetPacked(on)
+    local db = ns.db
+    if type(db) ~= "table" or type(db.sharedDrops) ~= "table" or not ns.DropPack then return self:PrintLog() end
+    if on then
+        db.sharedUnpacked = nil
+        self:PackSoon()
+        ns.Print(L["The drops players sent you will be stored in less space."])
+        return
+    end
+    db.sharedUnpacked = true
+    local failed
+    OverFrames(function(tick)
+        local _
+        _, failed = ns.DropPack.OpenAll(db, tick)
+    end, function() return not db.sharedUnpacked or ns.db ~= db end, function(err)
+        if err then return end
+        ns.Print(failed == 0 and L["The drops players sent you are stored the old way again."]
+            or L.Format("%d of the drops players sent you could not be read. They were left as they are.", failed))
+    end)
+end
+
 function Contribute:Next()
     if not self:Receiving() then return end
     local current = self.current
     if current then
-        if current.online and time() - (current.syncStart or 0) < self.SYNC_TIMEOUT then return end
+        -- As GuildShare:Next: a big harvest takes longer than the timeout to
+        -- send, so while its records keep coming it is waited on.
+        local now = time()
+        local busy = now - (current.syncStart or 0) < self.SYNC_TIMEOUT
+            or now - (current.lastRecordAt or 0) < self.STILL_COMING
+        if current.online and busy then
+            if not self.lookAgain then
+                self.lookAgain = true
+                C_Timer.After(self.STILL_COMING, function()
+                    Contribute.lookAgain = nil
+                    Contribute:Next()
+                end)
+            end
+            return
+        end
         self:Finish(current)
     end
 
@@ -430,4 +536,7 @@ function Contribute:OnEnable()
     Comm:On("Q", function(...) Contribute:OnHello(...) end)
     -- Share:OnEnable ran first (the TOC's order); this starts the hellos.
     Share:Apply()
+    if ns.db and type(ns.db.sharedDrops) == "table" and type(C_Timer) == "table" then
+        C_Timer.After(self.PACK_FIRST, function() Contribute:PackSoon() end)
+    end
 end

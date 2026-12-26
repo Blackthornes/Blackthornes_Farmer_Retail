@@ -281,8 +281,8 @@ Tradeskills, vendor prices are used. `/farm value <mob>` breaks it down.
 **Grind**.
 Rankings lists every mob it can value, best per kill first, on two separate
 boards: **Your kills** (20 kills or more, measured from your own loot, coin
-included) and **Estimates** (the database's drop rates, one of each drop and
-no coin, so they run low, shown with a "~"). The two are never ranked against
+included) and **Estimates** (the database's drop rates, one of each drop, plus
+the coin your kills gave for mobs of that level, shown with a "~"). The two are never ranked against
 each other. Below them, mobs you have started on show how many kills each
 still needs, or that nothing they drop has a price yet. Hover a mob for what
 makes up its worth, click it for its loot
@@ -540,8 +540,7 @@ your harvest is sitting in a real file on disk:
 WTF/Account/<ACCOUNT>/SavedVariables/Blackthornes_Farmer.lua
 ```
 
-`tools/harvest_import.py` reads that file and writes `Data/Data_Harvested.lua`,
-adding it to the `.toc` the first time:
+`tools/harvest_import.py` reads that file and writes `Data/Data_Harvested.lua`:
 
 ```bash
 python tools/harvest_import.py

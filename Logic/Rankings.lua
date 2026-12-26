@@ -6,11 +6,13 @@
 -- ranked against each other:
 --
 --   measured   your own tally, MIN_KILLS kills or more, coin included;
---   estimate   the database's drop rates, one of each item, no coin.
+--   estimate   the database's drop rates, one of each item, plus the coin
+--              your kills gave for mobs of its level (Rankings.CoinNear).
 --
--- An estimate leaves coin out and assumes one of each drop, so it runs low; put
--- in one list with measured values it would sink below mobs that are worth
--- less. So each is ranked on its own, measured first.
+-- An estimate assumes one of each drop, and has no coin until you have
+-- killed mobs near its level, so it can run low; put in one list with
+-- measured values it would sink below mobs that are worth less. So each is
+-- ranked on its own, measured first.
 --
 -- A mob you have killed but not enough times to value, and with no estimate
 -- either, is not ranked at all. It is listed with how many kills it still
@@ -24,16 +26,25 @@ local Rankings = ns.NewModule("Rankings")
 -- Kinds whose `name` is a creature. A node or a school has no kill to value.
 local CREATURE_KINDS = { mob = true, skinning = true }
 
---- Every mob name the database gives a drop rate for.
+--- Every mob name the database gives a drop rate for, put in `names`. The
+--- list is kept until the drop list moves: walking every row took 20 ms
+--- each time the Rankings tab opened.
 local function RatedMobs(names)
-    for name, sources in pairs(ns.DB:ByName()) do
-        for _, source in ipairs(sources) do
-            if source.chance and CREATURE_KINDS[ns.DB.KindOf(source)] then
-                names[name] = true
-                break
+    local byName, changes = ns.DB:ByName(), ns.DB.changes
+    local kept = Rankings.rated
+    if not kept or kept.from ~= byName or kept.changes ~= changes then
+        kept = { from = byName, changes = changes }
+        for name, sources in pairs(byName) do
+            for _, source in ipairs(sources) do
+                if source.chance and CREATURE_KINDS[ns.DB.KindOf(source)] then
+                    kept[#kept + 1] = name
+                    break
+                end
             end
         end
+        Rankings.rated = kept
     end
+    for _, name in ipairs(kept) do names[name] = true end
 end
 
 --- Where the database puts a mob and at what level: the lowest band first,
@@ -193,13 +204,18 @@ function Rankings.NearLevel()
     return ns.db ~= nil and ns.db.rankingsNearLevel == true
 end
 
-function Rankings:SetNearLevel(on)
+-- Save a tick box and draw the tab again. `moves`: the rank-up order (the
+-- cards' ranks, the pop-up) ranks by it too, so it is laid out again.
+local function SetTick(key, on, moves)
     if not ns.db then return end
     on = on and true or false
-    if (ns.db.rankingsNearLevel == true) == on then return end
-    ns.db.rankingsNearLevel = on
+    if (ns.db[key] == true) == on then return end
+    ns.db[key] = on
+    if moves then Rankings.outsideVersion = Rankings.outsideVersion + 1 end
     if ns.RankingsUI then ns.RankingsUI:Refresh() end
 end
+
+function Rankings:SetNearLevel(on) SetTick("rankingsNearLevel", on) end
 
 --- The character's level, or nil when the client won't say. Right after a
 --- level up the game still gives the old level for a moment, so the level
@@ -241,16 +257,7 @@ function Rankings.MineOnly()
     return ns.db ~= nil and ns.db.rankingsMineOnly == true
 end
 
-function Rankings:SetMineOnly(on)
-    if not ns.db then return end
-    on = on and true or false
-    if (ns.db.rankingsMineOnly == true) == on then return end
-    ns.db.rankingsMineOnly = on
-    -- Rankings:Entry follows the tick wherever it is asked, so the rank-up
-    -- order (the cards' ranks, the pop-up) is laid out again too.
-    self.outsideVersion = self.outsideVersion + 1
-    if ns.RankingsUI then ns.RankingsUI:Refresh() end
-end
+function Rankings:SetMineOnly(on) SetTick("rankingsMineOnly", on, true) end
 
 --------------------------------------------------------------------------------
 -- Outside dungeons only
@@ -269,15 +276,7 @@ function Rankings.OutsideOnly()
     return ns.db ~= nil and ns.db.rankingsOutside == true
 end
 
-function Rankings:SetOutsideOnly(on)
-    if not ns.db then return end
-    on = on and true or false
-    if (ns.db.rankingsOutside == true) == on then return end
-    ns.db.rankingsOutside = on
-    self.outsideVersion = self.outsideVersion + 1
-    -- The rank-up order sees the version move and is laid out again.
-    if ns.RankingsUI then ns.RankingsUI:Refresh() end
-end
+function Rankings:SetOutsideOnly(on) SetTick("rankingsOutside", on, true) end
 
 --------------------------------------------------------------------------------
 -- Skip Uncommon and better
@@ -359,9 +358,7 @@ end
 function Rankings.QualityOf(drop)
     local WorldDrops = ns.WorldDrops
     if not (WorldDrops and WorldDrops.QualityOf and drop) then return nil end
-    local id = drop.id
-    if not id and ns.Tracker and ns.Tracker.LookOf then id = ns.Tracker:LookOf(drop.name).id end
-    if not id and ns.Value.ItemID then id = ns.Value:ItemID(drop.name) end
+    local id = drop.id or ns.Value:ItemID(drop.name)
     local quality = WorldDrops.QualityOf(id, drop.name)
     if type(quality) == "number" then return quality end
     -- Not known yet: ask the game, so the board is ranked again when it
@@ -372,13 +369,6 @@ function Rankings.QualityOf(drop)
         if ok and type(late) == "number" then return late end
     end
     return nil
-end
-
---- Is a priced drop Uncommon or better? A drop whose quality is not
---- known yet stays in.
-function Rankings.IsUncommonOrBetter(drop)
-    local quality = Rankings.QualityOf(drop)
-    return quality ~= nil and quality >= 2
 end
 
 --- A worth and its details with drops of quality `from` and better taken
@@ -400,11 +390,6 @@ function Rankings.WithoutQuality(value, details, from)
     return total, kept
 end
 
---- The same with Uncommon and better taken out.
-function Rankings.WithoutUncommon(value, details)
-    return Rankings.WithoutQuality(value, details, 2)
-end
-
 -- The owner said build it (2026-11-15, from a mockup): a tick box on
 -- Rankings that prices every drop at what a vendor pays, not the auction
 -- house. Drops a vendor won't buy count as nothing. Off unless ticked,
@@ -415,20 +400,11 @@ function Rankings.VendorOnly()
     return ns.db ~= nil and ns.db.rankingsVendorOnly == true
 end
 
-function Rankings:SetVendorOnly(on)
-    if not ns.db then return end
-    on = on and true or false
-    if (ns.db.rankingsVendorOnly == true) == on then return end
-    ns.db.rankingsVendorOnly = on
-    self.outsideVersion = self.outsideVersion + 1
-    if ns.RankingsUI then ns.RankingsUI:Refresh() end
-end
+function Rankings:SetVendorOnly(on) SetTick("rankingsVendorOnly", on, true) end
 
 --- What a vendor pays for one of a priced drop, or nil.
 function Rankings.VendorOf(drop)
-    local id = drop.id
-    if not id and ns.Tracker and ns.Tracker.LookOf then id = ns.Tracker:LookOf(drop.name).id end
-    if not id and ns.Value.ItemID then id = ns.Value:ItemID(drop.name) end
+    local id = drop.id or ns.Value:ItemID(drop.name)
     if not id then return nil end
     local price = ns.Value:VendorPrice(id)
     if type(price) == "number" and price > 0 then return price end
@@ -463,13 +439,6 @@ function Rankings.WithVendorPrices(value, details)
     return total, kept
 end
 
---- The zone part of a kill's place, "The Sepulcher, Silverpine Forest":
---- the zone the client named (GetRealZoneText), which inside a dungeon is
---- the dungeon.
-local function PlaceZone(place)
-    return ns.Tracker.PlaceZone(place)
-end
-
 --- Is a database row for a mob inside a dungeon? A row from Classic's data
 --- names the dungeon as its subzone ("The Deadmines" in Westfall). A row
 --- recorded in game has the dungeon as its zone; its subzone is the open
@@ -480,26 +449,38 @@ local function SourceInside(source)
     return (source.provenance or "classic") == "classic" and Spots.IsInstance(source.location)
 end
 
---- Is `mobName` found only in dungeons and raids? Told by where your kills
---- of it were (every kill with a place inside one), else by where the
---- database puts it (every place inside one). A mob neither tells about,
---- killed before places were kept and not in the data, counts as outside.
+--- The database's lowest open world place for a mob, or nil.
+local function OutsideSpot(mobName)
+    local name = ns.Tracker.SplitKey(mobName)
+    local best
+    for _, source in ipairs(ns.DB:ByName()[name] or {}) do
+        if CREATURE_KINDS[ns.DB.KindOf(source)] and not source.searchOnly and not SourceInside(source)
+            and (not best or (source.minLevel or 0) < (best.minLevel or 0)) then
+            best = source
+        end
+    end
+    return best
+end
+
+--- Is `mobName` found only in dungeons and raids? Only when every place
+--- known for it is inside one: each place your kills of it were, and each
+--- place the database puts it. A mob you killed only inside a dungeon that
+--- the database also puts out in the open world counts as outside, as the
+--- Grind to 60 panel sends you there. A mob neither tells about, killed
+--- before places were kept and not in the data, counts as outside.
 function Rankings:InDungeon(mobName)
     local Spots = ns.Spots
     -- One zone's line is inside when its zone is.
     local name, zone = ns.Tracker.SplitKey(mobName)
     if zone then return Spots.IsInstance(zone) and true or false end
-    local places = ns.Tracker:Places(mobName)
-    if #places > 0 then
-        for _, place in ipairs(places) do
-            if not Spots.IsInstance(PlaceZone(place.name)) then return false end
-        end
-        return true
-    end
 
     local any = false
+    for _, place in ipairs(ns.Tracker:Places(mobName)) do
+        if not Spots.IsInstance(ns.Tracker.PlaceZone(place.name)) then return false end
+        any = true
+    end
     for _, source in ipairs(ns.DB:ByName()[name] or {}) do
-        if CREATURE_KINDS[ns.DB.KindOf(source)] then
+        if CREATURE_KINDS[ns.DB.KindOf(source)] and not source.searchOnly then
             if not SourceInside(source) then return false end
             any = true
         end
@@ -518,10 +499,36 @@ function Rankings:LeftOut(mobName)
     return self.OutsideOnly() and self:InDungeon(mobName)
 end
 
+--- The coin a kill gave you for mobs near this level range, or nil. It is
+--- the Grind to 60 panel's own number (LevelUp:ByLevel), so an estimate
+--- reads the same on both screens.
+function Rankings.CoinNear(low, high)
+    local LevelUp = ns.LevelUp
+    low = tonumber(low)
+    if not (low and LevelUp and LevelUp.ByLevel and LevelUp.Near) then return nil end
+    local ok, byLevel = pcall(LevelUp.ByLevel, LevelUp)
+    if not ok or type(byLevel) ~= "table" then return nil end
+    local coin = LevelUp.Near(byLevel.coin, math.floor((low + (tonumber(high) or low)) / 2))
+    return coin and coin > 0 and coin or nil
+end
+
+--- A worth and its details with `coin` added. A fresh details table; the
+--- one given is untouched. No coin gives them back as they are.
+function Rankings.WithCoin(value, details, coin)
+    if not coin then return value, details end
+    local kept = {}
+    for key, field in pairs(details) do kept[key] = field end
+    kept.coin = (tonumber(details.coin) or 0) + coin
+    return value + coin, kept
+end
+
 --- One entry for a mob, or nil when it is on no list.
 function Rankings:Entry(mobName)
     local Tracker = ns.Tracker
     if self.MineOnly() and Tracker and Tracker.MineOnly and not Tracker.mineOnly then
+        -- Coin by level is everyone's, as on the Grind to 60 panel: worked
+        -- out here, before only your own kills are read.
+        if ns.LevelUp and ns.LevelUp.ByLevel then pcall(ns.LevelUp.ByLevel, ns.LevelUp) end
         return Tracker:MineOnly(self.Entry, self, mobName)
     end
     local value, details = ns.Value:ForMob(mobName)
@@ -530,6 +537,7 @@ function Rankings:Entry(mobName)
     if value and self.VendorOnly() then value, details = self.WithVendorPrices(value, details) end
     local summary = ns.Tracker:Summary(mobName)
     local spot = self:Spot(mobName)
+    if spot and self.OutsideOnly() and SourceInside(spot) then spot = OutsideSpot(mobName) or spot end
 
     local entry = {
         mob = mobName,
@@ -542,9 +550,18 @@ function Rankings:Entry(mobName)
     entry.level, entry.minLevel, entry.maxLevel = self:LevelFor(mobName, spot)
 
     -- Where you farm it beats where the database says it lives.
+    -- With "Outside dungeons only" ticked, an open world place goes first.
     local places = summary and summary.places
-    if places and places[1] then
-        entry.where = places[1].name
+    local place = places and places[1]
+    if place and self.OutsideOnly() then
+        place = nil
+        for _, each in ipairs(places) do
+            if not ns.Spots.IsInstance(ns.Tracker.PlaceZone(each.name)) then place = each break end
+        end
+        if not place and not (spot and not SourceInside(spot)) then place = places[1] end
+    end
+    if place then
+        entry.where = place.name
     elseif spot then
         local landmark = ns.DB:WhereText(spot)
         local zone = ns.Spots.Show(spot.zone)
@@ -553,6 +570,11 @@ function Rankings:Entry(mobName)
 
     if value then
         entry.group = details.basis == "tally" and "measured" or "estimate"
+        if entry.group == "estimate" then
+            local coin = self.CoinNear(entry.minLevel, entry.maxLevel)
+            value, details = self.WithCoin(value, details, coin)
+            entry.value, entry.details, entry.coinAdded = value, details, coin
+        end
         entry.best = details.priced[1]
     elseif summary and summary.kills > 0 then
         -- Enough kills but nothing priced: it waits on prices, not kills.
@@ -594,15 +616,16 @@ function Rankings:AddTo(board, name, level)
     return nil
 end
 
+--- Worth most first, then by name.
+function Rankings.ByValue(a, b)
+    if a.value ~= b.value then return a.value > b.value end
+    return a.mob < b.mob
+end
+
 --- Sort a filled board and number its ranks. Returns the board.
 function Rankings:Finish(board)
-    local function ByValue(a, b)
-        if a.value ~= b.value then return a.value > b.value end
-        return a.mob < b.mob
-    end
-
-    table.sort(board.measured, ByValue)
-    table.sort(board.estimate, ByValue)
+    table.sort(board.measured, Rankings.ByValue)
+    table.sort(board.estimate, Rankings.ByValue)
     table.sort(board.pending, function(a, b)
         if a.needed ~= b.needed then return a.needed < b.needed end
         return a.mob < b.mob
@@ -736,11 +759,6 @@ function Rankings:BuildSoon(done, each)
     Step()
 end
 
---- Is a board being built over frames right now?
-function Rankings:Building()
-    return self.job ~= nil
-end
-
 -- A ding moves the band: the tab draws again while the box is ticked.
 function Rankings:OnEnable()
     ns.RegisterEvent(self, "PLAYER_LEVEL_UP", function(_, _, level)
@@ -751,14 +769,16 @@ function Rankings:OnEnable()
     end)
 end
 
+-- "on" and "off" say it; anything else turns it over.
+local function Wanted(value, now)
+    if value == "on" or value == "off" then return value == "on" end
+    return not now
+end
+
 ns.RegisterCommand("rankings", L["mobs ranked by what a kill is worth, or only those outside dungeons"], function(arg)
     local word, value = (arg or ""):lower():match("^(%S*)%s*(%S*)")
     if word == "outside" then
-        if value == "on" or value == "off" then
-            Rankings:SetOutsideOnly(value == "on")
-        else
-            Rankings:SetOutsideOnly(not Rankings.OutsideOnly())
-        end
+        Rankings:SetOutsideOnly(Wanted(value, Rankings.OutsideOnly()))
         ns.Print(Rankings.OutsideOnly() and L["Rankings show only mobs outside dungeons."]
             or L["Rankings show mobs from dungeons too."])
         if ns.SettingsUI then ns.SettingsUI:Refresh() end
@@ -766,11 +786,7 @@ ns.RegisterCommand("rankings", L["mobs ranked by what a kill is worth, or only t
     end
     if word == "uncommon" or word == "exclude" then
         if word == "uncommon" then
-            if value == "on" or value == "off" then
-                Rankings:SetSkipUncommon(value == "on")
-            else
-                Rankings:SetSkipUncommon(not Rankings.SkipUncommon())
-            end
+            Rankings:SetSkipUncommon(Wanted(value, Rankings.SkipUncommon()))
         elseif value == "none" or Rankings.EXCLUDE_FROM[value] then
             Rankings:SetExclude(value)
         end
@@ -784,22 +800,14 @@ ns.RegisterCommand("rankings", L["mobs ranked by what a kill is worth, or only t
         return
     end
     if word == "level" then
-        if value == "on" or value == "off" then
-            Rankings:SetNearLevel(value == "on")
-        else
-            Rankings:SetNearLevel(not Rankings.NearLevel())
-        end
+        Rankings:SetNearLevel(Wanted(value, Rankings.NearLevel()))
         ns.Print(Rankings.NearLevel() and L["Rankings show only mobs near your level."]
             or L["Rankings show mobs of every level."])
         if ns.SettingsUI then ns.SettingsUI:Refresh() end
         return
     end
     if word == "vendor" then
-        if value == "on" or value == "off" then
-            Rankings:SetVendorOnly(value == "on")
-        else
-            Rankings:SetVendorOnly(not Rankings.VendorOnly())
-        end
+        Rankings:SetVendorOnly(Wanted(value, Rankings.VendorOnly()))
         ns.Print(Rankings.VendorOnly() and L["Rankings use vendor prices."]
             or L["Rankings use auction prices again."])
         if ns.SettingsUI then ns.SettingsUI:Refresh() end

@@ -16,7 +16,7 @@
 --     lines: { { text, run, checked, disabled }, ... }
 --     opts:  { title } (the row's name, shown in gold)
 
-local _, ns = ...
+local ADDON, ns = ...
 
 local RowMenu = {}
 ns.RowMenu = RowMenu
@@ -28,27 +28,9 @@ local TITLE = 22
 RowMenu.WAIT = 6
 RowMenu.MIN_WIDTH = 150
 
-local function Color(key, alpha)
-    local theme = ns.Theme
-    if theme and theme.Unpack then
-        local ok, r, g, b, a = pcall(theme.Unpack, key, alpha)
-        if ok and r then return r, g, b, a or alpha or 1 end
-    end
-    return 0.8, 0.65, 0.3, alpha or 1
-end
+local function Color(key, alpha) return ns.Theme.Unpack(key, alpha) end
 
-local function Label(parent, size, key, justify)
-    local theme = ns.Theme
-    if theme and theme.CreateLabel then return theme.CreateLabel(parent, size, key, justify) end
-    return parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-end
-
-local function Measure(label, text)
-    label:SetText(text or "")
-    local ok, width = pcall(label.GetStringWidth, label)
-    if ok and type(width) == "number" and width > 0 then return width end
-    return #(text or "") * 6
-end
+local function Label(parent, size, key, justify) return ns.Theme.CreateLabel(parent, size, key, justify) end
 
 local function Paint(line, hover)
     local index = line.index or 1
@@ -126,6 +108,18 @@ function RowMenu:Build()
     return menu
 end
 
+--- The check before a picked line: our own in gold, or the game's on a
+--- client that lacks it.
+local function Check()
+    local kit, theme = ns.HouseKit, ns.Theme
+    if kit and kit.HasArt and kit.HasArt("MarkCheck") and theme and theme.Unpack then
+        local r, g, b = theme.Unpack("accentHi")
+        return ([[|TInterface\AddOns\%s\Media\Frame\MarkCheck:14:14:0:0:64:64:0:64:0:64:%d:%d:%d|t]]):format(
+            ADDON, math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+    end
+    return "|TInterface\\Buttons\\UI-CheckBox-Check:14:14:0:0|t"
+end
+
 --- Open the menu at the mouse with `lines`. Returns the menu, or nil when
 --- there is nothing to offer.
 function RowMenu:Open(lines, opts)
@@ -146,15 +140,15 @@ function RowMenu:Open(lines, opts)
         menu.rule:Hide()
     end
     local width = RowMenu.MIN_WIDTH
-    if opts.title then width = math.max(width, Measure(menu.title, opts.title) + PAD * 2 + INSET * 2) end
+    if opts.title then width = math.max(width, ns.HouseKit.Measure(menu.title, opts.title) + PAD * 2 + INSET * 2) end
     for index, spec in ipairs(lines) do
         local line = menu.lines[index] or CreateLine(menu, index)
         menu.lines[index] = line
         line.run = spec.run
         line.disabled = spec.disabled and true or false
         local text = spec.text or ""
-        if spec.checked then text = "|TInterface\\Buttons\\UI-CheckBox-Check:14:14:0:0|t " .. text end
-        width = math.max(width, Measure(line.label, text) + PAD * 2 + INSET * 2)
+        if spec.checked then text = Check() .. " " .. text end
+        width = math.max(width, ns.HouseKit.Measure(line.label, text) + PAD * 2 + INSET * 2)
         line:ClearAllPoints()
         line:SetPoint("TOPLEFT", INSET, -top - (index - 1) * ROW)
         line:SetPoint("TOPRIGHT", -INSET, -top - (index - 1) * ROW)

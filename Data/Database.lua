@@ -91,22 +91,18 @@ DB.KIND_LABEL = {
 
 --- Is the index laid out and right, as things stand? Asked before a change.
 local function IndexFresh(self)
-    local changes = self.changes or 0
-    return self.byName ~= nil and self.sourceItem ~= nil and self.byRank ~= nil
-        and self.sourceItemAt == changes
-        and self.byNameAt == changes .. ":" .. tostring(self.hiddenVersion)
+    return self.byName ~= nil and self.byNameItems ~= nil
+        and self.byNameAt == (self.changes or 0) and self.byNameHidden == self.hiddenVersion
 end
 
 --- The change is in the index: it stands for the data as it is now.
 local function IndexKeep(self)
-    self.sourceItemAt = self.changes
-    self.byNameAt = self.changes .. ":" .. tostring(self.hiddenVersion)
+    self.byNameAt, self.byNameHidden = self.changes, self.hiddenVersion
 end
 
 --- The change is not one the index can follow: lay it out again when read.
 local function IndexDrop(self)
-    self.byName, self.byNameAt = nil, nil
-    self.sourceItem, self.sourceItemAt = nil, nil
+    self.byName, self.byNameItems, self.byNameAt = nil, nil, nil
 end
 
 --- Put `source` of `item` in the index, where laying it out would: after
@@ -120,39 +116,40 @@ local function Moved(self, name)
 end
 
 local function IndexAdd(self, item, source)
-    local rank = self.byRank[item]
+    local rank = item.rank
     if not rank then return false end
-    self.sourceItem[source] = item
     local name = source.name
     if type(name) ~= "string" or self:HidesSource(source, item) then return true end
     Moved(self, name)
-    local list = self.byName[name]
+    local list, items = self.byName[name], self.byNameItems[name]
     if not list then
-        list = {}
-        self.byName[name] = list
+        list, items = {}, {}
+        self.byName[name], self.byNameItems[name] = list, items
     end
     local at = #list + 1
     while at > 1 do
-        local before = self.byRank[self.sourceItem[list[at - 1]]]
+        local before = items[at - 1] and items[at - 1].rank
         if not before then return false end
         if before <= rank then break end
         at = at - 1
     end
     table.insert(list, at, source)
+    table.insert(items, at, item)
     return true
 end
 
 --- Lift `source` out of the index. With `instead`, that row takes its very
 --- place (a guild row and the row it stood in for share a name).
 local function IndexRemove(self, item, source, instead)
-    self.sourceItem[source] = nil
-    if instead then self.sourceItem[instead] = item end
     local name = source.name
     Moved(self, name)
     local list = type(name) == "string" and self.byName[name] or nil
     local at
+    -- Two items may hold the very same row of a harvested spot, so the item
+    -- is matched too.
+    local items = list and self.byNameItems[name]
     for index, existing in ipairs(list or {}) do
-        if existing == source then at = index break end
+        if existing == source and items[index] == item then at = index break end
     end
     if instead then
         -- Only a row of the same name, shown or left out alike, can take
@@ -164,9 +161,38 @@ local function IndexRemove(self, item, source, instead)
     end
     if at then
         table.remove(list, at)
-        if #list == 0 then self.byName[name] = nil end
+        table.remove(items, at)
+        if #list == 0 then self.byName[name], self.byNameItems[name] = nil, nil end
     end
     return true
+end
+
+--- `list` with just the room it needs: one grown a row at a time has up to
+--- twice that. A very long one stays as it is (unpack has a limit).
+local function Fitted(list)
+    local count = #list
+    if count <= 4 or count > 2000 then return list end
+    return { unpack(list) }
+end
+
+-- What an item says until it is given its own: nearly every one of the ten
+-- thousand has no other names and no category, so they read these from here
+-- and their tables stay half the size. NO_ALIASES is never written to.
+local NO_ALIASES = {}
+local PLAIN_ITEM = { __index = { category = "Misc", aliases = NO_ALIASES } }
+
+--- An item was added, or an item got its ID: `byID` takes it in when it was
+--- right until now, as laying it out again would. The guild's drops bring
+--- new items in dozens after login, and each laid all ten thousand out again.
+local function NoteID(self, item, added)
+    local at = self.idChanges or 0
+    self.idChanges = at + 1
+    if not self.byID or self.byIDAt ~= at then return end
+    local held = item.id and self.byID[item.id]
+    -- An older item that gets an ID another one holds may come before it.
+    if held and not added then return end
+    if item.id and not held then self.byID[item.id] = item end
+    self.byIDAt = self.idChanges
 end
 
 function DB:RegisterItem(def)
@@ -181,36 +207,37 @@ function DB:RegisterItem(def)
     self.changes = (self.changes or 0) + 1
 
     if not item then
-        item = {
-            name     = def.name,
-            id       = def.id,
-            category = def.category or "Misc",
-            aliases  = {},
-            note     = def.note,
-            sources  = {},
-        }
+        -- Its place in the order the items were registered in, so a row
+        -- added later goes where laying the index out would put it.
+        self.ranked = (self.ranked or 0) + 1
+        item = setmetatable({
+            name    = def.name,
+            id      = def.id,
+            sources = {},
+            rank    = self.ranked,
+        }, PLAIN_ITEM)
+        if def.category then item.category = def.category end
+        if def.note then item.note = def.note end
         self.items[key] = item
         self.order[#self.order + 1] = key
-        self.idChanges = (self.idChanges or 0) + 1
-        if fresh then
-            -- Registered last: its rows follow every other item's.
-            self.byRankNext = self.byRankNext + 1
-            self.byRank[item] = self.byRankNext
-            IndexKeep(self)
-        end
+        NoteID(self, item, true)
+        if fresh then IndexKeep(self) end
     else
         -- An ID learned now can put the item on the hide list (a random
         -- suffix is hidden with its item): the index is laid out again.
         if fresh and not (item.id == nil and def.id ~= nil and self:HidesAny("item")) then
             IndexKeep(self)
         end
-        if item.id == nil and def.id ~= nil then self.idChanges = (self.idChanges or 0) + 1 end
-        item.id       = item.id or def.id
-        item.category = def.category or item.category
+        if item.id == nil and def.id ~= nil then
+            item.id = def.id
+            NoteID(self, item)
+        end
+        if def.category then item.category = def.category end
         item.note     = item.note or def.note
     end
 
-    for _, alias in ipairs(def.aliases or {}) do
+    for _, alias in ipairs(def.aliases or NO_ALIASES) do
+        if item.aliases == NO_ALIASES then item.aliases = {} end
         item.aliases[#item.aliases + 1] = alias
     end
 
@@ -221,7 +248,6 @@ function DB:RegisterItem(def)
     return item
 end
 
---- Add one source to an item, given either the item table or its name.
 --- The source already recorded for this same spot, if there is one.
 --
 -- Same creature or node, same zone, same subzone. Compared case-insensitively
@@ -249,8 +275,10 @@ local function SameSpot(item, source)
     local location = Lower(source.location or "")
 
     for index, existing in ipairs(item.sources) do
-        if type(existing.name) == "string"
-            and Lower(existing.name) == name
+        -- Cloth has hundreds of rows, nearly all of other mobs: the name
+        -- alone turns those away.
+        local theirs = existing.name
+        if type(theirs) == "string" and (lowered[theirs] or Lower(theirs)) == name
             and type(existing.zone) == "string"
             and Lower(existing.zone) == zone
             and Lower(existing.location or "") == location then
@@ -273,8 +301,8 @@ local function SameMob(item, source)
     local classic = source.provenance == DB.DEFAULT_PROVENANCE
 
     for index, existing in ipairs(item.sources) do
-        if type(existing.name) == "string"
-            and Lower(existing.name) == name
+        local theirs = existing.name
+        if type(theirs) == "string" and (lowered[theirs] or Lower(theirs)) == name
             and type(existing.zone) == "string"
             and Lower(existing.zone) == zone
             -- A generated row gives way to any row already there, the
@@ -285,6 +313,45 @@ local function SameMob(item, source)
     end
 
     return nil
+end
+
+--- What every row goes through on its way in, a shared one once: a blank
+--- level, kind or provenance is settled and coordinates that point nowhere
+--- are dropped.
+local function Settle(source, itemName)
+    -- A mob row leaves kind empty: DB.KindOf reads it as "mob". Most rows
+    -- are mobs, and a ninth field would double each row's table in memory.
+    if source.kind == "mob" then source.kind = nil end
+    source.minLevel = source.minLevel or source.level
+    source.maxLevel = source.maxLevel or source.minLevel
+
+    -- Unmarked means nobody has checked it on Forever, which is the honest
+    -- default for anything carried over from Classic.
+    if not DB.PROVENANCE[source.provenance] then
+        source.provenance = DB.DEFAULT_PROVENANCE
+    end
+
+    -- Coordinates are map percentages. A malformed pair is dropped rather than
+    -- stored, because a row that points somewhere wrong is worse than a row
+    -- that admits it does not know: one wastes a flight, the other does not.
+    if source.coords then
+        local x, y = source.coords[1], source.coords[2]
+
+        if type(x) ~= "number" or type(y) ~= "number"
+            or x < 0 or x > 100 or y < 0 or y > 100 then
+            ns.Warn(("dropped bad coordinates on %s in %s"):format(itemName, source.zone))
+            source.coords = nil
+        end
+    end
+end
+
+--- Same reasoning for a nonsense drop rate: the rate, or nil for a bad one.
+local function Rate(chance, itemName, zone)
+    if chance and (type(chance) ~= "number" or chance <= 0 or chance > 100) then
+        ns.Warn(("dropped a bad drop rate on %s in %s"):format(itemName, zone))
+        return nil
+    end
+    return chance
 end
 
 function DB:AddSource(item, source)
@@ -304,9 +371,6 @@ function DB:AddSource(item, source)
         return nil
     end
 
-    -- A mob row leaves kind empty: DB.KindOf reads it as "mob". Most rows
-    -- are mobs, and a ninth field would double each row's table in memory.
-    if source.kind == "mob" then source.kind = nil end
     -- An item the data names a skinning spot for comes from skinning, also
     -- where it was looted (a skin opens a loot window too): DB:FromSkinning.
     if source.kind == "skinning" then
@@ -317,34 +381,8 @@ function DB:AddSource(item, source)
         end
         item.fromSkinning = true
     end
-    source.minLevel = source.minLevel or source.level
-    source.maxLevel = source.maxLevel or source.minLevel
-
-    -- Unmarked means nobody has checked it on Forever, which is the honest
-    -- default for anything carried over from Classic.
-    if not self.PROVENANCE[source.provenance] then
-        source.provenance = self.DEFAULT_PROVENANCE
-    end
-
-    -- Coordinates are map percentages. A malformed pair is dropped rather than
-    -- stored, because a row that points somewhere wrong is worse than a row
-    -- that admits it does not know: one wastes a flight, the other does not.
-    if source.coords then
-        local x, y = source.coords[1], source.coords[2]
-
-        if type(x) ~= "number" or type(y) ~= "number"
-            or x < 0 or x > 100 or y < 0 or y > 100 then
-            ns.Warn(("dropped bad coordinates on %s in %s"):format(item.name, source.zone))
-            source.coords = nil
-        end
-    end
-
-    -- Same reasoning for a nonsense drop rate.
-    if source.chance and (type(source.chance) ~= "number"
-        or source.chance <= 0 or source.chance > 100) then
-        ns.Warn(("dropped a bad drop rate on %s in %s"):format(item.name, source.zone))
-        source.chance = nil
-    end
+    Settle(source, item.name)
+    source.chance = Rate(source.chance, item.name, source.zone)
 
     -- Measured beats carried over. The two can disagree, and when they do the
     -- Classic row is the wrong one: Witchwing Slayers are level 20-21 in
@@ -382,6 +420,98 @@ function DB:AddSource(item, source)
     return source
 end
 
+--------------------------------------------------------------------------------
+-- The harvested drops (Data/Data_Harvested.lua, packed by tools/harvest_pack.py)
+--
+-- The same mob at the same spot is in dozens of items' rows. Its name, zone,
+-- place, coords and levels are one table, and each row holds only its own drop
+-- chance and reads the rest from there. Items with the same chance at a spot
+-- share the row itself (63,000 rows are 20,000 tables), so a row never says
+-- which item it is on: DB:ItemAt does. So never walk a row with pairs(),
+-- never save one, and never write to a row's coords: read the fields by name.
+--------------------------------------------------------------------------------
+
+local harvest       -- while the file loads: each spot's row maker and names
+
+function DB:HarvestSpots(spots)
+    harvest = {}
+    for index, spot in ipairs(spots) do
+        Settle(spot, spot.name)
+        local mob = Lower(spot.name) .. "\0" .. Lower(spot.zone)
+        -- The spot is the metatable of its rows as well as what they read:
+        -- one table a spot fewer.
+        spot.__index = spot
+        harvest[index] = { meta = spot, rows = {}, mob = mob,
+            spot = mob .. "\0" .. Lower(spot.location or ""), rank = self.RANK[spot.provenance] or 1 }
+    end
+end
+
+function DB:HarvestDone()
+    harvest = nil
+end
+
+--- What a row reads its name, zone and place from: the same table for every
+--- row of one harvested spot, the row itself for any other. A walk through
+--- all the rows can work a spot out once and keep the answer under this.
+function DB.SpotOf(source)
+    return getmetatable(source) or source
+end
+
+--- One item's rows: "1:4 2:29 3" is a 4% chance at spot 1, 29% at spot 2,
+--- and spot 3 with no known chance. The rows land as AddSource would land
+--- them, with the item's own rows looked up by name in place of a walk
+--- through all of them for each new one.
+function DB:HarvestItem(name, id, rows)
+    local item = self:RegisterItem({ name = name, id = id })
+    if not item then return nil end
+    if IndexFresh(self) then IndexDrop(self) end
+
+    local sources = item.sources
+    -- Where the rows the item already had stand: by spot, and those known
+    -- from Classic only by mob and zone (SameSpot, SameMob).
+    local bySpot, byMob = {}, {}
+    for index, source in ipairs(sources) do
+        if type(source.name) == "string" and source.name ~= "" and type(source.zone) == "string" then
+            local mob = Lower(source.name) .. "\0" .. Lower(source.zone)
+            local spot = mob .. "\0" .. Lower(source.location or "")
+            bySpot[spot] = bySpot[spot] or index
+            if source.searchOnly then
+                byMob[mob] = byMob[mob] or {}
+                table.insert(byMob[mob], index)
+            end
+        end
+    end
+
+    for number, chance in rows:gmatch("(%d+):?(%S*)") do
+        local known = harvest[tonumber(number)]
+        -- A spot drops dozens of items at the same chance: they share a row.
+        local row = known.rows[chance]
+        if not row then
+            local rate = Rate(tonumber(chance), name, known.meta.zone)
+            row = setmetatable(rate and { chance = rate } or {}, known.meta)
+            known.rows[chance] = row
+        end
+        self.changes = self.changes + 1
+
+        local index = bySpot[known.spot]
+        if not index then
+            for _, at in ipairs(byMob[known.mob] or {}) do
+                if sources[at].searchOnly then index = at break end
+            end
+        end
+        -- Measured beats carried over, as in AddSource.
+        local existing = index and sources[index]
+        local over = existing and existing.provenance ~= row.provenance and (self.RANK[existing.provenance] or 1)
+        if over and known.rank > over then
+            sources[index] = row
+        elseif not over or known.rank == over then
+            sources[#sources + 1] = row
+        end
+    end
+    item.sources = Fitted(sources)
+    return item
+end
+
 --- Take back out a source added after the data loaded, putting back the
 --- row it replaced, if any.
 function DB:RemoveSource(item, source)
@@ -413,6 +543,7 @@ function DB:RemoveItem(item)
     -- With no rows left it is in no list of the index.
     local fresh = IndexFresh(self) and #item.sources == 0
     self.items[key] = nil
+    item.rank = nil -- so a row put on it later joins no index
     for index, name in ipairs(self.order) do
         if name == key then
             table.remove(self.order, index)
@@ -421,10 +552,7 @@ function DB:RemoveItem(item)
     end
     self.changes = (self.changes or 0) + 1
     self.idChanges = (self.idChanges or 0) + 1
-    if fresh then
-        self.byRank[item] = nil
-        IndexKeep(self)
-    end
+    if fresh then IndexKeep(self) end
     return true
 end
 
@@ -497,11 +625,7 @@ function DB:ByID()
     return byID
 end
 
-local function Plain(value)
-    local readable = ns.Harvest and ns.Harvest.Readable
-    if readable then return readable(value) end
-    return type(value) == "string" and value or nil
-end
+local function Plain(value) return ns.Harvest.Readable(value) end
 
 --- The name the client gives item `id`, or nil while it will not say.
 function DB.ClientItemName(id)
@@ -682,59 +806,68 @@ end
 
 --- Every source by the name of its mob or node: [name] = { source, ... },
 --- items in registration order and each item's sources in order, as walking
---- Iterate would find them. DB:ItemOf(source) gives the item a source is on.
---- Built on first use and again only after a source is added or the hide
---- list moves, so valuing a mob no longer walks the whole database. The lists
---- hold the source rows themselves, not a small table for each pair, and the
---- map back to items is only laid out again when a source is added.
+--- Iterate would find them. `byNameItems` is the same shape with the item
+--- each source is on in its place (DB:ItemAt). Built on first use and again
+--- only after a source is added or the hide list moves, so valuing a mob no
+--- longer walks the whole database. The lists hold the source rows
+--- themselves, not a small table for each pair, and no map from every row to
+--- its item stands beside them (5 MB, 2026-12-24).
 local function LayOut(self, tick)
-    local changes = self.changes or 0
-    local stamp = changes .. ":" .. self.hiddenVersion
-    local mapNew = self.sourceItemAt ~= changes or not self.sourceItem
-    local sourceItem = mapNew and {} or self.sourceItem
-    local byName = {}
-    -- Each item's place in the order, so a row added later is put where
-    -- laying it all out would put it (IndexAdd).
-    local byRank = {}
-    for rank, key in ipairs(self.order) do
+    local changes, hidden = self.changes or 0, self.hiddenVersion
+    local byName, byNameItems = {}, {}
+    local SpotOf = DB.SpotOf
+    -- The name each spot is listed under, or false for one left out: the
+    -- dozens of rows of one harvested spot ask once.
+    local listed = {}
+    for _, key in ipairs(self.order) do
         local item = self.items[key]
-        byRank[item] = rank
+        local itemHidden = self:HidesItem(item)
         for _, source in ipairs(item.sources or {}) do
             if tick then tick() end
-            if mapNew then sourceItem[source] = item end
-            local name = source.name
-            if type(name) == "string" and not self:HidesSource(source, item) then
-                local list = byName[name]
-                if not list then
-                    list = {}
-                    byName[name] = list
+            if not itemHidden then
+                local spot = SpotOf(source)
+                local name = listed[spot]
+                if name == nil then
+                    name = source.name
+                    if type(name) ~= "string" or self:HidesSource(source) then name = false end
+                    listed[spot] = name
                 end
-                list[#list + 1] = source
+                if name then
+                    local list, items = byName[name], byNameItems[name]
+                    if not list then
+                        list, items = {}, {}
+                        byName[name], byNameItems[name] = list, items
+                    end
+                    local at = #list + 1
+                    list[at], items[at] = source, item
+                end
             end
         end
     end
-    return { changes = changes, stamp = stamp, mapNew = mapNew, sourceItem = sourceItem,
-        byName = byName, byRank = byRank, count = #self.order }
+    -- Lists grown a row at a time have up to twice the room they need.
+    for name, list in pairs(byName) do
+        if tick then tick() end
+        byName[name], byNameItems[name] = Fitted(list), Fitted(byNameItems[name])
+    end
+    return { changes = changes, hidden = hidden, byName = byName, items = byNameItems }
 end
 
 --- Take a layout as the index, when the data still is what it was laid
 --- out from.
 local function Keep(self, laid)
-    if laid.changes ~= (self.changes or 0) or laid.stamp ~= laid.changes .. ":" .. self.hiddenVersion then
+    if laid.changes ~= (self.changes or 0) or laid.hidden ~= self.hiddenVersion then
         return false
     end
-    self.builtByName = (self.builtByName or 0) + 1
-    if laid.mapNew then self.sourceItem, self.sourceItemAt = laid.sourceItem, laid.changes end
-    self.byRank, self.byRankNext = laid.byRank, laid.count
     self.rowsMoved = nil
-    self.byName, self.byNameAt = laid.byName, laid.stamp
+    self.byName, self.byNameItems = laid.byName, laid.items
+    self.byNameAt, self.byNameHidden = laid.changes, laid.hidden
     return true
 end
 
 function DB:ByName()
-    local changes = self.changes or 0
-    local stamp = changes .. ":" .. self.hiddenVersion
-    if self.byName and self.byNameAt == stamp then return self.byName end
+    if self.byName and self.byNameAt == (self.changes or 0) and self.byNameHidden == self.hiddenVersion then
+        return self.byName
+    end
     -- Asked for now: one being laid out over frames (ByNameSoon) is dropped.
     self.indexJob = nil
     Keep(self, LayOut(self))
@@ -758,8 +891,7 @@ function DB:ByNameSoon(done)
             if not ok then ns.Debug("index laid out:", tostring(err)) end
         end
     end
-    local changes = self.changes or 0
-    if (self.byName and self.byNameAt == changes .. ":" .. self.hiddenVersion)
+    if (self.byName and self.byNameAt == (self.changes or 0) and self.byNameHidden == self.hiddenVersion)
         or type(C_Timer) ~= "table" or type(C_Timer.After) ~= "function" or type(coroutine) ~= "table" then
         self:ByName()
         return Done()
@@ -820,11 +952,11 @@ function DB:RowsMoved(name)
     return moved and moved[name] or 0
 end
 
---- The item a source row belongs to, from the index ByName lays out.
-function DB:ItemOf(source)
-    if not source then return nil end
-    if not self.sourceItem or self.sourceItemAt ~= (self.changes or 0) then self:ByName() end
-    return self.sourceItem[source]
+--- The item of the row at `index` in ByName()[name].
+function DB:ItemAt(name, index)
+    self:ByName()
+    local items = self.byNameItems[name]
+    return items and items[index]
 end
 
 --------------------------------------------------------------------------------

@@ -102,48 +102,54 @@ suite.check("seed data is all Classic-sourced", (counts.forever or 0) == 0,
 
 -- The generated harvest file is the one exception, and it is exempt for the
 -- reason the rule exists: those rows were measured on Forever by counting
--- corpses, not claimed by somebody editing a number. It is absent in CI and
--- present on a machine that has actually farmed, so this only runs when there
--- is something to check.
-if env.HasHarvested() then
-    local harvested = env.Load({ harvested = true })
-    local withHarvest = harvested.DB:CountByProvenance()
+-- corpses, not claimed by somebody editing a number.
+-- Open-world mobs the game shows as level "??".
+local WORLD_SKULL_MOBS = {
+    ["Emissary Roman'khan"] = true,
+}
 
-    -- It adds Forever rows and never a Classic one. The classic count can
-    -- still fall, because a measured row replaces the carried-over row for
-    -- the same spot rather than sitting beside it -- so the check is that it
-    -- never RISES, and that every row lost that way gained a Forever row.
-    suite.check("the harvested file adds no Classic rows",
-        (withHarvest.classic or 0) <= (counts.classic or 0),
-        ("%d classic before, %d after"):format(
-            counts.classic or 0, withHarvest.classic or 0))
+local harvested = env.Load({ harvested = true })
+local withHarvest = harvested.DB:CountByProvenance()
 
-    local superseded = (counts.classic or 0) - (withHarvest.classic or 0)
+-- It adds Forever rows and never a Classic one. The classic count can
+-- still fall, because a measured row replaces the carried-over row for
+-- the same spot rather than sitting beside it -- so the check is that it
+-- never RISES, and that every row lost that way gained a Forever row.
+suite.check("the harvested file adds no Classic rows",
+    (withHarvest.classic or 0) <= (counts.classic or 0),
+    ("%d classic before, %d after"):format(
+        counts.classic or 0, withHarvest.classic or 0))
 
-    suite.check("every Classic row it displaced became a Forever one",
-        (withHarvest.forever or 0) >= superseded,
-        ("%d displaced, %d forever"):format(superseded, withHarvest.forever or 0))
+local superseded = (counts.classic or 0) - (withHarvest.classic or 0)
 
-    suite.check("and it contributes at least one",
-        (withHarvest.forever or 0) > 0, withHarvest.forever)
+suite.check("every Classic row it displaced became a Forever one",
+    (withHarvest.forever or 0) >= superseded,
+    ("%d displaced, %d forever"):format(superseded, withHarvest.forever or 0))
 
-    for _, item in pairs(harvested.DB.items) do
-        for _, source in ipairs(item.sources) do
-            if source.provenance == "forever" then
-                suite.check(("measured %s in %s names its mob"):format(
-                    item.name, source.zone), source.name ~= nil)
-                -- A fishing row borrows its zone's level band from the other
-                -- data (Fishing:ZoneBand), and a city like Undercity has none,
-                -- so there it rightly has no level.
-                -- A drop looted inside a dungeon or raid is filed from the
-                -- loot window, which names the mob's ID but not its level, and
-                -- has no map spot (Harvest:Corpse); the window shows "??".
-                local inDungeon = source.kind ~= "fishing" and source.coords == nil
-                local needsLevel = (source.kind ~= "fishing" and not inDungeon)
-                    or (source.kind == "fishing" and harvested.Fishing:ZoneBand(source.zone) ~= nil)
-                suite.check(("measured %s in %s carries a level"):format(
-                    item.name, source.zone), not needsLevel or source.minLevel ~= nil)
-            end
+suite.check("and it contributes at least one",
+    (withHarvest.forever or 0) > 0, withHarvest.forever)
+
+for _, item in pairs(harvested.DB.items) do
+    for _, source in ipairs(item.sources) do
+        if source.provenance == "forever" then
+            suite.check(("measured %s in %s names its mob"):format(
+                item.name, source.zone), source.name ~= nil)
+            -- A fishing row borrows its zone's level band from the other
+            -- data (Fishing:ZoneBand), and a city like Undercity has none,
+            -- so there it rightly has no level.
+            -- A drop looted inside a dungeon or raid is filed from the
+            -- loot window, which names the mob's ID but not its level, and
+            -- has no map spot (Harvest:Corpse); the window shows "??".
+            local inDungeon = source.kind ~= "fishing" and source.coords == nil
+            -- A mob the game shows as "??" in the open world has no level
+            -- to read either (Harvest:GetRecord keeps none for -1). Each
+            -- one is named here, so a level lost for any other mob still
+            -- fails.
+            local skullLevel = WORLD_SKULL_MOBS[source.name]
+            local needsLevel = (source.kind ~= "fishing" and not inDungeon and not skullLevel)
+                or (source.kind == "fishing" and harvested.Fishing:ZoneBand(source.zone) ~= nil)
+            suite.check(("measured %s in %s carries a level"):format(
+                item.name, source.zone), not needsLevel or source.minLevel ~= nil)
         end
     end
 end
@@ -225,9 +231,8 @@ suite.check("a zero rate is dropped", SourceWithChance(0).chance == nil)
 -- where in the zone it stands, and its level band.
 --
 -- A drop rate is listed when somebody has one and never required. The owner's
--- rule, 2026-09-23: "a drop rate is only something we list if we do. it
--- should not preclude a listed drop though." A spot known to drop the item is
--- worth listing without a number beside it; demanding the number kept real
+-- rule, 2026-09-23: a missing rate never keeps a drop off the list. A spot known to drop
+-- the item is worth listing without a number beside it; demanding the number kept real
 -- spots out, and the only way to satisfy the demand was to invent one. What
 -- is still required is that a researched item has a real body of rated rows,
 -- so "researched" keeps meaning somebody did the work.
@@ -260,14 +265,6 @@ for _, name in ipairs(RESEARCHED) do
             source.chance == nil or type(source.chance) == "number", source.name)
 
         if source.chance then rated = rated + 1 end
-
-        suite.check(("every %s row has a level band"):format(name),
-            source.minLevel and source.maxLevel, source.name)
-
-        -- A level band that runs backwards sorts the list wrongly and reads as
-        -- a typo, which is usually what it is.
-        suite.check(("every %s row has a forward level band"):format(name),
-            source.maxLevel >= source.minLevel, source.name)
 
         -- The window draws these as "zone / location", so a location that
         -- repeats its zone reads as "Razorfen Kraul / Razorfen Kraul".

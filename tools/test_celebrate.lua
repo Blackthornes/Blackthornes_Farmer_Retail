@@ -93,7 +93,6 @@ suite.check("a refused sound falls back to the level-up chime",
     played[#played].sound == 888, played[#played].sound)
 suite.check("nothing has dropped says so",
     table.concat(env.chat, "\n"):find("Nothing has dropped yet.", 1, true) ~= nil)
-refuse[12891] = nil
 
 -- A sound kit the client does not have answers nil rather than false, and
 -- that must fall back the same way (the fallback was never reached before).
@@ -105,10 +104,6 @@ end
 for _ = 1, 20 do Loot("Timber Wolf", {}) end
 suite.check("a sound the client lacks falls back to the level-up chime",
     played[#played].sound == 888, played[#played].sound)
-_G.PlaySound = function(sound, channel)
-    played[#played + 1] = { sound = sound, channel = channel }
-    return not refuse[sound]
-end
 
 -- A sound that errors costs the sound, not the kill.
 _G.PlaySound = function() error("no sound here") end
@@ -166,8 +161,7 @@ _G.PlaySoundFile = nil
 
 --------------------------------------------------------------------------------
 -- Fishing: the same fanfare when a spot's catch rates unlock at 20 casts
--- (2026-09-25: "i didn't see/hear a fanfare or emote when i hit 20
--- fishing casts in one location").
+-- in one place (2026-09-25: it played no fanfare and no emote there).
 --------------------------------------------------------------------------------
 
 local Fishing = ns.Fishing

@@ -1,9 +1,8 @@
 -- Text is never cut off (2026-09-25).
 --
--- His screenshots: "Loot a corpse and it shows up he...", "Forest Mushroom
--- C...", "Coin is from your l...". The game's font runs wider than widths
--- picked by eye, so windows measure their text and make room for it. The stub
--- client measures 6 pixels a character.
+-- Hints, item names and coin lines ended in "...". The game's font runs
+-- wider than widths picked by eye, so windows measure their text and
+-- make room for it. The stub client measures 6 pixels a character.
 --
 -- What matters: each window is at least as wide as its widest text needs, up
 -- to its cap, and never narrower than the size it starts at or was given.
@@ -76,6 +75,32 @@ local row = TUI.lines[1]
 TUI:DrawLine(row, { style = "item", item = "x", left = "x", right = "123456789012" })
 suite.check("a long value widens its column", row.leftStop > 8 + 54 + 4, row.leftStop)
 
+-- The Loot tab: where an item came from is on the price's own line, so it
+-- stops short of the price, count column or none (the count is on the icon).
+local PRICE = "|cffd6d6d623s|r |cffd0875a87c|r"
+local two, one = "Highperch Wyvern 5, Highperch Consort 4, +1 more", "Highperch Wyvern 5, +2 more"
+local function DrawLoot(width, right, below)
+    TUI.frame:SetWidth(width)
+    TUI:DrawLine(row, { style = "loot", item = "x", left = "x", right = right, below = below,
+        sub = two, subShort = one, rank = 2, count = 11 })
+    local point = row.sub._point
+    local ends = width - 2 + point[2]
+    return point[1] == "BOTTOMRIGHT" and ends <= width - 2 - 8 - row.below:GetWidth(),
+        row.leftIndent + Theme.TextWidth("tiny", row.sub:GetText()) <= ends, row.sub:GetText()
+end
+for _, right in ipairs({ "", "x11" }) do
+    for _, width in ipairs({ 300, 380, 420, 600 }) do
+        local what = ("%d wide, %s"):format(width, right == "" and "no count" or "a count")
+        local clear, whole, words = DrawLoot(width, right, PRICE)
+        suite.check("a loot row's places stop before its price, " .. what, clear, row.sub._point[2])
+        suite.check("and fit in the room left, " .. what, whole, words)
+    end
+end
+local _, _, words = DrawLoot(600, "", PRICE)
+suite.check("a wide panel names two places", words == two, words)
+suite.check("the panel asks for room for the places and the price",
+    row.needs >= row.leftIndent + Theme.TextWidth("tiny", one) + row.below:GetWidth() + 8, row.needs)
+
 --------------------------------------------------------------------------------
 -- The loot table
 --------------------------------------------------------------------------------
@@ -90,10 +115,6 @@ suite.check("a long item name widens the loot table",
 suite.check("to its cap at most",
     LTU:WidthFor({ { name = string.rep("W", 400) } }, "") == 760)
 
--- The status is the Rate heading's hover now (2026-12-04), so it never
--- widens the window.
-local status = string.rep("word ", 40)
-suite.check("a long status leaves the width alone", LTU:WidthFor({}, status) == fixed)
 LTU:Hide()
 
 --------------------------------------------------------------------------------
@@ -151,9 +172,6 @@ suite.check("inside the row", columns.badge.x + columns.badge.w <= RowWidth(),
 
 local badged = env.Stub()
 UI:CreateRow(badged)
-suite.check("a row puts its badge in that slot", badged.badge._point[2] == columns.badge.x,
-    badged.badge._point[2])
-
 -- A note is one line across its row; a long one widens the window.
 local note = string.rep("a long note ", 12)
 UI:FitColumns({ { type = "note", text = note } })

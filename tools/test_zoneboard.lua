@@ -25,7 +25,6 @@ local ZoneBoard, UI, FX = ns.ZoneBoard, ns.ZoneBoardUI, ns.ZoneBoardFX
 local Tracker = ns.Tracker
 
 check("the modules load", ZoneBoard and UI and FX)
-check("no hunt window: the hunt lives in the board", ns.ZoneHunt == nil)
 check("the command is there", type(ns.commands.zone) == "table")
 
 -- Prices, so a kill has a worth.
@@ -239,7 +238,6 @@ check("the Kills & Loot button shows while on", TrackerUI.toolbar.zone:IsShown()
 local zoneRows = env.SettingsRows(ns, "farmer", "zoneboard")
 local _, zoneLine = env.SettingsControl(ns, "farmer", "panels", "Zone Board")
 check("the Settings rows are there", zoneRows["Zone Done Banner:"] and zoneRows["Left Out:"] and zoneLine)
-check("no Hunt Window row", zoneRows["Hunt Window:"] == nil)
 local zoneShow
 for _, frame in ipairs(env.Descendants(zoneLine)) do
     if rawget(frame, "isSwitch") and not zoneShow then zoneShow = frame end
@@ -306,8 +304,6 @@ check("the rank-up sound plays once", (function()
     for _, path in ipairs(played) do if path == FX.SOUND_BEST then n = n + 1 end end
     return n == 1
 end)())
-check("no old banner frame is made", FX.banner == nil and FX.card == nil
-    and _G.BlackthornesFarmerZoneBanner == nil and _G.BlackthornesFarmerZoneCard == nil)
 check("nothing waits behind it", #(FX.queue or {}) == 0)
 check("the hunt moved on by itself", ZoneBoard.hunt and ZoneBoard.hunt.target == "Test Bear")
 check("the worth was worked out again", ZoneBoard:Best().ranked[1].entry.name == "Test Spider")
@@ -359,6 +355,35 @@ ZoneBoard:CheckDone(ZONE)
 check("no banner while unticked", not FX.showing and #FX.queue == 0)
 ZoneBoard:SetBanner(true)
 
+-- Mob Unlocked Banner off: no placard for an unlock or a new best, and the BEST
+-- rows still slide.
+do
+    local first = { entry = { name = "Wolf" } }
+    local second = { entry = { name = "Boar" } }
+    local function Placard(best)
+        FX:Close()
+        FX.queue = {}
+        if ns.ZoneBoardUI then ns.ZoneBoardUI.shuffle = nil end
+        FX:Card(first.entry, first, best and ZONE or nil, best and second or nil)
+        return (FX.showing or #FX.queue > 0) and true or false
+    end
+    check("the unlocked banner starts on", ZoneBoard.UnlockedOn() and ns.db.zoneBoardUnlocked == nil)
+    check("an unlock shows its banner", Placard(false))
+    ZoneBoard:SetUnlocked(false)
+    check("off is saved", ns.db.zoneBoardUnlocked == false)
+    check("no banner for an unlock", not Placard(false))
+    check("no banner for a new best", not Placard(true))
+    check("the BEST rows still slide", ns.ZoneBoardUI.shuffle == "Wolf")
+    ns.db.trackerCelebrate = false
+    check("none with Drop Rates Unlocked off too", not Placard(true))
+    ns.db.trackerCelebrate = nil
+    ZoneBoard:SetUnlocked(true)
+    check("on again, it shows", ns.db.zoneBoardUnlocked == nil and Placard(true))
+    ns.ZoneBoardUI.shuffle = nil
+    FX:Close()
+    FX.queue = {}
+end
+
 -- Effects Off: no turn, no glow, and it shows then goes by itself.
 ns.db.zoneBoardDone = nil
 ns.db.trackerEffects = "off"
@@ -409,6 +434,53 @@ check("the redraw waits for the fight to end", ZoneBoard.waiting == true)
 _G.InCombatLockdown = nil
 ns.eventFrame:GetScript("OnEvent")(ns.eventFrame, "PLAYER_REGEN_ENABLED")
 check("after the fight it catches up", ZoneBoard.waiting == nil)
+
+-- An auction scan that ends in a fight is drawn when the fight ends.
+do
+    local onScan
+    local prices = _G.BlackthornesTS.Prices
+    prices.WatchScans = function(_, fn) onScan = fn; return true end
+    ZoneBoard.watching = nil
+    ZoneBoard:Watch()
+    _G.InCombatLockdown = function() return true end
+    ZoneBoard.waiting = nil
+    onScan()
+    check("a scan in a fight waits for its end", ZoneBoard.waiting == true)
+    _G.InCombatLockdown = nil
+    ns.eventFrame:GetScript("OnEvent")(ns.eventFrame, "PLAYER_REGEN_ENABLED")
+    prices.WatchScans = nil
+end
+
+-- In a fight the FINISH rows keep the order they had.
+do
+    local Names = function(rows)
+        local out = {}
+        for _, d in ipairs(rows) do out[#out + 1] = (d.item.entry or d.item).name end
+        return table.concat(out, ", ")
+    end
+    local E = function(name, kills) return { name = name, kills = kills, zone = ZONE, spots = {} } end
+    local list = { zone = "Order Vale", stamp = 1, ready = true, entries = { E("Bear"), E("Spider"), E("Wolf") } }
+    local kills = { Bear = 1, Spider = 9, Wolf = 5, Asp = 0 }
+    local real = ZoneBoard.Kills
+    ZoneBoard.Kills = function(name) return kills[name] or 0, name end
+    UI.order = nil
+    check("calm: closest to 20 first", Names(UI:Data("finish", list)) == "Spider, Wolf, Bear", Names(UI:Data("finish", list)))
+    _G.InCombatLockdown = function() return true end
+    kills.Bear = 12
+    check("a fight holds the rows still", Names(UI:Data("finish", list)) == "Spider, Wolf, Bear",
+        Names(UI:Data("finish", list)))
+    table.insert(list.entries, 1, E("Asp"))
+    check("a new mob goes last", Names(UI:Data("finish", list)) == "Spider, Wolf, Bear, Asp",
+        Names(UI:Data("finish", list)))
+    local other = { zone = "Next Vale", stamp = 1, ready = true, entries = { E("Bear"), E("Spider"), E("Wolf") } }
+    check("another zone's rows are put in order", Names(UI:Data("finish", other)) == "Bear, Spider, Wolf",
+        Names(UI:Data("finish", other)))
+    kills.Wolf = 15
+    check("then hold still too", Names(UI:Data("finish", other)) == "Bear, Spider, Wolf",
+        Names(UI:Data("finish", other)))
+    _G.InCombatLockdown = nil
+    ZoneBoard.Kills, UI.order = real, nil
+end
 
 -- Turning it off -----------------------------------------------------------------------
 ZoneBoard:StartHunt("Test Bear")

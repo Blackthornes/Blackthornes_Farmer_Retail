@@ -59,7 +59,7 @@ suite.check("no Lockboxes", ns.Lockboxes == nil and ns.LockboxView == nil)
 local leftOutRows = { "Lead Me There:", "Use Teleports:", "Walk Around Danger:", "Trail on Minimap:",
     "Lead Me to My Body:", "Rare Seen:", "Rare Pins:", "Treasure Pins:", "Fishing Buttons:",
     "One Key Fishing:", "Fishing Panel:", "Grind to 60 Tab:", "Move On Alert:", "Grind to 60",
-    "Arrow:" }
+    "Arrow:", "Rares on the Map:", "Treasures on the Map:", "Fishing Panel" }
 local pages = {}
 for _, key in ipairs({ "visual", "panels", "arrows", "tooltips", "sounds", "sharing", "whatsnew", "about" }) do
     pages[#pages + 1] = { "all", key }
@@ -155,5 +155,28 @@ suite.check("its Leveling Mode tick is hidden",
 GatherRoute.Running = realRunning
 GatherRoute.page = nil
 ns.db.grindRouteLeveling = nil
+
+-- Ninth catch-up: Forever's cleanup took out guards it never needs. Each
+-- of these reached a file Retail leaves out (docs/retail-differences.md
+-- section 2).
+local wrote, whyWrote = pcall(ns.SettingsUI.WriteShared, "arrowRoute", true)
+suite.check("a Guide Me choice from a sister changes nothing", wrote, whyWrote)
+local putAway, whyAway = pcall(ns.ArrowUI.PutAside, ns.ArrowUI)
+suite.check("the arrow puts itself away without Polestar", putAway, whyAway)
+_G.C_Map.GetMapInfo = function(mapID)
+    if mapID == 37 then return { mapType = 3, parentMapID = 13 } end
+    if mapID == 13 then return { mapType = 2, parentMapID = 947 } end
+end
+local found, continent = pcall(ns.Arrow.ContinentOf, 37)
+suite.check("the arrow finds a zone's continent without Guide Me", found and continent == 13, continent)
+local placed, why = pcall(ns.Arrow.WorldPos, 37, 0.5, 0.5)
+suite.check("and asks for world spots without it", placed, why)
+local grind, whyGrind = pcall(function()
+    for _, layout in ipairs({ "rares", "lockbox", "levelup" }) do
+        ns.GrindingUI:ShowOver(nil, "x", true, nil, layout)
+    end
+    ns.GrindingUI:ShowLevelUp(false)
+end)
+suite.check("the Grind tab passes over views Retail leaves out", grind, whyGrind)
 
 suite.done()

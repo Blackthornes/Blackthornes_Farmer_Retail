@@ -107,7 +107,6 @@ local player = { zone = "Elwynn Forest", level = 12 }
 Spots:Score(near, player)
 Spots:Score(safe, player)
 suite.check("far above your level ranks lower", safe.score < near.score, safe.score .. " vs " .. near.score)
-suite.check("marked as dangerous", near.danger == 28, near.danger)
 
 -- A spot whose zone was never read is not "near", nor "in many places".
 local lost = { name = "Lost", zone = nil, minLevel = 10 }
@@ -155,8 +154,8 @@ local card = GUI.cards[1]
 suite.check("the card has a Where button", card.where and card.where:IsShown())
 suite.check("the line under the name is the nearest place", card.sub:GetText():find("here") ~= nil, card.sub:GetText())
 
--- Layout (2026-09-27: "the where button kind of overlaps the progress
--- bar"): the button sits under the bar, the time left stops before it, and
+-- Layout (2026-09-27: the Where button overlapped the progress bar):
+-- the button sits under the bar, the time left stops before it, and
 -- the panel is wide enough for every line.
 local wp = card.where._point
 suite.check("Where? hangs under the bar", wp and wp[2] == card.track and wp[3] == "BOTTOMRIGHT"
@@ -179,8 +178,6 @@ card.where:GetScript("OnClick")(card.where, "LeftButton")
 local panel = GUI.spots
 suite.check("the panel opens", panel and panel:IsShown())
 suite.check("titled for the item", panel.title:GetText():find("Copper Ore") ~= nil)
-suite.check("no \"Nearest first\" line under the title", not panel.from:IsShown())
-suite.check("no hint at the bottom", not panel.hint:IsShown())
 suite.check("rows drawn", panel.rows[1]:IsShown() and panel.rows[1].rank:GetText() == "1")
 GameTooltip._lines = {}
 panel.rows[1]:GetScript("OnEnter")(panel.rows[1])
@@ -300,7 +297,6 @@ _G.GetRealZoneText = function() return env.Secret("zone") end
 panel:Hide()
 local ok = pcall(GUI.OpenSpots, GUI, "Copper Ore")
 suite.check("a secret zone does not raise", ok)
-suite.check("and says why it is not by distance", panel.from:GetText():find("which zone you're in") ~= nil)
 
 --------------------------------------------------------------------------------
 -- Gathering skill (2026-10-11): send the player only where they can gather

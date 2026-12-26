@@ -257,14 +257,14 @@ check("busiest first until another order is picked", Grinding.Sort() == "busiest
 -- Before the menu there was only Nearest first; a save that has it on
 -- keeps it, and the old key is never renamed or cleared.
 ns.db.grindNearFirst = true
-check("an old Nearest first is still read", Grinding.Sort() == "nearest" and Grinding.NearFirst())
+check("an old Nearest first is still read", Grinding.Sort() == "nearest")
 ns.db.grindNearFirst = nil
 
-Grinding:SetNearFirst(true)
+Grinding:SetSort("nearest")
 camps = Grinding:Camps(ALL)
 check("nearest first: your own zone leads", camps[1].hops == 0, camps[1].zone)
 check("saved under its own key", ns.db.grindSort == "nearest")
-Grinding:SetNearFirst(false)
+Grinding:SetSort("busiest")
 check("and back to busiest", Grinding.Sort() == "busiest")
 
 Grinding:SetSort("nonsense")
@@ -320,7 +320,7 @@ check("the window has a Grind tab", UI.tabs.grind ~= nil)
 Grinding:SetRange(22, 26)
 UI:ShowTab("grind")
 check("its view shows", UI.grindView:IsShown() and not UI.searchView:IsShown()
-    and not UI.rankingsView:IsShown())
+    and not (UI.rankingsView and UI.rankingsView:IsShown()))
 
 local rows = GrindingUI.list.data
 local campRow, mobRow
@@ -386,8 +386,6 @@ check("a camp off the maps is one place, never a made-up point", #targets == 1
 
 ns.db.goals = { list = { { item = "Copper Ore", target = 10, have = 0 } }, today = {} }
 check("following a goal again lets the camp go", ns.Arrow:Follow("Copper Ore") and ns.Arrow.grind == nil)
-ns.Arrow:Grind(campRow.camp)
-check("the dial's click goes back to goals", ns.Arrow:NextGoal() and ns.Arrow.grind == nil)
 
 --------------------------------------------------------------------------------
 -- The world map
@@ -511,7 +509,7 @@ do
         local spans = {}
         for _, chip in ipairs(chips) do
             local point = chip._point
-            if type(point) == "table" and point[2] == GrindingUI.filters then
+            if chip:IsShown() and type(point) == "table" and point[2] == GrindingUI.filters then
                 local x, y = point[4], point[5]
                 local w = chip:GetWidth()
                 if x + w > room + 0.5 then return "past the edge: " .. chip.label:GetText() end

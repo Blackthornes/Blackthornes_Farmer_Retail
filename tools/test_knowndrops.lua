@@ -29,15 +29,13 @@ local byID, rows, rated, measured, noLevels = DB:ByID(), 0, 0, 0, 0
 for _, id in ipairs(ids) do
     local item = byID[id]
     suite.check("item " .. id .. " is in the database", item ~= nil)
-    if item then
-        for _, source in ipairs(item.sources) do
-            if source.searchOnly then
-                rows = rows + 1
-                if source.chance then rated = rated + 1 end
-                if source.provenance ~= "classic" then measured = measured + 1 end
-                if not (source.minLevel and source.maxLevel and source.maxLevel >= source.minLevel) then
-                    noLevels = noLevels + 1
-                end
+    for _, source in ipairs(item.sources) do
+        if source.searchOnly then
+            rows = rows + 1
+            if source.chance then rated = rated + 1 end
+            if source.provenance ~= "classic" then measured = measured + 1 end
+            if not (source.minLevel and source.maxLevel and source.maxLevel >= source.minLevel) then
+                noLevels = noLevels + 1
             end
         end
     end
@@ -54,6 +52,7 @@ for _, path in ipairs({ "Data/Data_ClassicDrops.lua", "Data/Data_Harvested.lua" 
     local text = handle:read("*a")
     handle:close()
     for id in text:gmatch("id = (%d+)") do seen[tonumber(id)] = true end
+    for id in text:gmatch('HarvestItem%("[^\n]-", (%d+),') do seen[tonumber(id)] = true end
 end
 local twice = 0
 for _, id in ipairs(ids) do

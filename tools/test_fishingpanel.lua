@@ -60,7 +60,6 @@ suite.check("a second one is not cheered", #cheers == 1)
 
 -- 3. Counts.
 local s = Panel:Session()
-suite.check("the session keeps no cast count", s.casts == nil)
 suite.check("catches counted", s.caught == 2 and s.fish[OTHER] == 2)
 Fishing:Record("Elwynn Forest", "Goldshire", nil, { FISH }, { [FISH] = 3 }, 20)
 suite.check("a stack counts each fish", s.caught == 5 and s.fish[FISH] == 3, s.caught)
@@ -187,6 +186,18 @@ do
     suite.check("a pause adds no time at the spot", pausedSeconds == seconds, pausedSeconds .. " vs " .. seconds)
     suite.check("a pause leaves the best hour be", pausedBest == best, tostring(pausedBest) .. " vs " .. tostring(best))
     Panel:StartOver()
+end
+
+-- Junk is told from fish on a client that keeps the call in C_Item alone.
+do
+    local plain, api = rawget(_G, "GetItemInfoInstant"), rawget(_G, "C_Item")
+    _G.GetItemInfoInstant = nil
+    _G.C_Item = { GetItemInfoInstant = function(id)
+        return id, "", "", "", 1, id == 99501 and 15 or 0
+    end }
+    suite.check("junk is not a fish", Panel.IsFish(99501) == false)
+    suite.check("a fish is", Panel.IsFish(99502) == true)
+    _G.GetItemInfoInstant, _G.C_Item = plain, api
 end
 
 suite.done()

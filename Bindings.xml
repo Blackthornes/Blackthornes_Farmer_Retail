@@ -1,12 +1,16 @@
 <!-- The game loads this file by itself; it is not listed in the TOC.
-     The Farm HUD's key (UI/FarmHUD.lua) shows or hides it. Retail leaves
-     out Forever's One Key Fishing key (UI/OneKeyFishing.lua is not loaded
-     here), so its line is gone. -->
+     The Farm HUD's key (UI/FarmHUD.lua) shows or hides it. The Kills &
+     Loot key (UI/Tracker.lua) opens or closes the panel, in a fight too.
+     Retail leaves out Forever's One Key Fishing key (UI/OneKeyFishing.lua
+     is not loaded here), so its line is gone. -->
 <Bindings>
     <Binding name="BLACKTHORNESFARMER_TOGGLE" category="BINDING_CATEGORY_BLACKTHORNESFARMER">
         if BlackthornesFarmer and BlackthornesFarmer.UI then BlackthornesFarmer.UI:Toggle() end
     </Binding>
     <Binding name="BLACKTHORNESFARMER_HUD" category="BINDING_CATEGORY_BLACKTHORNESFARMER">
         if BlackthornesFarmer and BlackthornesFarmer.FarmHUD then BlackthornesFarmer.FarmHUD:Toggle() end
+    </Binding>
+    <Binding name="BLACKTHORNESFARMER_KILLSLOOT" category="BINDING_CATEGORY_BLACKTHORNESFARMER">
+        if BlackthornesFarmer and BlackthornesFarmer.TrackerUI then BlackthornesFarmer.TrackerUI:TogglePanel() end
     </Binding>
 </Bindings>

@@ -1,6 +1,6 @@
 -- Blackthornes Farmer -- UI/TrackerFX.lua
--- What the kills panel does when something lands (2026-09-26: "I'd
--- like it to give dopamine hits as you're killing stuff").
+-- What the kills panel does when something lands (2026-09-26),
+-- so each kill feels good.
 --
 -- Before this the panel simply redrew, so nothing told your eye what had
 -- changed. Now, on each redraw, whatever went up since the last one moves:
@@ -48,10 +48,8 @@ local Theme = ns.Theme
 local Util = ns.Util
 
 local LEVELS = { "off", "subtle", "full" }
-TrackerFX.LEVELS = LEVELS
 
 local LEVEL_NAMES = { off = L["Off"], subtle = L["Subtle"], full = L["Full"] }
-TrackerFX.LEVEL_NAMES = LEVEL_NAMES
 
 -- How long each effect runs, in seconds, and how strong it starts.
 local GLOW_TIME = 1.2
@@ -102,7 +100,6 @@ local BURN_FADE = 1.5
 local BURN_SPREAD = 26
 local BURN_INNER = 10
 local EMBERS = 16
-TrackerFX.BURN_TIME = BURN_TIME
 
 -- The 1000th kill takes the screen for TAKEOVER seconds: a flash, the
 -- screen dimmed to DIM, gold rays turning behind the title, motes rising.
@@ -111,7 +108,6 @@ local DIM = 0.6
 local RAYS = 12
 local MOTES = 36
 local GLOW_ART = ([[Interface\AddOns\%s\Media\Frame\Glow]]):format(ADDON or "Blackthornes_Farmer")
-TrackerFX.TAKEOVER = TAKEOVER
 
 -- Kill milestones between the 100th and the 1000th (2026-10-15): hearts
 -- floating up the panel at 200, the Slayer sweep across the screen at 500
@@ -128,8 +124,6 @@ local SLAYER_TIME = 4.2
 local SLAYER_DIM = 0.3
 local EDGE_TIME = 1.2
 local EDGE_SIZE = 180
-TrackerFX.SLAYER_TIME = SLAYER_TIME
-TrackerFX.EDGE_TIME = EDGE_TIME
 
 -- What the banner says when its whole title will not fit a narrow panel.
 local SHORT_TITLE = L["RATES UNLOCKED"]
@@ -142,8 +136,13 @@ local FLARE_TIME = 1.4
 -- A streak floats a cheer at every this many kills.
 local STREAK_CHEER = 5
 
--- The soft glow art on a texture of `parent`; defined below, with the takeover.
-local Glow
+-- The soft glow art on a texture of `parent`.
+local function Glow(parent, layer)
+    local texture = parent:CreateTexture(nil, layer or "ARTWORK")
+    texture:SetTexture(GLOW_ART)
+    pcall(texture.SetBlendMode, texture, "ADD")
+    return texture
+end
 
 -- What a float says ahead of a drop's name, by quality.
 local CHEERS = { [2] = L["Nice!"], [3] = L["Rare!"], [4] = L["Epic!"], [5] = L["Legendary!"] }
@@ -176,7 +175,6 @@ local outlines = setmetatable({}, { __mode = "k" })
 TrackerFX.effects = {}
 TrackerFX.clock = 0
 TrackerFX.chips = {}
-TrackerFX.rareAt = nil
 TrackerFX.saidAt = {}
 
 --------------------------------------------------------------------------------
@@ -277,9 +275,11 @@ function TrackerFX:Step(elapsed)
     elapsed = tonumber(elapsed) or 0
     self.clock = self.clock + elapsed
 
-    local live = {}
+    -- Two lists take turns, so a frame of an effect makes no table.
+    local list, live = self.effects, self.spare or {}
+    self.spare = nil
 
-    for _, effect in ipairs(self.effects) do
+    for _, effect in ipairs(list) do
         effect.age = effect.age + elapsed
 
         if Moved(effect) then
@@ -300,6 +300,8 @@ function TrackerFX:Step(elapsed)
     end
 
     self.effects = live
+    for index = #list, 1, -1 do list[index] = nil end
+    self.spare = list
     if #live == 0 and self.driver then self.driver:Hide() end
 end
 
@@ -341,13 +343,17 @@ end
 
 --- Every item gathered this session, by source: kills, fishing, gathering.
 -- Skinning while it is hidden, and items on the hide list, are left out
--- (Tracker.Counts), as the panel leaves them out.
-local function SessionItems()
-    local items = {}
+-- (Tracker.Counts), as the panel leaves them out. An item whose count
+-- stands keeps its entry from `before`, the last answer; `into` is an empty
+-- table to fill.
+local function SessionItems(before, into)
+    local items = into or {}
     local function Take(prefix, counts)
         for name, count in pairs(counts or {}) do
             if ns.Tracker.Counts(name) then
-                items[prefix .. name] = { name = name, count = count }
+                local key = prefix .. name
+                local was = before and before[key]
+                items[key] = was and was.count == count and was or { name = name, count = count }
             end
         end
     end
@@ -384,6 +390,22 @@ function TrackerFX:Shown()
     self.hiddenLoot = nil
 end
 
+--- Is the "+38s" still due though the title lost it? A card folded or a tab
+--- picked draws without it; the redraw a second after a kill brings it back.
+function TrackerFX:ChipDue(titleLine)
+    local chip = self.chips.total
+    return chip ~= nil and self.clock < chip.until_ and titleLine ~= nil and not titleLine.badge
+end
+
+--- An empty table to fill, `old` emptied when there is one: what a redraw
+--- notes is as long as the last one's, and grown anew it was a third of the
+--- effects' garbage.
+local function Emptied(old)
+    if not old then return {} end
+    for key in pairs(old) do old[key] = nil end
+    return old
+end
+
 --- Before the panel draws `shown` (the lines that fit, out of `all`): work
 --- out what went up since the last redraw, and give the value line its
 --- "+38s". Returns what Play needs, or nil when there is nothing to play.
@@ -391,29 +413,35 @@ end
 -- The first redraw after login, or after the panel was hidden, only takes
 -- note: that is where the counts start, not something that just happened.
 function TrackerFX:Prepare(all, shown)
-    local seen = {}
+    -- What each key counted (`count`, `bar`, `progress`, `milestone`): the
+    -- line, icon or folded entry itself, since a redraw makes new ones and
+    -- never changes the old. A copy of each was a hundred tables and more a
+    -- kill.
+    -- The last two redraws' tables take turns.
+    local seen = Emptied(self.seenSpare)
+    self.seenSpare = nil
     for _, line in ipairs(all) do
         if line.key and line.count then
-            seen[line.key] = { count = line.count, bar = line.bar,
-                progress = line.progress, milestone = line.milestone }
+            seen[line.key] = line
         end
         -- A card's loot icons are counted one by one.
         for _, icon in ipairs(line.icons or {}) do
-            if icon.key and icon.count then seen[icon.key] = { count = icon.count } end
+            if icon.key and icon.count then seen[icon.key] = icon end
         end
         -- A folded card counts its bar and icons too, though they are not
         -- drawn: the kill that opens it must find where they were.
         for _, hidden in ipairs(line.hidden or {}) do
-            seen[hidden.key] = { count = hidden.count, progress = hidden.progress,
-                milestone = hidden.milestone }
+            seen[hidden.key] = hidden
         end
     end
 
-    local items = SessionItems()
     local previous, previousItems = self.seen, self.loot
+    local items = SessionItems(previousItems, Emptied(self.lootSpare))
+    self.lootSpare = previousItems
     self.seen, self.loot = seen, items
 
     if not previous then return nil end
+    self.seenSpare = previous
 
     local plan = { lines = {}, items = {}, icons = {}, shown = shown }
 
@@ -986,16 +1014,24 @@ local SPARKS = {
     { 0.8, 0.12 }, { 0.95, 0.75 }, { 0.5, 0.05 }, { 0.2, 0.5 },
 }
 
+-- Over the top of the column, under the tabs, the session timer and the run
+-- graph as they are now.
+local function PlaceBanner(banner)
+    local panel, top = ns.TrackerUI.frame, ns.TrackerUI:Top() + 4
+    banner:ClearAllPoints()
+    banner:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -top)
+    banner:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -top)
+end
+
 function TrackerFX:Banner()
-    if self.banner then return self.banner end
+    if self.banner then
+        PlaceBanner(self.banner)
+        return self.banner
+    end
 
     local panel = ns.TrackerUI.frame
-    -- Over the top of the column, under the tabs.
-    local header = ns.TrackerUI.TOP or ns.TrackerUI.HEADER
-
     local banner = CreateFrame("Frame", nil, panel)
-    banner:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -(header + 4))
-    banner:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -(header + 4))
+    PlaceBanner(banner)
     banner:SetHeight(BANNER_HEIGHT)
     banner:SetFrameLevel(panel:GetFrameLevel() + 12)
 
@@ -1115,8 +1151,9 @@ function TrackerFX:Unlocked(info)
 
     -- Subtle keeps the long gold pulse on the band and the flare round the
     -- panel, as it keeps the goals panel's flares and every window's; the
-    -- banner, sparkles and shine are Full's.
-    if level ~= "full" then
+    -- banner, sparkles and shine are Full's. The Slim Bar folded to its one
+    -- line has no room for them, so it gets Subtle's.
+    if level ~= "full" or (ns.SlimBar and ns.SlimBar:Folded()) then
         self:Flare()
         self:PulseUnlocked(info)
         return
@@ -1440,9 +1477,7 @@ local RIM_PIECES = {
 local function Rim(frame, spread, r, g, b)
     local pieces = {}
     for index, piece in ipairs(RIM_PIECES) do
-        local texture = frame:CreateTexture(nil, "ARTWORK")
-        texture:SetTexture(GLOW_ART)
-        pcall(texture.SetBlendMode, texture, "ADD")
+        local texture = Glow(frame)
         pcall(texture.SetTexCoord, texture, piece[3], piece[4], piece[5], piece[6])
         pcall(texture.SetVertexColor, texture, r, g, b)
         texture:SetPoint(piece[1], frame, piece[2], 0, 0)
@@ -1480,9 +1515,7 @@ function TrackerFX:Burn()
         burn.inner = Rim(burn, BURN_INNER, 1, 0.72, 0.28)
         burn.embers = {}
         for index = 1, EMBERS do
-            local ember = burn:CreateTexture(nil, "OVERLAY")
-            ember:SetTexture(GLOW_ART)
-            pcall(ember.SetBlendMode, ember, "ADD")
+            local ember = Glow(burn, "OVERLAY")
             pcall(ember.SetVertexColor, ember, 1, 0.45 + 0.3 * (index % 3) / 2, 0.12)
             burn.embers[index] = ember
         end
@@ -1535,23 +1568,7 @@ end
 --- needs, English only. Another language's client keeps the name.
 function TrackerFX.Plural(name)
     if type(name) ~= "string" or name == "" then return "" end
-    if not (Util.EnglishClient and Util.EnglishClient()) then return name end
-    if name:find("[^aeiou]y$") then return name:sub(1, -2) .. "ies" end
-    -- A shaman, a human and a talisman are not men: they take a plain "s".
-    local low = name:lower()
-    if low:find("shaman$") or low:find("human$") or low:find("talisman$") then return name .. "s" end
-    if name:find("man$") then return name:sub(1, -4) .. "men" end
-    if name:find("fe$") then return name:sub(1, -3) .. "ves" end
-    if name:find("[^f]f$") then return name:sub(1, -2) .. "ves" end
-    if name:find("[sxz]$") or name:find("[cs]h$") then return name .. "es" end
-    return name .. "s"
-end
-
-Glow = function(parent, layer)
-    local texture = parent:CreateTexture(nil, layer or "ARTWORK")
-    texture:SetTexture(GLOW_ART)
-    pcall(texture.SetBlendMode, texture, "ADD")
-    return texture
+    return ns.CampWorth and ns.CampWorth.Plural(name) or name
 end
 
 --- The screen the 1000th kill takes over: its own frame over everything,
@@ -1797,16 +1814,15 @@ ns.RegisterCommand("effects", L["how much the panels and windows move: full, sub
     ns.Print(lines[argument])
 end)
 
-ns.RegisterCommand("voice", L["spoken lines for a blue drop or a goal reached (on/off)"], function(rest)
+-- What "on", "off" or a bare command makes of a switch now `on`.
+local function OnOff(rest, on)
     local argument = Util.Trim(rest):lower()
+    if argument == "on" then return true end
+    return argument ~= "off" and not on
+end
 
-    if argument == "on" then
-        ns.db.trackerVoice = true
-    elseif argument == "off" then
-        ns.db.trackerVoice = false
-    else
-        ns.db.trackerVoice = ns.db.trackerVoice == false
-    end
+ns.RegisterCommand("voice", L["spoken lines for a blue drop or a goal reached (on/off)"], function(rest)
+    ns.db.trackerVoice = OnOff(rest, ns.db.trackerVoice ~= false)
 
     ns.Print(TrackerFX.VoiceOn()
         and L["voice lines on: a goblin cheers a blue or better drop, and a peon says \"Work complete!\" when a goal is done. /farm voice off to stop."]
@@ -1816,15 +1832,7 @@ ns.RegisterCommand("voice", L["spoken lines for a blue drop or a goal reached (o
 end)
 
 ns.RegisterCommand("raresound", L["a sound when something green or better drops (on/off)"], function(rest)
-    local argument = Util.Trim(rest):lower()
-
-    if argument == "on" then
-        ns.db.trackerRareSound = true
-    elseif argument == "off" then
-        ns.db.trackerRareSound = false
-    else
-        ns.db.trackerRareSound = ns.db.trackerRareSound == false
-    end
+    ns.db.trackerRareSound = OnOff(rest, ns.db.trackerRareSound ~= false)
 
     ns.Print(TrackerFX.RareSoundOn()
         and L["a sound plays when something green or better drops. /farm raresound off to stop."]

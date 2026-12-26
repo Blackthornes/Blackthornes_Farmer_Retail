@@ -38,6 +38,8 @@ local function Stub(fields)
     function frame:SetText(value) self._text = tostring(value or "") end
     function frame:SetTextColor(r, g, b) self._color = { r, g, b } end
     function frame:GetText() return self._text end
+    -- Recorded, 0 for no limit; a test that pastes keeps to it.
+    function frame:SetMaxLetters(value) self._maxLetters = value end
     -- Recorded; the game's labels wrap unless told not to.
     function frame:SetWordWrap(value) self._wrap = value and true or false end
     function frame:GetWordWrap() return rawget(self, "_wrap") ~= false end
@@ -385,6 +387,282 @@ function env.Loot(ns, mob, items)
 end
 
 --------------------------------------------------------------------------------
+-- Set-ups more than one suite uses
+--------------------------------------------------------------------------------
+
+--- Every module's OnEnable, as at login.
+function env.Enable(ns)
+    for _, module in ipairs(ns.moduleOrder) do
+        if module.OnEnable then module:OnEnable() end
+    end
+end
+
+--- A small world for the arrow, with the player in Elwynn Forest.
+function env.InstallMaps()
+    -- Two zones of the Eastern Kingdoms side by side, and Durotar across the sea.
+    -- World coordinates: north runs up the map, west runs left.
+    local MAPS = {
+        [37] = { name = "Elwynn Forest", mapType = 3, parentMapID = 13, continent = 0,
+            top = 0, left = 0, width = 3000, height = 2000 },
+        [52] = { name = "Westfall", mapType = 3, parentMapID = 13, continent = 0,
+            top = -1500, left = 2600, width = 2500, height = 1700 },
+        [13] = { name = "Eastern Kingdoms", mapType = 2, parentMapID = 947 },
+        [1] = { name = "Durotar", mapType = 3, parentMapID = 12, continent = 1,
+            top = 0, left = 0, width = 2000, height = 2000 },
+        [12] = { name = "Kalimdor", mapType = 2, parentMapID = 947 },
+        [947] = { name = "Azeroth", mapType = 1 },
+    }
+
+    _G.CreateVector2D = function(x, y) return { x = x, y = y } end
+
+    local function WorldPos(mapID, vector)
+        local map = MAPS[mapID]
+        if not (map and map.width) then return nil end
+        local north = map.top - vector.y * map.height
+        local west = map.left - vector.x * map.width
+        return map.continent, { GetXY = function() return north, west end }
+    end
+
+    local C_Map = _G.C_Map
+    C_Map.GetMapInfo = function(mapID)
+        local map = MAPS[mapID]
+        if not map then return nil end
+        return { name = map.name, mapType = map.mapType, parentMapID = map.parentMapID, mapID = mapID }
+    end
+    C_Map.GetMapChildrenInfo = function(mapID)
+        local children = {}
+        for id, map in pairs(MAPS) do
+            if map.parentMapID == mapID then
+                children[#children + 1] = { name = map.name, mapType = map.mapType, mapID = id }
+            end
+        end
+        return children
+    end
+    C_Map.GetWorldPosFromMapPos = WorldPos
+    C_Map.GetMapWorldSize = function(mapID)
+        local map = MAPS[mapID]
+        if map and map.width then return map.width, map.height end
+        return nil
+    end
+
+    env.world.zone, env.world.subZone, env.world.mapID = "Elwynn Forest", "", 37
+    env.world.position = { 0.45, 0.50 }
+end
+
+--- Polestar's own key for a step: its goals' verbs and ids, the first of
+--- quest, npc, item, spell, object, faction, achievement, level, location or
+--- map (a kill's target is none of them). Two steps with one key are one
+--- step to it, and its save keeps a done mark by key.
+function env.StepKey(step)
+    local ids = {}
+    for i, goal in ipairs(step.goals) do
+        ids[i] = goal.t .. ":" .. tostring(goal.quest or goal.npc or goal.item or goal.spell or goal.object
+            or goal.faction or goal.achievement or goal.level or goal.location or goal.map or "")
+    end
+    return table.concat(ids, ",")
+end
+
+--- A Polestar keeping tabs and steps, as its kept calls take them. Returns
+--- its state: `tabs`, `planners`, the `steps` and `title` last sent to `guide`
+--- (or any tab), and how often it was `opened` and its steps `replaced`. Set
+--- `refuse` and it opens no tab.
+function env.FakePolestar(guide)
+    local state = { tabs = {}, planners = {}, opened = 0, replaced = 0 }
+    local tabs, Engine, Lookup, API = state.tabs, {}, {}, { version = 1 }
+    function Engine.TabIds() return tabs end
+    function Engine.GetTabs()
+        local out = {}
+        for id in pairs(tabs) do out[#out + 1] = { guideId = id } end
+        return out
+    end
+    function Engine.CloseTab(index)
+        local tab = Engine.GetTabs()[index]
+        if tab then tabs[tab.guideId] = nil end
+    end
+    function API.ReplaceSteps(id, list)
+        if not tabs[id] or #list == 0 then return false, "unknown guide" end
+        if not guide or id == guide then state.steps, state.replaced = list, state.replaced + 1 end
+        return true
+    end
+    function Lookup.RegisterPlanner(kind, fn) state.planners[kind] = fn end
+    function Lookup.Guide(kind, id)
+        if state.refuse then return nil, state.refuse end
+        local def = state.planners[kind] and state.planners[kind](id)
+        if not def then return nil, "nothing" end
+        local gid = "lookup/" .. kind .. "/" .. tostring(id)
+        tabs[gid] = true
+        if not guide or gid == guide then
+            state.steps, state.title, state.opened = def.steps, def.title, state.opened + 1
+        end
+        return gid
+    end
+    _G.Polestar = { API = API, Lookup = Lookup, Engine = Engine }
+    return state
+end
+
+--- A panel's chrome for the Borderless suites: every piece hidden, or shown;
+--- every button at one alpha; a piece in a list.
+function env.AllHidden(panel)
+    for _, texture in ipairs(panel.chrome) do
+        if texture:IsShown() then return false end
+    end
+    return #panel.chrome > 0
+end
+function env.AllShown(panel)
+    for _, texture in ipairs(panel.chrome) do
+        if not texture:IsShown() then return false end
+    end
+    return true
+end
+function env.AllAlpha(list, want)
+    for _, button in ipairs(list) do
+        if math.abs(button:GetAlpha() - want) >= 0.001 then return false end
+    end
+    return #list > 0
+end
+function env.Has(list, piece)
+    for _, each in ipairs(list) do if each == piece then return true end end
+    return false
+end
+
+--- What the interact key points at, its nameplate, the client's settings and
+--- a fight, for the node suites. Returns the state (`fighting`, `sets`, how
+--- often a setting was written, the `plate`, `noPlate`) and Face(name, guid).
+function env.FakeInteract(ns, cvars)
+    local facing, plate = {}, CreateFrame("Frame")
+    local state = { sets = 0, plate = plate }
+    _G.C_CVar = {
+        GetCVar = function(name) return cvars[name] end,
+        SetCVar = function(name, value) cvars[name] = tostring(value); state.sets = state.sets + 1; return true end,
+    }
+    _G.InCombatLockdown = function() return state.fighting == true end
+    local realName, realGuid = _G.UnitName, _G.UnitGUID
+    _G.UnitName = function(unit)
+        if unit == "softinteract" then return facing.name end
+        return realName(unit)
+    end
+    _G.UnitGUID = function(unit)
+        if unit == "softinteract" then return facing.guid end
+        return realGuid(unit)
+    end
+    _G.C_NamePlate = {
+        GetNamePlateForUnit = function(unit)
+            if unit == "softinteract" and facing.guid and not state.noPlate then return plate end
+        end,
+    }
+    return state, function(name, guid)
+        facing = { name = name, guid = guid }
+        return ns.NodeSparkle:SafeRefresh()
+    end
+end
+
+--- An empty save with the defaults, and no harvest records.
+function env.Player(ns)
+    local db = {}
+    for key, value in pairs(ns.DEFAULTS) do db[key] = value end
+    db.tracker = { mobs = {} }
+    db.gathering = { nodes = {}, spots = {} }
+    db.fishing = { spots = {} }
+    return { db = db, records = {} }
+end
+
+--- The entry for `mob` in a Rankings list.
+function env.FindMob(list, mob)
+    for _, entry in ipairs(list or {}) do
+        if entry.mob == mob then return entry end
+    end
+end
+
+--- Farmer's named frames made from here on keep the attributes set on them.
+function env.RecordAttributes()
+    local make = _G.CreateFrame
+    _G.CreateFrame = function(kind, name, ...)
+        local frame = make(kind, name, ...)
+        if type(name) == "string" and name:find("^BlackthornesFarmer") then
+            frame._attrs = {}
+            function frame:SetAttribute(key, value) self._attrs[key] = value end
+            function frame:GetAttribute(key) return self._attrs[key] end
+        end
+        return frame
+    end
+end
+
+--- A screen, cursor and tooltip for the size grips. Returns Cursor(x, y),
+--- which moves the mouse, and Geometry(frame, width, height), after which the
+--- frame works out its edges from its one point, as the game does.
+function env.SizeRig(screenWidth, screenHeight)
+    UIParent.GetWidth = function() return screenWidth end
+    UIParent.GetHeight = function() return screenHeight end
+    UIParent.GetEffectiveScale = function() return 1 end
+    local cursorX, cursorY = 0, 0
+    _G.GetCursorPosition = function() return cursorX, cursorY end
+    function GameTooltip:IsOwned(frame) return self._owner == frame end
+    function GameTooltip:SetOwner(owner) self._owner, self._lines = owner, {} end
+    function GameTooltip:SetText(text) self._lines = { text } end
+
+    return function(x, y) cursorX, cursorY = x, y end, function(frame, width, height)
+        frame._scale = frame._scale or 1
+        frame._width, frame._height = width, height
+        function frame:SetScale(scale) self._scale = scale end
+        function frame:GetScale() return self._scale end
+        function frame:ClearAllPoints() self._point = nil end
+        function frame:SetPoint(point, relativeTo, relativePoint, x, y)
+            self._point = { point, relativeTo, relativePoint, x or 0, y or 0 }
+        end
+        function frame:GetPoint() return unpack(self._point or {}, 1, 5) end
+        function frame:GetLeft() return self._point and self._point[4] end
+        function frame:GetTop()
+            local p = self._point
+            if p and p[3] == "TOPLEFT" then return screenHeight / self._scale + p[5] end
+            return p and p[5]
+        end
+        frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 100 / frame._scale, 600 / frame._scale)
+    end
+end
+
+--- Two measured mobs, one worth more than the other, one mob just started
+--- and two estimates, with their prices, for the Rankings suites. Returns
+--- Loot(mob, items) and the coin line.
+function env.RankingsBoard(ns)
+    local VENDOR = { [5637] = 10, [2934] = 5 }
+    _G.C_Item = {
+        GetItemInfo = function(id)
+            return "item", nil, 1, 1, 1, "", "", 1, "", "", VENDOR[id] or 0
+        end,
+    }
+    local AUCTION = { [5637] = 50, [2934] = 3, [99001] = 200, [99002] = 20 }
+    _G.BlackthornesTS = {
+        Prices = { GetValue = function(_, id) return AUCTION[id] end },
+    }
+
+    local serial = 0
+    local function Loot(mob, items)
+        serial = serial + 1
+        env.world.target = { name = mob, level = 8, dead = true, guid = "R-" .. serial }
+        env.world.loot = items
+        ns.Tracker:OnLoot()
+    end
+
+    local FANG = { name = "Large Fang", id = 5637 }
+    local SCRAPS = { name = "Ruined Leather Scraps", id = 2934, quantity = 2 }
+    local COINS = { name = "12 Copper", money = true }
+    for index = 1, 20 do
+        Loot("Mangy Wolf", { COINS, SCRAPS, index <= 5 and FANG or nil })
+        Loot("Kobold Vermin", { COINS })
+    end
+    for _ = 1, 7 do Loot("Defias Thug", { COINS }) end
+
+    -- The richer estimate is worth more than either measured mob, which is
+    -- why the boards must stay apart.
+    ns.DB:RegisterItem({ name = "Ogre Tooth", id = 99001, category = "misc",
+        sources = { { name = "Test Ogre", zone = "Nowhere", location = "The Hill",
+            minLevel = 30, maxLevel = 32, chance = 40 } } })
+    ns.DB:RegisterItem({ name = "Troll Tusk", id = 99002, category = "misc",
+        sources = { { name = "Test Troll", zone = "Elsewhere", minLevel = 20, chance = 10 } } })
+    return Loot, COINS
+end
+
+--------------------------------------------------------------------------------
 -- Loading
 --------------------------------------------------------------------------------
 
@@ -407,6 +685,7 @@ local FILES = {
     "Data/Zones.lua",
     "Data/Travel.lua",
     "Data/TravelZones.lua",
+    "Data/TravelPaths.lua",
     "Data/Data_Mining.lua",
     "Data/Data_Herbalism.lua",
     "Data/Data_Cloth.lua",
@@ -457,6 +736,7 @@ local FILES = {
     "Logic/GrindGather.lua",
     "Logic/CampWorth.lua",
     "Logic/GatherToCap.lua",
+    "Logic/SavedSpots.lua",
     "Logic/RoadToMax.lua",
     "Logic/GatherRoute.lua",
     "Logic/Rares.lua",
@@ -464,6 +744,7 @@ local FILES = {
     "Logic/Share.lua",
     "Logic/Transfer.lua",
     "Logic/GuildShare.lua",
+    "Logic/DropPack.lua",
     "Logic/Contribute.lua",
     "Logic/CSV.lua",
     "Logic/SavedFarms.lua",
@@ -476,7 +757,6 @@ local FILES = {
 -- the "all shipped data is Classic-sourced" check means the hand-written
 -- files, and loading measured data into that check would defeat it.
 local HARVESTED = "Data/Data_Harvested.lua"
-
 local UI_FILES = {
     "UI/Theme.lua",
     "UI/ItemLook.lua",
@@ -541,6 +821,7 @@ local UI_FILES = {
     "UI/Arrow.lua",
     "UI/TravelCard.lua",
     "UI/TravelMap.lua",
+    "UI/TravelTrail.lua",
     "UI/RouteMap.lua",
     "UI/TooltipShift.lua",
     "UI/TooltipBlock.lua",
@@ -642,6 +923,16 @@ function env.HasHarvested()
     return true
 end
 
+--- The first item `source` is listed under, in the index or left out of it.
+function env.ItemOf(DB, source)
+    for index, listed in ipairs(DB:ByName()[source.name] or {}) do
+        if listed == source then return DB:ItemAt(source.name, index) end
+    end
+    for item in DB:Iterate() do
+        for _, own in ipairs(item.sources) do if own == source then return item end end
+    end
+end
+
 --- Load the addon exactly as the TOC does, and return its namespace.
 --- `opts.locale` ("deDE") loads it as a client in that language would.
 --- `opts.unknownEvents` ({ LOOT_CLOSED = true }) loads it on a client that
@@ -685,14 +976,13 @@ function env.Load(opts)
             and (opts.retail or not env.RETAIL_ONLY[file]) then Run(file) end
     end
 
-    if opts.harvested and not opts.retail and env.HasHarvested() then Run(HARVESTED) end
-
     if opts.ui then
         for _, file in ipairs(UI_FILES) do
             if not (opts.retail and env.RETAIL_LEFT_OUT[file])
                 and (opts.retail or not env.RETAIL_ONLY[file]) then Run(file) end
         end
     end
+    if opts.harvested and not opts.retail and env.HasHarvested() then Run(HARVESTED) end
 
     -- ADDON_LOADED installs saved variables; tests that skip the event loop
     -- still need ns.db to exist.
